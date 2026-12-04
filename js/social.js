@@ -3,8 +3,9 @@ import { API_URL } from "../config.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-let user = null, open = false, tab = "friends", state = null, busy = false, note = "", targetInventory = null, targetInventoryFor = "", selectedFriend = "";
+let user = null, open = false, tab = "friends", state = null, busy = false, refreshing = false, note = "", targetInventory = null, targetInventoryFor = "", selectedFriend = "";
 const listeners = { open: [], close: [] };
+let refreshTimer = null;
 const fire = (what) => listeners[what].forEach(fn => { try { fn(); } catch (e) { console.error(e); } });
 export const on = (what, fn) => { if (listeners[what]) listeners[what].push(fn); };
 export const isOpen = () => open;
@@ -33,20 +34,29 @@ export async function openPlaza() {
   $("tradingShop").hidden = false;
   $("socialBody").innerHTML = `<p class="muted pad">Loading your friends and inventory…</p>`;
   fire("open");
+  if (refreshTimer) clearInterval(refreshTimer);
+  refreshTimer = setInterval(() => {
+    if (open && !busy && tab === "friends") refresh();
+  }, 5000);
   await refresh();
 }
 export function close() {
   if (!open) return;
-  open = false; $("tradingShop").hidden = true; fire("close");
+  open = false; $("tradingShop").hidden = true;
+  if (refreshTimer) clearInterval(refreshTimer);
+  refreshTimer = null;
+  fire("close");
 }
 async function refresh() {
+  if (refreshing) return;
+  refreshing = true;
   try {
     state = await api({ action: "view" });
     if (open) render();
   } catch (e) {
     note = e.message;
     if (open) render();
-  }
+  } finally { refreshing = false; }
 }
 async function act(args, success) {
   if (busy) return;
@@ -75,14 +85,29 @@ function parseItem(v) {
 }
 function adminRows() {
   if (!state?.isAdmin) return "";
-  const on = state.cosmeticTradingEnabled !== false;
+  const optionOn = state.optionCEnabled !== false;
+  const optionAvailable = state.optionCStatusAvailable !== false;
+  const cosmeticConfigured = state.cosmeticTradingSettingEnabled !== false;
+  const cosmeticActive = !optionOn && cosmeticConfigured;
   return `<section class="socialCard adminCard"><h3>🛠 Admin controls</h3>
     <p class="muted small">Logged in as the game administrator, bajajhamish.</p>
-    <div class="socialRow"><span><b>Cross-game cosmetic trading</b><small class="adminSub">Skins and accessories in Open World and Clap Catch</small></span>
-      <span class="socialActions"><strong class="adminState ${on ? "isOn" : "isOff"}">${on ? "ENABLED" : "DISABLED"}</strong>
-      <button type="button" class="${on ? "secondary" : "primary"} smallBtn" id="adminCosmeticToggle" ${busy ? "disabled" : ""}>${on ? "Disable" : "Enable"}</button></span>
+    <div class="optionCPanel">
+      <div class="socialRow"><span><b>🧯 Option C — Safe Cross-Game Mode</b><small class="adminSub">Default ON until the latest Clap Catch files and Bank fix are available.</small></span>
+        <span class="socialActions"><strong class="adminState ${optionOn ? "isOn" : "isOff"}">${optionOn ? "OPTION C ON" : "OPTION C OFF"}</strong>
+        <button type="button" class="${optionOn ? "secondary" : "primary"} smallBtn" id="adminOptionCToggle" ${busy ? "disabled" : ""}>Turn Option C ${optionOn ? "OFF" : "ON"}</button></span>
+      </div>
+      <p class="muted small">${optionOn ? "While ON, Open World will not write to Clap Catch points, inventories or its weekly pool. This protects balances from Clap Catch's stale Bank cache." : "OFF restores the cross-game transactions below. Only turn this OFF after the updated Clap Catch Bank/cache code is deployed and tested."}</p>
+      <div class="optionCLists">
+        <div><b>Paused while ON</b><small>100-point Clap Catch paid respawn; weekly accessory purchases; community-pool contributions; Clap Catch skin-pack rolls; skin/accessory trades that update both games.</small></div>
+        <div><b>Still available</b><small>120-second free respawn; Open World points/XP and Power Plaza upgrades when the Open World stats service is available; ability-only trades; boss and elite rewards; alliances; viewing, linking, wearing and equipping cosmetics already owned.</small></div>
+      </div>
+      ${!optionAvailable ? `<p class="warn small">The Option C setting couldn't be checked. The game is treating it as ON for safety.</p>` : ""}
     </div>
-    <p class="muted small">Disabling this blocks new cosmetic trades and prevents pending skin/accessory trades from being accepted. Ability trading remains available.</p>
+    <div class="socialRow"><span><b>Cross-game cosmetic trading</b><small class="adminSub">Separate setting for skins and accessories</small></span>
+      <span class="socialActions"><strong class="adminState ${cosmeticActive ? "isOn" : "isOff"}">${optionOn ? "SUSPENDED BY OPTION C" : cosmeticConfigured ? "ENABLED" : "DISABLED"}</strong>
+      <button type="button" class="${cosmeticConfigured ? "secondary" : "primary"} smallBtn" id="adminCosmeticToggle" ${busy || optionOn ? "disabled" : ""}>${optionOn ? "Suspended" : cosmeticConfigured ? "Disable" : "Enable"}</button></span>
+    </div>
+    <p class="muted small">The existing cosmetic-trading preference is preserved while Option C is ON and takes effect again when Option C is OFF. Ability trades are never affected.</p>
     <div class="adminBossAction"><div><b>Shared world boss</b><p class="muted small">Spawn one powerful boss for everyone currently playing to fight together.</p></div>
       <button type="button" class="primary" id="adminSpawnBoss" ${busy ? "disabled" : ""}>Spawn boss</button></div>
   </section>`;
@@ -95,7 +120,20 @@ function friendRows() {
     <section class="socialCard"><h3>Add a friend</h3><p class="muted small">Enter their Open World username. They can accept or decline your request.</p>
       <form id="friendAddForm" class="socialInline"><input id="friendName" maxlength="16" autocomplete="off" autocapitalize="none" placeholder="Player username" required><button class="primary" ${busy ? "disabled" : ""}>Send request</button></form>
       <h3>Your friends <span class="muted small">(${friends.length})</span></h3>
-      ${friends.length ? `<div class="socialRows">${friends.map(f => `<div class="socialRow"><span>🧑 ${esc(f.username)}</span><button type="button" class="secondary smallBtn" data-remove-friend="${esc(f.uid)}" ${busy ? "disabled" : ""}>Remove</button></div>`).join("")}</div>` : `<p class="muted small">No friends yet.</p>`}
+      ${friends.length ? `<div class="socialRows">${friends.map(f => {
+        let allianceAction = "";
+        if (f.allied) {
+          allianceAction = `<small class="allyTag">⚔ ALLIED</small><button type="button" class="secondary smallBtn" data-alliance-unally="${esc(f.uid)}" ${busy ? "disabled" : ""}>Unally</button>`;
+        } else if (f.allyIncoming) {
+          allianceAction = `<small class="allyRequestTag">⚔ Wants to ally</small><button type="button" class="primary smallBtn" data-alliance-answer="${esc(f.uid)}" data-accept="1" ${busy ? "disabled" : ""}>Accept alliance</button><button type="button" class="secondary smallBtn" data-alliance-answer="${esc(f.uid)}" data-accept="0" ${busy ? "disabled" : ""}>Decline</button>`;
+        } else if (f.allyOutgoing) {
+          allianceAction = `<small class="muted small">Alliance request sent</small><button type="button" class="secondary smallBtn" data-alliance-cancel="${esc(f.uid)}" ${busy ? "disabled" : ""}>Cancel</button>`;
+        } else {
+          allianceAction = `<button type="button" class="primary smallBtn" data-alliance-request="${esc(f.uid)}" ${busy ? "disabled" : ""}>Ally</button>`;
+        }
+        return `<div class="socialRow"><span>🧑 ${esc(f.username)}</span><span class="socialActions">${allianceAction}<button type="button" class="secondary smallBtn" data-remove-friend="${esc(f.uid)}" ${busy ? "disabled" : ""}>Remove</button></span></div>`;
+      }).join("")}</div>` : `<p class="muted small">No friends yet.</p>`}
+      <p class="muted small">Alliances require the other player to accept. Boss and elite rewards are shared by damage dealt, whether or not you're allied.</p>
     </section>
     <section class="socialCard"><h3>Friend requests</h3>
       <h4>Incoming (${incoming.length})</h4>
@@ -111,18 +149,25 @@ function tradeRows() {
   const defaultFriend = friends.some(f => f.username === selectedFriend) ? selectedFriend : (friends[0]?.username || "");
   selectedFriend = defaultFriend;
   const wantInventory = targetInventoryFor === defaultFriend ? targetInventory : null;
-  const incomingHtml = incoming.length ? incoming.map(t => `<div class="socialTrade"><b>From ${esc(t.from)}</b><p>${itemTitle(t.give)} <span class="muted">for</span> ${itemTitle(t.want)}</p><div class="socialActions"><button class="primary smallBtn" type="button" data-trade-answer="${esc(t.id)}" data-accept="1" ${busy ? "disabled" : ""}>Accept trade</button><button class="secondary smallBtn" type="button" data-trade-answer="${esc(t.id)}" data-accept="0" ${busy ? "disabled" : ""}>Decline</button></div></div>`).join("") : `<p class="muted small">No incoming trade requests.</p>`;
-  const outgoingHtml = outgoing.length ? outgoing.map(t => `<div class="socialTrade"><b>To ${esc(t.to)}</b><p>${itemTitle(t.give)} <span class="muted">for</span> ${itemTitle(t.want)}</p><div class="socialActions"><span class="muted small">Waiting for response</span><button class="secondary smallBtn" type="button" data-trade-cancel="${esc(t.id)}" ${busy ? "disabled" : ""}>Cancel</button></div></div>`).join("") : `<p class="muted small">No outgoing trade requests.</p>`;
-  const wantOptions = wantInventory ? itemList(wantInventory).map(option).join("") : "";
+  const optionC = !!state?.optionCEnabled || state?.optionCStatusAvailable === false;
+  const tradeIsCosmetic = t => [t.give?.type, t.want?.type].some(type => type === "skin" || type === "accessory");
+  const incomingHtml = incoming.length ? incoming.map(t => {
+    const paused = optionC && tradeIsCosmetic(t);
+    return `<div class="socialTrade"><b>From ${esc(t.from)}</b><p>${itemTitle(t.give)} <span class="muted">for</span> ${itemTitle(t.want)}</p><div class="socialActions">${paused ? `<span class="muted small">Paused by Option C</span>` : ""}<button class="primary smallBtn" type="button" data-trade-answer="${esc(t.id)}" data-accept="1" ${busy || paused ? "disabled" : ""}>${paused ? "Accept unavailable" : "Accept trade"}</button><button class="secondary smallBtn" type="button" data-trade-answer="${esc(t.id)}" data-accept="0" ${busy ? "disabled" : ""}>Decline</button></div></div>`;
+  }).join("") : `<p class="muted small">No incoming trade requests.</p>`;
+  const outgoingHtml = outgoing.length ? outgoing.map(t => `<div class="socialTrade"><b>To ${esc(t.to)}</b><p>${itemTitle(t.give)} <span class="muted">for</span> ${itemTitle(t.want)}</p><div class="socialActions"><span class="muted small">${optionC && tradeIsCosmetic(t) ? "Paused by Option C · " : ""}Waiting for response</span><button class="secondary smallBtn" type="button" data-trade-cancel="${esc(t.id)}" ${busy ? "disabled" : ""}>Cancel</button></div></div>`).join("") : `<p class="muted small">No outgoing trade requests.</p>`;
+  const ownTradeItems = itemList().filter(item => !optionC || item.type === "ability");
+  const targetTradeItems = wantInventory ? itemList(wantInventory).filter(item => !optionC || item.type === "ability") : [];
+  const wantOptions = targetTradeItems.map(option).join("");
   return `<section class="socialCard"><h3>Create a trade</h3>
     ${friends.length ? `<form id="tradeForm" class="socialTradeForm">
       <label>Trade with<select id="tradeFriend" required>${friends.map(f => `<option value="${esc(f.username)}" ${f.username === defaultFriend ? "selected" : ""}>${esc(f.username)}</option>`).join("")}</select></label>
-      <label>You offer<select id="tradeGive"><option value="none">Nothing (gift)</option>${itemList().map(option).join("")}</select></label>
+      <label>You offer<select id="tradeGive"><option value="none">Nothing (gift)</option>${ownTradeItems.map(option).join("")}</select></label>
       <label>You want<select id="tradeWant" required><option value="none">Nothing (gift)</option>${wantOptions || `<option value="" disabled>Loading friend's inventory…</option>`}</select></label>
       <button class="primary" type="submit" ${busy ? "disabled" : ""}>Send trade request</button>
     </form>` : `<p class="muted small">Add a friend before sending a trade request.</p>`}
     <p class="muted small">Your offer comes from your inventory. The requested-item list is loaded from the selected friend's inventory. Each request can offer one item and ask for one item; items only move when accepted.</p>
-    ${state?.cosmeticTradingEnabled === false ? `<p class="socialLinkNote">Cosmetic trading is disabled by an admin. Ability trades are still available.</p>` : state?.canTradeCosmetics ? `<p class="socialLinked">✓ Your Clap Catch account is linked. Skin and accessory trades update both games; refresh Clap Catch if it is already open.</p>` : `<p class="socialLinkNote">To trade skins or accessories across both games, both players must link their Clap Catch accounts in the Clap Shop first. Open World abilities can still be traded without linking.</p>`}
+    ${optionC ? `<p class="socialLinkNote">Option C is ON: skin and accessory trades are paused because they write to Clap Catch inventories. Ability-only trades remain available.</p>` : state?.cosmeticTradingEnabled === false ? `<p class="socialLinkNote">Cosmetic trading is disabled by an admin. Ability trades are still available.</p>` : state?.canTradeCosmetics ? `<p class="socialLinked">✓ Your Clap Catch account is linked. Skin and accessory trades update both games; refresh Clap Catch if it is already open.</p>` : `<p class="socialLinkNote">To trade skins or accessories across both games, both players must link their Clap Catch accounts in the Clap Shop first. Open World abilities can still be traded without linking.</p>`}
   </section>
   <div class="socialGrid"><section class="socialCard"><h3>Incoming trades (${incoming.length})</h3>${incomingHtml}</section><section class="socialCard"><h3>Outgoing trades (${outgoing.length})</h3>${outgoingHtml}</section></div>`;
 }
@@ -147,8 +192,10 @@ function render() {
   document.querySelectorAll("#socialTabs [data-social-tab]").forEach(b => b.classList.toggle("on", b.dataset.socialTab === tab));
   body.innerHTML = !state ? `<p class="muted pad">${esc(note || "Loading…")}</p>` : tab === "friends" ? friendRows() : tradeRows();
   $("socialMessage").textContent = note;
+  const optionToggle = $("adminOptionCToggle");
+  if (optionToggle) optionToggle.onclick = () => act({ action: "adminSetOptionC", enabled: state.optionCEnabled === false }, state.optionCEnabled === false ? "Option C enabled. Cross-game transactions are now paused." : "Option C disabled. Cross-game transactions are available again.");
   const adminToggle = $("adminCosmeticToggle");
-  if (adminToggle) adminToggle.onclick = () => act({ action: "adminSetCosmeticTrading", enabled: state.cosmeticTradingEnabled === false }, state.cosmeticTradingEnabled === false ? "Cross-game cosmetic trading enabled." : "Cross-game cosmetic trading disabled.");
+  if (adminToggle && state.optionCEnabled !== true) adminToggle.onclick = () => act({ action: "adminSetCosmeticTrading", enabled: state.cosmeticTradingSettingEnabled === false }, state.cosmeticTradingSettingEnabled === false ? "Cross-game cosmetic trading enabled." : "Cross-game cosmetic trading disabled.");
   const adminBoss = $("adminSpawnBoss");
   if (adminBoss) adminBoss.onclick = () => act({ action: "adminSpawnBoss" }, "Shared boss spawned! Everyone can join the fight.");
   const add = $("friendAddForm");
@@ -166,7 +213,11 @@ function render() {
     act({ action: "tradeSend", username, give: parseItem($("tradeGive").value), want: parseItem($("tradeWant").value) }, "Trade request sent. Items stay in your inventory until it's accepted.");
   });
   body.querySelectorAll("[data-friend-answer]").forEach(b => b.onclick = () => act({ action: "friendAnswer", uid: b.dataset.friendAnswer, accept: b.dataset.accept === "1" }, b.dataset.accept === "1" ? "Friend added." : "Request declined."));
-  body.querySelectorAll("[data-remove-friend]").forEach(b => b.onclick = () => act({ action: "friendRemove", uid: b.dataset.removeFriend }, "Friend removed."));
+  body.querySelectorAll("[data-alliance-request]").forEach(b => b.onclick = () => act({ action: "allianceRequest", uid: b.dataset.allianceRequest }, "Alliance invitation sent. Your friend must accept it before friendly fire is disabled."));
+  body.querySelectorAll("[data-alliance-answer]").forEach(b => b.onclick = () => act({ action: "allianceAnswer", uid: b.dataset.allianceAnswer, accept: b.dataset.accept === "1" }, b.dataset.accept === "1" ? "Alliance accepted! You can now fight bosses together without friendly fire." : "Alliance invitation declined."));
+  body.querySelectorAll("[data-alliance-cancel]").forEach(b => b.onclick = () => act({ action: "allianceCancel", uid: b.dataset.allianceCancel }, "Alliance invitation cancelled."));
+  body.querySelectorAll("[data-alliance-unally]").forEach(b => b.onclick = () => act({ action: "allianceUnally", uid: b.dataset.allianceUnally }, "Alliance ended. Friendly fire is enabled again."));
+  body.querySelectorAll("[data-remove-friend]").forEach(b => b.onclick = () => act({ action: "friendRemove", uid: b.dataset.removeFriend }, "Friend removed and any alliance ended."));
   body.querySelectorAll("[data-trade-answer]").forEach(b => b.onclick = () => act({ action: "tradeAnswer", id: b.dataset.tradeAnswer, accept: b.dataset.accept === "1" }, b.dataset.accept === "1" ? "Trade completed!" : "Trade declined."));
   body.querySelectorAll("[data-trade-cancel]").forEach(b => b.onclick = () => act({ action: "tradeCancel", id: b.dataset.tradeCancel }, "Trade cancelled."));
 }

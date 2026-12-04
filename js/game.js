@@ -1,5 +1,5 @@
 import {
-  TILE, MAP_W, MAP_H, STEP, RADIUS, T, WORLD_VERSION, levelOf, xpForLevel, generateWorld, moveStep, SHOP, nearShopDoor,
+  TILE, MAP_W, MAP_H, STEP, RADIUS, T, WORLD_VERSION, levelOf, xpForLevel, generateWorld, moveStep, SHOP, nearShopDoor, ELITE_LAIRS,
   E_ARC, E_RANGE, E_COOLDOWN_MS, E_ACTIVE_MS, Q_ANGLE, Q_RANGE, Q_COOLDOWN_MS, WINDUP_MS, POWER_HUB, nearPowerHubDoor, TRADE_HUB, nearTradeHubDoor,
 } from "./shared/world.js";
 import { WS_URL, CC_EMAIL_DOMAIN } from "../config.js";
@@ -45,7 +45,7 @@ mmBase.height = MAP_H;
 {
   const c = mmBase.getContext("2d");
   const img = c.createImageData(MAP_W, MAP_H);
-  const col = [[79, 157, 79], [196, 189, 176], [169, 136, 95], [36, 96, 44], [125, 127, 133], [170, 80, 60], [74, 163, 216], [238, 222, 186], [196, 62, 62], [100, 194, 210], [42, 130, 158], [203, 153, 107], [123, 77, 48]];
+  const col = [[79, 157, 79], [196, 189, 176], [169, 136, 95], [36, 96, 44], [125, 127, 133], [170, 80, 60], [74, 163, 216], [238, 222, 186], [196, 62, 62], [100, 194, 210], [42, 130, 158], [203, 153, 107], [123, 77, 48], [70, 78, 88], [38, 43, 54], [102, 91, 82]];
   for (let i = 0; i < tiles.length; i++) {
     const [r, g, b] = col[tiles[i]];
     img.data[i * 4] = r; img.data[i * 4 + 1] = g; img.data[i * 4 + 2] = b; img.data[i * 4 + 3] = 255;
@@ -59,8 +59,9 @@ let user = null, ws = null;
 let rafId = 0, reconnectTimer = 0, hudTimer = 0, pingTimer = 0;
 let retry = 0, forceToken = false;
 let ready = false;
+let deathInfo = null;
 
-const me = { id: 0, x: 0, y: 0, px: 0, py: 0, hp: 20, maxHp: 20, fx: 0, fy: 1 }; // fx/fy = facing
+const me = { id: 0, x: 0, y: 0, px: 0, py: 0, hp: 20, maxHp: 20, fx: 0, fy: 1, dead: false, statePending: false }; // fx/fy = facing
 let seq = 0;
 let pending = []; // inputs sent but not yet acknowledged by the server
 let outbox = [];  // inputs not yet sent
@@ -243,6 +244,7 @@ function handle(m) {
     case "welcome":
       if (m.ver !== WORLD_VERSION) return die("The game was updated. Refresh the page to continue.");
       me.id = m.id; me.x = me.px = m.x; me.y = me.py = m.y; me.hp = m.hp; me.maxHp = m.maxHp;
+      me.dead = false; me.statePending = !!m.stateLoading; deathInfo = null; $("deathScreen").hidden = true;
       shop.closeShop(); // a fresh connection starts outside the shop
       powerShop.close();
       social.close();
@@ -254,7 +256,32 @@ function handle(m) {
       banner("");
       break;
     case "s": onSnapshot(m); break;
+    case "aliveReady": me.statePending = false; me.dead = false; break;
+    case "death":
+      me.dead = true; me.statePending = false; me.hp = 0; deathInfo = m;
+      pending = []; outbox = []; keys.clear(); wantAtk = 0;
+      shop.closeShop(); powerShop.close(); social.close();
+      $("deathScreen").hidden = false; updateRespawnScreen();
+      break;
+    case "respawnResult":
+      $("respawnPayBtn").disabled = false;
+      if (!m.ok && /Option C/i.test(m.message || "") && deathInfo) deathInfo.optionCEnabled = true;
+      $("respawnMessage").textContent = m.message || (m.ok ? "Payment accepted." : "Payment failed. Try again or wait for free respawn.");
+      if (!m.ok) updateRespawnScreen();
+      break;
+    case "respawned":
+      me.dead = false; me.statePending = false; me.x = me.px = m.x; me.y = me.py = m.y; me.hp = m.hp; me.maxHp = m.maxHp;
+      deathInfo = null; $("deathScreen").hidden = true; pending = []; outbox = []; keys.clear(); resetCombat();
+      banner("");
+      { const t = $("toast"); t.textContent = m.method === "paid" ? "Respawned · 100 Clap Catch points spent" : "You have respawned for free"; t.hidden = false; clearTimeout(handle.respawnToast); handle.respawnToast = setTimeout(() => { t.hidden = true; }, 3200); }
+      break;
     case "pong": rtt = performance.now() - m.c; break;
+    case "statsUnavailable":
+      banner(m.m || "Saved Open World progression is temporarily unavailable. Movement remains enabled; purchases and point rewards are paused until it reconnects.");
+      break;
+    case "statsReady":
+      banner("");
+      break;
     case "stats": { // points, XP and level (Open World's own); a "+5 pts +25 XP" pop-up when an enemy is beaten
       const was = stats ? levelOf(stats.xp) : null;
       stats = { points: m.points, xp: m.xp, power: m.power || { upgrades: {}, unlocked: [], equipped: [null, null], bindings: ["KeyR", "KeyT"] } };
@@ -273,6 +300,36 @@ function handle(m) {
   }
 }
 
+function updateRespawnScreen() {
+  if (!deathInfo || !me.dead) return;
+  const remaining = Math.max(0, Math.ceil((Number(deathInfo.freeAt) - Date.now()) / 1000));
+  $("respawnCountdown").textContent = String(remaining);
+  const linked = !!deathInfo.linked;
+  const points = Math.max(0, Number(deathInfo.ccPoints) || 0);
+  const optionCBlocked = deathInfo.optionCEnabled !== false || deathInfo.optionCStatusAvailable === false;
+  const button = $("respawnPayBtn");
+  if (optionCBlocked) {
+    $("respawnBalance").textContent = deathInfo.optionCStatusAvailable === false
+      ? "Option C status unavailable — paid respawn is paused for safety."
+      : "Option C is ON — paid Clap Catch-point respawn is paused.";
+    button.disabled = true;
+    button.textContent = "Paid respawn paused · Option C";
+    $("respawnMessage").textContent = "Wait 120 seconds for your free respawn. No Clap Catch points will be deducted.";
+    if (remaining <= 0) $("respawnMessage").textContent = "Your free respawn is being processed…";
+    return;
+  }
+  $("respawnBalance").textContent = linked ? `Linked Clap Catch balance: ${points} points` : "Link your Clap Catch account in the Clap Shop to use paid respawn.";
+  button.disabled = !linked || points < 100 || remaining <= 0 || deathInfo.persisted === false;
+  button.textContent = remaining <= 0 ? "Free respawn is ready…" : deathInfo.persisted === false ? "Payment temporarily unavailable" : linked && points >= 100 ? "Respawn now · 100 Clap Catch points" : linked ? "Need 100 Clap Catch points" : "Clap Catch account not linked";
+  if (deathInfo.persisted === false) $("respawnMessage").textContent = "Your timer could not be saved. Paid respawn is unavailable; free respawn still works.";
+  if (remaining <= 0) $("respawnMessage").textContent = "Your free respawn is being processed…";
+}
+$("respawnPayBtn").addEventListener("click", () => {
+  if (!deathInfo || !me.dead || deathInfo.optionCEnabled !== false || deathInfo.optionCStatusAvailable === false || !deathInfo.linked || Number(deathInfo.ccPoints) < 100) return;
+  const button = $("respawnPayBtn"); button.disabled = true; $("respawnMessage").textContent = "Verifying your Clap Catch balance…";
+  send({ t: "respawnPay" });
+});
+
 let bossState = null;
 function updateBossHud(boss, defeated = false) {
   const box = $("bossHud");
@@ -288,7 +345,7 @@ function updateBossHud(boss, defeated = false) {
     bossState = null;
     box.hidden = true;
     if (defeated && wasActive) {
-      const t = $("toast"); t.textContent = "🏆 World boss defeated! All contributors received rewards."; t.hidden = false;
+      const t = $("toast"); t.textContent = "🏆 World boss defeated! Living contributors received damage-based rewards."; t.hidden = false;
       clearTimeout(handle.bossToast); handle.bossToast = setTimeout(() => { t.hidden = true; }, 6500);
     }
   }
@@ -310,6 +367,11 @@ function onSnapshot(m) {
   const ox = me.x, oy = me.y;
   me.x = m.me[0]; me.y = m.me[1]; me.hp = m.me[2];
   if (m.me[7]) me.maxHp = m.me[7];
+  if (Array.isArray(m.dead) && m.dead.length >= 2) {
+    me.dead = true;
+    if (!deathInfo || Number(deathInfo.diedAt) !== Number(m.dead[0])) deathInfo = { diedAt: m.dead[0], freeAt: m.dead[1], fee: 100, linked: false, ccPoints: null };
+    $("deathScreen").hidden = false; updateRespawnScreen();
+  }
   // cooldowns (ignore the number until the server has processed my latest action)
   if (m.ack >= atkSeq.e) cd.e = now + m.me[3];
   if (m.ack >= atkSeq.q) cd.q = now + m.me[4];
@@ -326,12 +388,12 @@ function onSnapshot(m) {
 
   // other players
   for (const id of m.gone) remote.delete(id);
-  for (const [id, x, y, hp, fx, fy] of m.p) {
+  for (const [id, x, y, hp, fx, fy, allied, dead] of m.p) {
     let e = remote.get(id);
     if (!e) {
       const meta = m.meta[id];
       if (!meta) continue;
-      e = { name: meta[0], hue: meta[1], maxHp: meta[2], hp, buf: [], look: meta[3], enemy: !!meta[4], level: meta[5] || 0, kind: meta[6] || "normal" };
+      e = { name: meta[0], hue: meta[1], maxHp: meta[2], hp, buf: [], look: meta[3], enemy: !!meta[4], level: meta[5] || 0, kind: meta[6] || "normal", allied: !!allied, dead: !!dead };
       remote.set(id, e);
     }
     if (m.meta[id]) { e.look = m.meta[id][3]; e.level = m.meta[id][5] || 0; e.kind = m.meta[id][6] || e.kind || "normal"; if (/^creator_|^og_/.test((e.look || {}).s || "")) shop.ensurePictures(); } // they changed outfit
@@ -339,7 +401,7 @@ function onSnapshot(m) {
     if (lastS && Math.abs(lastS.x - x) + Math.abs(lastS.y - y) > 300) e.buf.length = 0; // teleport: don't slide
     e.buf.push({ t: m.st, x, y, fx, fy });
     if (e.buf.length > 30) e.buf.shift();
-    e.hp = hp;
+    e.hp = hp; e.allied = !!allied; e.dead = !!dead;
   }
 
   updateBossHud(m.boss, !!m.bossDefeated);
@@ -387,7 +449,7 @@ function weaponCooldownMs(isSwing) {
 }
 function simStep() {
   me.px = me.x; me.py = me.y;
-  if (!ready || shop.isOpen() || powerShop.isOpen()) { wantAtk = 0; return; }
+  if (!ready || me.dead || me.statePending || shop.isOpen() || powerShop.isOpen() || social.isOpen()) { wantAtk = 0; return; }
   const [dx, dy] = readDir();
   const [aimX, aimY] = readAim();
   let atk = wantAtk;
@@ -434,6 +496,7 @@ function frame(now) {
   err.x *= k; err.y *= k;
   render(now, acc / STEP);
   updateCooldowns(now);
+  if (deathInfo && me.dead) updateRespawnScreen();
 }
 
 // ---- drawing ----------------------------------------------------------------
@@ -454,6 +517,16 @@ function drawGround(tx, ty) {
   if (t === T.GRASS || t === T.TREE || t === T.ROCK) {
     ctx.fillStyle = GRASS[t === T.GRASS ? v : 0];
     ctx.fillRect(x, y, s, s);
+  } else if (t === T.ARENA_FLOOR) {
+    ctx.fillStyle = (tx + ty + v) % 3 === 0 ? "#46505c" : (tx + ty + v) % 3 === 1 ? "#3c4652" : "#414b57";
+    ctx.fillRect(x, y, s, s);
+    ctx.fillStyle = "rgba(10,15,23,.18)";
+    if ((tx + ty) % 2 === 0) ctx.fillRect(x + 2, y + 2, TILE - 4, 2);
+    if ((tx * 3 + ty) % 5 === 0) { ctx.strokeStyle = "rgba(12,18,28,.25)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x + 7, y + 8); ctx.lineTo(x + 13, y + 14); ctx.lineTo(x + 11, y + 22); ctx.stroke(); }
+  } else if (t === T.ARENA_RING || t === T.ARENA_PILLAR) {
+    ctx.fillStyle = "#252e39"; ctx.fillRect(x, y, s, s);
+    ctx.fillStyle = "rgba(198,214,230,.12)"; ctx.fillRect(x + 2, y + 2, TILE - 4, 3);
+    ctx.fillStyle = "rgba(0,0,0,.25)"; ctx.fillRect(x + 2, y + TILE - 5, TILE - 4, 3);
   } else if (t === T.PATH) {
     ctx.fillStyle = PATH[(tx + ty) & 1];
     ctx.fillRect(x, y, s, s);
@@ -511,6 +584,110 @@ function drawRock(x, y, v) {
   ctx.fillStyle = "rgba(255,255,255,.22)"; ellipse(cx - 4, cy - 4, 6, 4);
 }
 
+function drawArenaPillar(x, y, variant = 0) {
+  const cx = x + TILE / 2, base = y + TILE - 3, wobble = (variant % 2) * 2;
+  ctx.fillStyle = "rgba(0,0,0,.34)"; ellipse(cx, base, 13, 5);
+  ctx.fillStyle = "#1a222c"; ctx.fillRect(cx - 10, base - 24, 20, 23);
+  ctx.fillStyle = "#596371";
+  ctx.beginPath(); ctx.moveTo(cx - 10, base - 23); ctx.lineTo(cx - 7, base - 35 + wobble);
+  ctx.lineTo(cx + 5, base - 33); ctx.lineTo(cx + 10, base - 24); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "rgba(255,255,255,.18)"; ctx.fillRect(cx - 7, base - 23, 3, 14);
+  ctx.fillStyle = "#8793a2"; ctx.fillRect(cx - 13, base - 6, 26, 5);
+  ctx.fillStyle = "rgba(9,14,22,.5)"; ctx.fillRect(cx - 9, base - 19, 18, 2);
+}
+
+function drawEliteArenaDecorations(now, left, top, vw, vh) {
+  for (const lair of ELITE_LAIRS) {
+    const cx = (lair.x + 0.5) * TILE, cy = (lair.y + 0.5) * TILE;
+    if (cx < left - 260 || cx > left + vw + 260 || cy < top - 260 || cy > top + vh + 260) continue;
+    const pulse = 0.72 + (Math.sin(now / 460 + lair.x) + 1) * 0.12;
+    ctx.save();
+    ctx.globalAlpha = 0.55 * pulse; ctx.strokeStyle = lair.accent; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(cx, cy, 169, 0.08, Math.PI * 2 - 0.08); ctx.stroke();
+    ctx.globalAlpha = 0.38 * pulse; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(cx, cy, 150, 0, Math.PI * 2); ctx.stroke();
+    for (let i = 0; i < 12; i++) {
+      const a = i * Math.PI / 6 + now / 9000, r1 = 153, r2 = i % 3 === 0 ? 177 : 164;
+      ctx.globalAlpha = i % 3 === 0 ? 0.8 : 0.42; ctx.lineWidth = i % 3 === 0 ? 3 : 1.5;
+      ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+      ctx.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2); ctx.stroke();
+    }
+    ctx.globalAlpha = 0.24 * pulse; ctx.fillStyle = lair.accent; circle(cx, cy, 31);
+    ctx.globalAlpha = 0.9; ctx.strokeStyle = lair.accent; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(cx, cy, 24 + Math.sin(now / 300 + lair.y) * 2, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx, cy - 18); ctx.lineTo(cx + 15, cy); ctx.lineTo(cx, cy + 18); ctx.lineTo(cx - 15, cy); ctx.closePath(); ctx.stroke();
+    // A dark, readable arena plaque floats just inside the northern entrance.
+    const py = cy - 190;
+    ctx.globalAlpha = 0.92; ctx.fillStyle = "rgba(10,16,25,.88)"; ctx.fillRect(cx - 91, py - 14, 182, 28);
+    ctx.strokeStyle = lair.accent; ctx.lineWidth = 1.5; ctx.strokeRect(cx - 91, py - 14, 182, 28);
+    ctx.fillStyle = "#f4f0e8"; ctx.textAlign = "center"; ctx.font = "800 11px Outfit, system-ui, sans-serif";
+    ctx.fillText(lair.arena.toUpperCase(), cx, py - 1);
+    ctx.fillStyle = lair.accent; ctx.font = "700 8px Outfit, system-ui, sans-serif";
+    ctx.fillText(`${lair.name.toUpperCase()} · ELITE LAIR`, cx, py + 9);
+    ctx.restore();
+  }
+}
+
+function drawEliteArt(x, y, name, R, fx, fy, now) {
+  const len = Math.hypot(fx, fy) || 1, ux = fx / len, uy = fy / len;
+  const angle = Math.atan2(uy, ux);
+  ctx.save(); ctx.translate(x, y);
+  const poly = (points, fill, stroke = "rgba(9,13,20,.9)", width = 2) => {
+    ctx.beginPath(); points.forEach(([px, py], i) => i ? ctx.lineTo(px, py) : ctx.moveTo(px, py));
+    ctx.closePath(); ctx.fillStyle = fill; ctx.fill(); ctx.lineWidth = width; ctx.strokeStyle = stroke; ctx.stroke();
+  };
+  const glow = (color, radius) => { ctx.globalAlpha = 0.24 + Math.sin(now / 170) * 0.05; ctx.fillStyle = color; circle(0, 0, radius); ctx.globalAlpha = 1; };
+  if (name === "Ravager") {
+    glow("#ef493f", R + 13);
+    ctx.save(); ctx.rotate(angle);
+    poly([[-R * .95, -R * .6], [-R * .55, -R * 1.0], [-R * .18, -R * .68], [R * .5, -R * .82], [R, -R * .3], [R * .78, R * .75], [0, R], [-R * .8, R * .62]], "#681d25");
+    poly([[-R * .55, -R * .42], [-R * .25, -R * .7], [R * .44, -R * .62], [R * .74, 0], [R * .35, R * .65], [-R * .5, R * .52]], "#a63331", "#35151c", 2);
+    poly([[-R * .65, -R * .62], [-R * .95, -R * 1.36], [-R * .22, -R * .88]], "#d15a45");
+    poly([[R * .35, -R * .68], [R * .93, -R * 1.25], [R * .72, -R * .45]], "#d15a45");
+    ctx.fillStyle = "#ffe29a"; ctx.fillRect(R * .1, -R * .22, 4, 3); ctx.fillRect(R * .1, R * .1, 4, 3);
+    ctx.translate(R * .8, R * .2); ctx.rotate(0.12); poly([[-3, -4], [R * .9, -R * .62], [R * 1.22, 0], [R * .9, R * .62], [-3, 4]], "#9da8b4", "#252b35", 3);
+    ctx.fillStyle = "#df6d4a"; ctx.fillRect(-5, -7, 7, 14); ctx.restore();
+  } else if (name === "Spellguard") {
+    glow("#9b61ef", R + 16);
+    ctx.strokeStyle = "rgba(205,165,255,.8)"; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(0, -R * .95, R * 1.05, 5, -now / 900, 0, Math.PI * 2); ctx.stroke();
+    poly([[-R * .9, R * .8], [-R * .7, -R * .45], [0, -R * 1.1], [R * .7, -R * .45], [R * .9, R * .8]], "#39265e", "#170f2b", 2);
+    ctx.fillStyle = "#a77be9"; circle(0, -R * .28, R * .52);
+    ctx.fillStyle = "#24163f"; ctx.beginPath(); ctx.arc(0, -R * .3, R * .48, Math.PI, 0); ctx.fill();
+    ctx.fillStyle = "#f2d5ff"; circle(-R * .17, -R * .23, 2.6); circle(R * .17, -R * .23, 2.6);
+    ctx.save(); ctx.rotate(angle); ctx.strokeStyle = "#d8c5ff"; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(-R * .78, -R * .65); ctx.lineTo(-R * .78, R * 1.45); ctx.stroke();
+    ctx.fillStyle = "#e3aaff"; circle(-R * .78, -R * .72, 7); ctx.fillStyle = "#fff"; circle(-R * .78, -R * .72, 2); ctx.restore();
+    ctx.strokeStyle = "#e4caff"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(R * 1.08, -R * .9, 5 + Math.sin(now / 200) * 2, 0, Math.PI * 2); ctx.stroke();
+  } else if (name === "Veteran") {
+    glow("#d6a54f", R + 11);
+    ctx.save(); ctx.rotate(angle);
+    poly([[-R * .9, -R * .62], [-R * .58, -R], [R * .55, -R], [R * .92, -R * .55], [R * .82, R * .8], [-R * .82, R * .8]], "#59452d", "#241c13", 2);
+    poly([[-R * .54, -R * .48], [0, -R * .76], [R * .54, -R * .48], [R * .48, R * .55], [0, R * .8], [-R * .48, R * .55]], "#b18a4e", "#40301d", 2);
+    ctx.fillStyle = "#e2c17a"; ctx.fillRect(-R * .45, -R * .28, R * .9, 5);
+    poly([[-R * .35, -R * .72], [0, -R * 1.35], [R * .35, -R * .72]], "#e6c476");
+    ctx.fillStyle = "#ffe5a1"; circle(-R * .16, 0, 2.4); circle(R * .16, 0, 2.4);
+    poly([[R * .55, -R * .35], [R * 1.1, -R * .5], [R * 1.22, R * .36], [R * .55, R * .55]], "#80613a", "#2c2114", 2);
+    ctx.fillStyle = "#d7e0e3"; ctx.fillRect(-2, -R * 1.5, 4, R * 2.6); ctx.fillRect(-R * .42, -R * 1.02, R * .84, 4); ctx.restore();
+  } else if (name === "Windrunner") {
+    glow("#38d8e8", R + 12);
+    ctx.save(); ctx.rotate(angle);
+    ctx.strokeStyle = "rgba(105,240,245,.85)"; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(-R * .4, 0); ctx.quadraticCurveTo(-R * 1.8, -R * .9, -R * 2.15, -R * .4); ctx.moveTo(-R * .25, R * .15); ctx.quadraticCurveTo(-R * 1.5, R * 1.0, -R * 1.9, R * .8); ctx.stroke();
+    poly([[-R * .65, -R * .65], [R * .55, -R * .7], [R * .9, 0], [R * .52, R * .68], [-R * .6, R * .64], [-R, 0]], "#126b7b", "#073943", 2);
+    poly([[-R * .32, -R * .47], [R * .38, -R * .42], [R * .54, 0], [R * .3, R * .45], [-R * .38, R * .43]], "#46cbd3", "#0a5963", 2);
+    ctx.fillStyle = "#e7ffff"; circle(R * .22, -R * .16, 2.3); circle(R * .22, R * .16, 2.3);
+    ctx.fillStyle = "#d8faff"; ctx.fillRect(R * .72, -R * .8, R * .95, 3); ctx.fillRect(R * .72, R * .65, R * .95, 3);
+    ctx.strokeStyle = "#d9ffff"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(R * 1.6, -R * .8, 5, -1, 1); ctx.arc(R * 1.6, R * .8, 5, -1, 1); ctx.stroke(); ctx.restore();
+  } else if (name === "Stonebreaker") {
+    glow("#b78356", R + 17);
+    poly([[-R * .95, -R * .3], [-R * .82, -R * .82], [-R * .28, -R], [R * .42, -R * .96], [R * .96, -R * .38], [R * 1.04, R * .42], [R * .5, R * .95], [-R * .45, R * .98], [-R, R * .4]], "#52545a", "#20242b", 3);
+    poly([[-R * .42, -R * .58], [R * .42, -R * .66], [R * .62, R * .48], [0, R * .86], [-R * .6, R * .42]], "#85817a", "#33353a", 2);
+    poly([[-R * 1.05, -R * .55], [-R * 1.45, -R * .38], [-R * 1.55, R * .3], [-R * .9, R * .55]], "#66615b", "#292b31", 2);
+    poly([[R * .85, -R * .56], [R * 1.4, -R * .48], [R * 1.52, R * .28], [R * .92, R * .55]], "#68645e", "#292b31", 2);
+    ctx.strokeStyle = "#efa94d"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-R * .24, -R * .38); ctx.lineTo(-R * .03, 0); ctx.lineTo(-R * .3, R * .3); ctx.moveTo(R * .2, -R * .3); ctx.lineTo(R * .02, 0); ctx.lineTo(R * .25, R * .35); ctx.stroke();
+    ctx.fillStyle = "#ffd47a"; circle(-R * .18, -R * .15, 3.2); circle(R * .18, -R * .15, 3.2);
+    ctx.fillStyle = "#30333a"; circle(-R * .18, -R * .15, 1.1); circle(R * .18, -R * .15, 1.1);
+  }
+  ctx.restore();
+}
+
 // the big sign over the shop door: clearly says you can go in
 function drawShopSign(now) {
   const cx = SHOP.doorX, top = SHOP.y0 * TILE - 4, bob = Math.sin(now / 350) * 2.5;
@@ -556,7 +733,8 @@ function drawTradeSign(now) {
 }
 
 function drawPlayer(x, y, name, hue, hp, maxHp, isMe, fx, fy, flash, look, now, kind = "player") {
-  const R = kind === "boss" ? RADIUS * 1.75 : kind === "elite" ? RADIUS * 1.25 : RADIUS;
+  const eliteScale = kind === "elite" ? ({ Ravager: 1.48, Spellguard: 1.48, Veteran: 1.50, Windrunner: 1.38, Stonebreaker: 1.90 }[name] || 1.4) : 1;
+  const R = kind === "boss" ? RADIUS * 1.9 : kind === "elite" ? RADIUS * eliteScale : RADIUS;
   if (kind === "boss") {
     ctx.save(); ctx.globalAlpha = 0.28 + Math.sin((now || 0) / 180) * 0.06;
     ctx.fillStyle = "#ff4c68"; circle(x, y, R + 13); ctx.restore();
@@ -564,7 +742,8 @@ function drawPlayer(x, y, name, hue, hp, maxHp, isMe, fx, fy, flash, look, now, 
     ctx.save(); ctx.globalAlpha = 0.24; ctx.fillStyle = `hsl(${hue} 90% 68%)`; circle(x, y, R + 8); ctx.restore();
   }
   ctx.fillStyle = "rgba(0,0,0,.22)"; ctx.fillRect(x - R, y + R - 2, 2 * R, 6);
-  drawLook(ctx, look, x - R, y - R, 2 * R, `hsl(${hue} 70% 55%)`, now || 0);
+  if (kind === "elite") drawEliteArt(x, y, name, R, fx, fy, now || 0);
+  else drawLook(ctx, look, x - R, y - R, 2 * R, `hsl(${hue} 70% 55%)`, now || 0);
   if (flash > 0) { ctx.fillStyle = `rgba(255,40,40,${0.75 * flash})`; ctx.fillRect(x - R, y - R, 2 * R, 2 * R); }
   ctx.lineWidth = isMe ? 2.5 : 1.5;
   ctx.lineJoin = "miter";
@@ -578,19 +757,19 @@ function drawPlayer(x, y, name, hue, hp, maxHp, isMe, fx, fy, flash, look, now, 
   }
 
   // health bar above the head
-  const bw = kind === "boss" ? 76 : kind === "elite" ? 50 : 40, bh = kind === "boss" ? 10 : 8, bx = x - bw / 2, by = y - R - (kind === "boss" ? 28 : 18);
+  const bw = kind === "boss" ? 88 : kind === "elite" ? 68 : 40, bh = kind === "boss" || kind === "elite" ? 10 : 8, bx = x - bw / 2, by = y - R - (kind === "boss" ? 30 : kind === "elite" ? 24 : 18);
   const ratio = Math.max(0, Math.min(1, hp / maxHp));
   ctx.fillStyle = "rgba(0,0,0,.7)"; ctx.fillRect(bx - 1.5, by - 1.5, bw + 3, bh + 3);
   ctx.fillStyle = ratio > 0.5 ? "#3ecf4a" : ratio > 0.25 ? "#f2c230" : "#e5483d";
   ctx.fillRect(bx, by, bw * ratio, bh);
   ctx.textAlign = "center";
-  ctx.font = kind === "boss" ? "bold 10px Outfit, system-ui, sans-serif" : "bold 8px Outfit, system-ui, sans-serif";
+  ctx.font = kind === "boss" || kind === "elite" ? "bold 10px Outfit, system-ui, sans-serif" : "bold 8px Outfit, system-ui, sans-serif";
   ctx.fillStyle = "#fff"; ctx.strokeStyle = "rgba(0,0,0,.8)"; ctx.lineWidth = 2;
   ctx.strokeText(`${hp}/${maxHp}`, x, by + bh - 1);
   ctx.fillText(`${hp}/${maxHp}`, x, by + bh - 1);
 
   // name
-  ctx.font = kind === "boss" ? "900 16px Outfit, system-ui, sans-serif" : kind === "elite" ? "700 13px Outfit, system-ui, sans-serif" : "600 12px Outfit, system-ui, sans-serif";
+  ctx.font = kind === "boss" ? "900 16px Outfit, system-ui, sans-serif" : kind === "elite" ? "900 13px Outfit, system-ui, sans-serif" : "600 12px Outfit, system-ui, sans-serif";
   ctx.lineWidth = 3;
   ctx.strokeText(name, x, by - 5);
   ctx.fillStyle = nameCol; // enemies have red names
@@ -790,6 +969,7 @@ function render(now, alpha) {
 
   // pass 1: ground
   for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) drawGround(tx, ty);
+  drawEliteArenaDecorations(now, left, top, vw, vh);
 
   if (SHOP.x0 * TILE < left + vw + 100 && (SHOP.x0 + SHOP.w) * TILE > left - 100 && SHOP.y0 * TILE < top + vh + 60 && (SHOP.doorTy + 1) * TILE > top - 60) drawShopSign(now);
   if (POWER_HUB.x0 * TILE < left + vw + 100 && (POWER_HUB.x0 + POWER_HUB.w) * TILE > left - 100 && POWER_HUB.y0 * TILE < top + vh + 60 && (POWER_HUB.doorTy + 1) * TILE > top - 60) drawPowerSign(now);
@@ -820,6 +1000,13 @@ function render(now, alpha) {
       const kind = en.e.kind || "normal";
       nameCol = kind === "boss" ? "#ffcf68" : kind === "elite" ? `hsl(${en.e.hue} 85% 78%)` : en.e.enemy ? "#ff8a78" : "#fff";
       drawPlayer(en.x, en.y, (en.e.level ? `Lv ${en.e.level} ` : "") + en.e.name, en.e.hue, en.e.hp, en.e.maxHp, false, en.fx, en.fy, flashOf(en.id, rt), en.e.look, now, kind);
+      if (en.e.allied && !en.e.enemy) {
+        ctx.save(); ctx.strokeStyle = "rgba(103,238,212,.9)"; ctx.lineWidth = 2.5;
+        ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.arc(en.x, en.y, RADIUS + 12, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+      }
+      if (en.e.dead && !en.e.enemy) {
+        ctx.save(); ctx.fillStyle = "rgba(9,12,19,.35)"; ctx.beginPath(); ctx.arc(en.x, en.y, RADIUS + 7, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+      }
       nameCol = "#fff";
     }
   };
@@ -828,6 +1015,7 @@ function render(now, alpha) {
       const i = ty * MAP_W + tx;
       if (tiles[i] === T.TREE) drawTree(tx * TILE, ty * TILE, variant[i]);
       else if (tiles[i] === T.ROCK) drawRock(tx * TILE, ty * TILE, variant[i]);
+      else if (tiles[i] === T.ARENA_PILLAR) drawArenaPillar(tx * TILE, ty * TILE, variant[i]);
     }
     const rowBottom = (ty + 1) * TILE;
     while (ei < ents.length && ents[ei].y < rowBottom) drawEnt(ents[ei++]);
@@ -865,6 +1053,11 @@ function render(now, alpha) {
     mmCtx.fillStyle = "#e6b47f"; mmCtx.strokeStyle = "#57351f"; mmCtx.lineWidth = 1.2;
     mmCtx.beginPath(); mmCtx.arc(px, py - 4, 3.6, 0, Math.PI * 2); mmCtx.moveTo(px - 2.6, py - 2); mmCtx.lineTo(px, py + 1.5); mmCtx.lineTo(px + 2.6, py - 2); mmCtx.fill(); mmCtx.stroke();
   }
+  for (const lair of ELITE_LAIRS) {
+    const lx = lair.x + 0.5, ly = lair.y + 0.5;
+    mmCtx.fillStyle = lair.accent; mmCtx.strokeStyle = "#111820"; mmCtx.lineWidth = 1;
+    mmCtx.beginPath(); mmCtx.arc(lx, ly, 2.7, 0, Math.PI * 2); mmCtx.fill(); mmCtx.stroke();
+  }
   if (bossState) {
     const bx = bossState.x / TILE, by = bossState.y / TILE;
     const pulse = 1 + Math.sin(now / 180) * 0.2;
@@ -888,19 +1081,19 @@ const myName = () => user.displayName || String(user.email || "You").split("@")[
 
 // ---- the shop door ---------------------------------------------------------------
 function enterShop() {
-  if (!ready || shop.isOpen() || powerShop.isOpen() || !nearShopDoor(me.x, me.y)) return;
+  if (!ready || me.dead || me.statePending || shop.isOpen() || powerShop.isOpen() || !nearShopDoor(me.x, me.y)) return;
   flush(); send({ t: "shop", on: true });
   keys.clear(); touch.id = null; touch.dx = touch.dy = 0;
   shop.openShop("weekly");
 }
 function enterPowerPlaza() {
-  if (!ready || shop.isOpen() || powerShop.isOpen() || social.isOpen() || !nearPowerHubDoor(me.x, me.y)) return;
+  if (!ready || me.dead || me.statePending || shop.isOpen() || powerShop.isOpen() || social.isOpen() || !nearPowerHubDoor(me.x, me.y)) return;
   flush(); send({ t: "powerShop", on: true });
   keys.clear(); touch.id = null; touch.dx = touch.dy = 0;
   powerShop.open();
 }
 function enterTradingPlaza() {
-  if (!ready || shop.isOpen() || powerShop.isOpen() || social.isOpen() || !nearTradeHubDoor(me.x, me.y)) return;
+  if (!ready || me.dead || me.statePending || shop.isOpen() || powerShop.isOpen() || social.isOpen() || !nearTradeHubDoor(me.x, me.y)) return;
   flush(); send({ t: "tradingShop", on: true });
   keys.clear(); touch.id = null; touch.dx = touch.dy = 0;
   social.openPlaza();
@@ -910,7 +1103,7 @@ $("enterPowerBtn").addEventListener("pointerdown", (e) => { e.preventDefault(); 
 $("enterTradingBtn").addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); enterTradingPlaza(); });
 window.addEventListener("keydown", (e) => {
   if (powerShop.captureKey(e)) return;
-  if (!running) return;
+  if (!running || me.dead || me.statePending) return;
   if (social.isOpen()) { if (e.code === "Escape") social.close(); return; }
   if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA")) return;
   if (powerShop.actionForKey(e.code)) return; // a custom ability binding takes priority over the F door shortcut
@@ -985,6 +1178,7 @@ export function stopGame() {
   clearTimeout(reconnectTimer);
   if (ws) { const s = ws; ws = null; try { s.close(); } catch {} }
   remote.clear();
+  deathInfo = null; me.dead = false; me.statePending = false; $("deathScreen").hidden = true;
   resetCombat();
   keys.clear(); mouseAim.active = false;
   shop.closeShop(); powerShop.close(); social.close(); $("enterPrompt").hidden = true; $("enterPowerPrompt").hidden = true; $("enterTradingPrompt").hidden = true; nearShown = false; nearPowerShown = false; nearTradeShown = false;

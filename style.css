@@ -201,6 +201,7 @@ label.check { flex-direction: row; align-items: flex-start; gap: 8px; color: var
 /* ---- Friends & Trading Plaza: Stonebridge social area ------------------- */
 #enterTradingPrompt { position: fixed; left: 50%; bottom: calc(max(10px, env(safe-area-inset-bottom)) + 70px); transform: translateX(-50%); z-index: 5; }
 #mmLegend .socialDot { background: #e6b47f; margin-left: 5px; }
+#mmLegend .eliteDot { background: #ef665f; margin-left: 5px; box-shadow: 0 0 5px rgba(239,102,95,.8); }
 #tradingShop { position: fixed; inset: 0; z-index: 12; overflow: auto; padding: 14px; display: grid; place-items: start center; background: rgba(3, 9, 12, .82); }
 #tradingShop[hidden] { display: none; }
 .socialRoom { width: min(100%, 900px); min-height: 320px; border-color: #8d623e; box-shadow: 0 16px 70px rgba(0,0,0,.48); }
@@ -260,3 +261,34 @@ label.check { flex-direction: row; align-items: flex-start; gap: 8px; color: var
 .bossHudTrack { height: 10px; margin: 7px 0 5px; overflow: hidden; border-radius: 99px; background: #4b2536; border: 1px solid #8d3e58; }
 #bossHealthFill { width: 100%; height: 100%; background: linear-gradient(90deg, #e3425f, #ffb34b); transition: width .12s linear; }
 .bossHudMeta { color: #d7b5c1; font-size: 10px; }
+.allyTag { display: inline-block; margin-left: 5px; padding: 2px 5px; border-radius: 5px; background: #164b47; color: #92f2dc; font-size: 9px; font-weight: 900; letter-spacing: .06em; }
+.allyRequestTag { display: inline-block; margin: 0 3px; color: #d9c2ff; font-size: 10px; font-weight: 800; }
+
+
+/* Death / respawn screen. The timer is server-persisted, so reconnecting cannot reset it. */
+#deathScreen[hidden] { display: none !important; }
+#deathScreen { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 18px; background: radial-gradient(ellipse at center, rgba(42,19,31,.54), rgba(5,8,14,.68)); backdrop-filter: blur(2px); }
+.deathCard { width: min(430px, 100%); padding: 26px; text-align: center; border: 1px solid rgba(232,91,113,.5); border-radius: 18px; background: linear-gradient(155deg, rgba(43,30,42,.98), rgba(15,20,29,.98)); box-shadow: 0 18px 70px rgba(0,0,0,.55), inset 0 0 35px rgba(219,62,91,.08); color: #f9edf0; }
+.deathSigil { display: grid; place-items: center; width: 48px; height: 48px; margin: 0 auto 10px; border: 1px solid #d65b70; border-radius: 50%; color: #ff9aac; font-size: 26px; box-shadow: 0 0 26px rgba(237,71,104,.24); }
+.deathEyebrow { margin: 0; color: #f08b9a; font-size: 10px; font-weight: 900; letter-spacing: .2em; }
+.deathCard h2 { margin: 4px 0 8px; font: 900 30px Outfit, sans-serif; }
+.deathCopy { margin: 0 auto 16px; max-width: 345px; color: #d0c3ca; font-size: 13px; line-height: 1.55; }
+.deathTimerPanel { display: flex; align-items: baseline; justify-content: center; gap: 8px; padding: 12px; border: 1px solid rgba(240,139,154,.28); border-radius: 12px; background: rgba(7,10,17,.48); }
+.deathTimerPanel span { color: #e9a5af; font-size: 10px; font-weight: 900; letter-spacing: .12em; }
+.deathTimerPanel strong { color: #fff; font: 900 36px Outfit, sans-serif; font-variant-numeric: tabular-nums; }
+.deathTimerPanel small { color: #bcaeb5; font-size: 11px; }
+.deathBalance { margin: 13px 0 9px; color: #d8d0d4; font-size: 12px; }
+.deathPay { width: 100%; min-height: 45px; font: 800 14px Outfit, sans-serif; }
+.deathPay:disabled { opacity: .45; cursor: not-allowed; }
+.deathMessage { min-height: 18px; margin: 10px 0 0; color: #ffbd9d; font-size: 11px; }
+@media (max-width: 480px) { .deathCard { padding: 21px 17px; } .deathCard h2 { font-size: 26px; } }
+
+/* Option C: temporary safe mode for transactions that write into Clap Catch. */
+.optionCPanel { margin: 10px 0 14px; padding: 12px; border: 1px solid #b48b43; border-radius: 10px; background: rgba(105, 75, 24, .16); }
+.optionCLists { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
+.optionCLists > div { padding: 9px; border-radius: 8px; background: rgba(0,0,0,.18); }
+.optionCLists b { display: block; margin-bottom: 4px; font-size: 12px; color: #ffe1bd; }
+.optionCLists small { display: block; color: #c3b7a7; font-size: 11px; line-height: 1.45; }
+.optionCSafeNotice { margin: 0 0 12px; padding: 11px 13px; border: 1px solid #b48b43; border-radius: 9px; background: rgba(105,75,24,.19); color: #ffe6af; font-size: 13px; line-height: 1.45; }
+.optionCSafeNotice p { margin: 4px 0 0; color: #e1cfad; }
+@media (max-width: 640px) { .optionCLists { grid-template-columns: 1fr; } }

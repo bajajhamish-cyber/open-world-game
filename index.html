@@ -23,7 +23,7 @@
     <button id="logout" type="button">Log out</button>
   </div>
   <canvas id="minimap" width="140" height="140" hidden></canvas>
-  <div id="mmLegend" hidden><i></i>Clap Shop <i class="powerDot"></i>Power Plaza <i class="socialDot"></i>Friends & Trading</div>
+  <div id="mmLegend" hidden><i></i>Clap Shop <i class="powerDot"></i>Power Plaza <i class="socialDot"></i>Friends & Trading <i class="eliteDot"></i>Elite Lairs</div>
   <div id="abilities" hidden>
     <div class="ab ready" id="abE" role="button" aria-label="Swing attack (key E)"><b>E</b><span>Swing</span></div>
     <div class="ab ready" id="abQ" role="button" aria-label="Sword jab (key Q)"><b>Q</b><span>Jab</span></div>
@@ -37,6 +37,22 @@
     <div class="bossHudTitle"><span>☠ WORLD BOSS</span><b id="bossName">Worldbreaker</b></div>
     <div class="bossHudTrack"><div id="bossHealthFill"></div></div>
     <div class="bossHudMeta"><span id="bossHealthText">0 / 0</span><span>All players can join</span></div>
+  </section>
+  <section id="deathScreen" hidden role="dialog" aria-modal="true" aria-labelledby="deathTitle">
+    <div class="deathCard">
+      <div class="deathSigil">✦</div>
+      <p class="deathEyebrow">YOU HAVE FALLEN</p>
+      <h2 id="deathTitle">Defeated</h2>
+      <p class="deathCopy">Your teammates can keep fighting, but you cannot attack, move, or earn boss and elite rewards while you're down.</p>
+      <div class="deathTimerPanel">
+        <span>FREE RESPAWN IN</span>
+        <strong id="respawnCountdown">120</strong>
+        <small>seconds</small>
+      </div>
+      <p id="respawnBalance" class="deathBalance">Checking linked Clap Catch balance…</p>
+      <button id="respawnPayBtn" class="primary deathPay" type="button" disabled>Respawn now · 100 Clap Catch points</button>
+      <p id="respawnMessage" class="deathMessage" role="status">Wait 120 seconds to respawn for free.</p>
+    </div>
   </section>
   <div id="enterPrompt" hidden>
     <button id="enterBtn" type="button"><span>Enter Clap Shop</span><kbd>F</kbd></button>

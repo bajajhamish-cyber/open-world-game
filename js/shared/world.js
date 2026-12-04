@@ -5,7 +5,7 @@
 // the copy in server/src/shared MUST stay identical.
 // ============================================================================
 
-export const WORLD_VERSION = 12; // bump when you change the map, movement rules or combat/network format
+export const WORLD_VERSION = 15; // Option C safe cross-game mode and resilient respawn state
 // ---- levels (from XP) ------------------------------------------------------------
 // Total XP needed to REACH a level: level 1 = 0, level 2 = 100, level 3 = 300, level 4 = 600, level 5 = 1000...
 // (each level needs 100 more XP than the one before: 4 kills, then 8, then 12...)
@@ -36,8 +36,12 @@ export const Q_DAMAGE = 5;
 export const Q_COOLDOWN_MS = 2000;
 export const WINDUP_MS = 500;       // red warning flash before E or Q lands (damage happens after it)  // separate from E's cooldown
 
-export const T = { GRASS: 0, PATH: 1, ROAD: 2, TREE: 3, ROCK: 4, BUILDING: 5, FOUNTAIN: 6, SHOP: 7, SHOP_DOOR: 8, POWER_HUB: 9, POWER_DOOR: 10, TRADE_HUB: 11, TRADE_DOOR: 12 };
-// Everything with an id >= TREE blocks movement.
+export const T = {
+  GRASS: 0, PATH: 1, ROAD: 2, TREE: 3, ROCK: 4, BUILDING: 5, FOUNTAIN: 6,
+  SHOP: 7, SHOP_DOOR: 8, POWER_HUB: 9, POWER_DOOR: 10, TRADE_HUB: 11, TRADE_DOOR: 12,
+  ARENA_FLOOR: 13, ARENA_RING: 14, ARENA_PILLAR: 15,
+};
+// Only obstacle/building tiles block movement; arena floors and rings are walkable.
 
 export const BUILDING_COLORS = 6;
 export const CITY_SIZE = 32; // tiles
@@ -46,6 +50,16 @@ export const CITIES = [
   { name: "Brightwater", x: 104, y: 18 },
   { name: "Stonebridge", x: 61, y: 96 },
 ];
+
+// Five fixed mini-boss arenas in the wilderness. Coordinates are tile coordinates;
+// both client and server use these exact locations. Each elite respawns at its own lair.
+export const ELITE_LAIRS = Object.freeze([
+  { id: "ravager", name: "Ravager", arena: "Ashen Pit", x: 25, y: 76, hue: 8, accent: "#f05b45" },
+  { id: "spellguard", name: "Spellguard", arena: "Runebound Sanctum", x: 114, y: 75, hue: 270, accent: "#b98bff" },
+  { id: "veteran", name: "Veteran", arena: "Champion's Ring", x: 42, y: 115, hue: 38, accent: "#f0c36b" },
+  { id: "windrunner", name: "Windrunner", arena: "Tempest Circuit", x: 112, y: 116, hue: 188, accent: "#5de5ed" },
+  { id: "stonebreaker", name: "Stonebreaker", arena: "Broken Crown Arena", x: 42, y: 62, hue: 25, accent: "#c79a70" },
+]);
 
 // ---- the shop ----------------------------------------------------------------
 // One enterable building: the Clap Shop, in Ashford (first city), in the city block east of the
@@ -216,13 +230,42 @@ export function generateWorld() {
     }
   }
 
+  // Clear and pave five circular arenas after wilderness decoration so each lair is
+  // guaranteed to be open, reachable ground regardless of the forest seed.
+  const arenaPillars = [[0, -7], [5, -5], [7, 0], [5, 5], [0, 7], [-5, 5], [-7, 0], [-5, -5]];
+  for (let li = 0; li < ELITE_LAIRS.length; li++) {
+    const lair = ELITE_LAIRS[li];
+    for (let dy = -7; dy <= 7; dy++) for (let dx = -7; dx <= 7; dx++) {
+      const d = Math.hypot(dx, dy);
+      const tx = lair.x + dx, ty = lair.y + dy;
+      if (tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H) continue;
+      if (d <= 5.35) {
+        set(tx, ty, T.ARENA_FLOOR);
+        variant[ty * MAP_W + tx] = li;
+      } else if (d <= 6.45) {
+        set(tx, ty, T.ARENA_RING);
+        variant[ty * MAP_W + tx] = li;
+      }
+    }
+    for (const [dx, dy] of arenaPillars) {
+      const tx = lair.x + dx, ty = lair.y + dy;
+      if (tx >= 0 && ty >= 0 && tx < MAP_W && ty < MAP_H) {
+        set(tx, ty, T.ARENA_PILLAR);
+        variant[ty * MAP_W + tx] = li;
+      }
+    }
+  }
+
   return { tiles, variant, spawns };
 }
 
 // ---- collision + movement (identical on client and server) --------------------
 function solidAt(world, tx, ty) {
   if (tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H) return true; // map edge is a wall
-  return world.tiles[ty * MAP_W + tx] >= T.TREE;
+  const tile = world.tiles[ty * MAP_W + tx];
+  return tile === T.TREE || tile === T.ROCK || tile === T.BUILDING || tile === T.FOUNTAIN ||
+    tile === T.SHOP || tile === T.SHOP_DOOR || tile === T.POWER_HUB || tile === T.POWER_DOOR ||
+    tile === T.TRADE_HUB || tile === T.TRADE_DOOR || tile === T.ARENA_PILLAR;
 }
 
 function collides(world, x, y) {

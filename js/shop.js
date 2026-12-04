@@ -144,6 +144,10 @@ let points = 0, actionBusy = false, shopMsg = "", lastRoll = null;
 export function setPoints(n) { points = Math.max(0, Number(n) || 0); if (open && shop) render(); }
 async function startAction(action, args = {}) {
   if (actionBusy) return;
+  if (shop?.optionCEnabled !== false || shop?.optionCStatusAvailable === false) {
+    shopMsg = "Option C is ON: Clap Catch-point and shared-inventory transactions are temporarily paused.";
+    render(); return;
+  }
   actionBusy = true; shopMsg = "Processing…"; render();
   try {
     const result = await api("clapShopAction", { action, ...args });
@@ -181,6 +185,9 @@ function render() {
   if (tab === "weekly") body.innerHTML = weeklyHtml();
   else if (tab === "packs") body.innerHTML = packsHtml();
   else body.innerHTML = wardrobeHtml();
+  if (shop.optionCEnabled !== false || shop.optionCStatusAvailable === false) {
+    body.insertAdjacentHTML("afterbegin", `<div class="optionCSafeNotice"><b>🧯 Option C is ON — cross-game purchases are paused</b><p>Weekly accessory purchases, community-pool contributions and Clap Catch skin-pack rolls are unavailable. You can still browse the shop and wear cosmetics you already own. Open World points, upgrades, ability packs and rewards are unaffected.</p></div>`);
+  }
   // little animated pictures
   body.querySelectorAll("canvas[data-acc]").forEach((cv) => drawAccPreview(cv, { id: cv.dataset.acc, slot: cv.dataset.slot }, me && me.capColor));
   body.querySelectorAll("canvas[data-skin]").forEach((cv) => drawSkinPreview(cv, cv.dataset.skin));
@@ -212,20 +219,23 @@ $("shopClose").addEventListener("click", closeShop);
 
 function weeklyHtml() {
   const w = shop.weekly;
+  const optionC = shop.optionCEnabled !== false || shop.optionCStatusAvailable === false;
   if (!w) return `<div class="empty"><h3>The Weekly Shop isn't open yet</h3><p class="muted">The Weekly Shop is currently disabled in the Clap Catch configuration.</p></div>`;
   const items = w.items.map((it) => `
     <div class="item r-${esc(it.rarity)} ${it.owned ? "owned" : ""}">
       <canvas width="120" height="120" data-acc="${esc(it.id)}" data-slot="${esc(it.slot)}"></canvas>
       <div class="nm"><b>${esc(it.name)}</b> ${tag(it.rarity)}</div>
       <p class="muted small">${esc(it.desc)}</p>
-      ${it.owned ? `<div class="price">You own this</div>` : !w.available
+      ${it.owned ? `<div class="price">You own this</div>` : optionC
+        ? `<div class="price">Purchases paused by Option C</div>`
+        : !w.available
         ? `<div class="price">${esc(w.lockedReason || "Locked")}</div>`
         : points >= it.price
           ? `<button type="button" class="primary" data-buy="${esc(it.id)}" ${actionBusy ? "disabled" : ""}>Buy · ${it.price.toLocaleString()} Open World pts</button>`
           : `<div class="price">${it.price.toLocaleString()} Open World pts</div><div class="muted small">${(it.price - points).toLocaleString()} more points to go</div>`}
     </div>`).join("");
   const pct = Math.min(100, Math.round((100 * w.pool) / w.poolTarget));
-  const contributionLocked = !w.available;
+  const contributionLocked = !w.available || optionC;
   return `<div class="weeklyHead"><b id="weeklyClock"></b><b class="myPts">You have ${points.toLocaleString()} Open World points</b><span class="muted small">The same three accessories as Clap Catch's Weekly Shop, rotating every Monday at 9am Sydney time.</span></div>
     ${w.lockedReason ? `<p class="warn">${esc(w.lockedReason)}</p>` : ""}
     <div class="items">${items}</div>
@@ -235,21 +245,25 @@ function weeklyHtml() {
       <div class="contributeRow"><label for="poolContributionAmount">Pool points to contribute</label><input id="poolContributionAmount" type="number" min="${w.minContribution}" max="${w.poolTarget}" step="1" value="${w.minContribution * 5}" ${contributionLocked || actionBusy ? "disabled" : ""}><button type="button" id="contributeBtn" class="primary" ${contributionLocked || actionBusy ? "disabled" : ""}>Contribute</button></div>
       <p class="muted small" id="poolCostPreview">Open World cost: ${(w.minContribution * 10).toLocaleString()} points</p>
       <p class="muted small">Minimum ${w.minContribution} pool points. The amount you enter is added to the shared pool; your Open World balance is charged <b>2×</b> that amount.</p>
+      ${optionC ? `<p class="warn small">Community-pool contributions are paused by Option C because they modify Clap Catch's shared weekly pool.</p>` : ""}
     </section>
     ${shopMsg ? `<p class="buyMsg">${esc(shopMsg)}</p>` : ""}
     <p class="muted small buyNote">Weekly accessory prices are 2× Clap Catch's normal prices. ${priceNote} ${CLAPCATCH_URL ? `<a href="${esc(CLAPCATCH_URL)}" target="_blank" rel="noopener">Open Clap Catch</a>` : ""}</p>`;
 }
 
 function packsHtml() {
+  const optionC = shop.optionCEnabled !== false || shop.optionCStatusAvailable === false;
   const cards = (shop.packs || []).map((p) => `
     <div class="pack ${p.available ? "" : "packLocked"}">
       <div class="packHead"><span class="packIcon">${esc(p.icon)}</span><div><b>${esc(p.name)}</b><div class="muted small">${p.cost.toLocaleString()} Open World points · 2× Clap Catch price${p.story ? " · Story unlock" : ""}</div></div></div>
       <div class="packSkins">${p.skins.map((s) => `
         <div class="ps ${s.owned ? "owned" : ""}"><canvas width="84" height="84" data-skin="${esc(s.id)}"></canvas>
           <div class="small"><b>${esc(skinName(s.id))}</b></div>${tag(s.rarity)}<div class="muted small">${s.odds}% ${s.owned ? "· owned" : ""}</div></div>`).join("")}</div>
-      ${p.available
-        ? `<button type="button" class="primary skinPackRoll" data-skin-pack="${esc(p.id)}" ${actionBusy || points < p.cost ? "disabled" : ""}>${actionBusy ? "Rolling…" : `Roll pack · ${p.cost.toLocaleString()} pts`}</button>`
-        : `<p class="muted small">${esc(p.lockedReason || "Locked")}</p>`}
+      ${optionC
+        ? `<p class="muted small">Skin-pack rolls paused by Option C</p>`
+        : p.available
+          ? `<button type="button" class="primary skinPackRoll" data-skin-pack="${esc(p.id)}" ${actionBusy || points < p.cost ? "disabled" : ""}>${actionBusy ? "Rolling…" : `Roll pack · ${p.cost.toLocaleString()} pts`}</button>`
+          : `<p class="muted small">${esc(p.lockedReason || "Locked")}</p>`}
     </div>`).join("");
   const rollResult = lastRoll ? `<div class="skinRollResult"><b>🎉 ${esc(lastRoll.packName)} opened!</b><div class="resultPrize">${esc(skinName(lastRoll.prize))}</div>${tag(lastRoll.rarity)}<div class="muted small">${lastRoll.price.toLocaleString()} points spent · owned in both games</div></div>` : "";
   return `<p class="muted small buyNote">Roll a specific Clap Catch skin pack using Open World points. The skin is added to both your Open World wardrobe and your Clap Catch account. The displayed odds match Clap Catch, including its Lucky Event boost when active. ${priceNote} ${CLAPCATCH_URL ? `<a href="${esc(CLAPCATCH_URL)}" target="_blank" rel="noopener">Open Clap Catch</a>` : ""}</p>
