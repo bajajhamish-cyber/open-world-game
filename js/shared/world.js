@@ -5,7 +5,7 @@
 // the copy in server/src/shared MUST stay identical.
 // ============================================================================
 
-export const WORLD_VERSION = 11; // bump when you change the map, movement rules or combat/network format
+export const WORLD_VERSION = 12; // bump when you change the map, movement rules or combat/network format
 // ---- levels (from XP) ------------------------------------------------------------
 // Total XP needed to REACH a level: level 1 = 0, level 2 = 100, level 3 = 300, level 4 = 600, level 5 = 1000...
 // (each level needs 100 more XP than the one before: 4 kills, then 8, then 12...)

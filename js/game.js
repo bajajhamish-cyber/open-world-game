@@ -69,6 +69,8 @@ const remote = new Map();   // id -> { name, hue, hp, maxHp, buf: [{t,x,y}] }
 let clockSamples = [], clockOffset = null;
 let online = 0, rtt = 0;
 let acc = 0, last = 0, lastFlush = 0;
+let cameraView = { scale: 1, left: 0, top: 0 };
+const mouseAim = { x: 0, y: 0, active: false };
 
 // ---- combat state -------------------------------------------------------------
 // The server decides every hit. These are only for showing what it told us.
@@ -114,6 +116,9 @@ canvas.addEventListener("pointerdown", (e) => {
   canvas.setPointerCapture(e.pointerId);
 });
 canvas.addEventListener("pointermove", (e) => {
+  if (e.pointerType === "mouse" || e.pointerType === "pen") {
+    mouseAim.x = e.clientX; mouseAim.y = e.clientY; mouseAim.active = true;
+  }
   if (e.pointerId !== touch.id) return;
   const vx = e.clientX - touch.ox, vy = e.clientY - touch.oy;
   const len = Math.sqrt(vx * vx + vy * vy);
@@ -134,6 +139,24 @@ function readDir() {
   if (keys.has("KeyW") || keys.has("ArrowUp")) dy -= 1;
   if (keys.has("KeyS") || keys.has("ArrowDown")) dy += 1;
   return [dx, dy];
+}
+
+// Desktop aim is independent of WASD: convert the mouse's screen position to a
+// world-space target using the same camera transform as the renderer. Touch
+// controls keep their familiar movement-facing behaviour.
+function readAim() {
+  if (mouseAim.active && touch.id === null) {
+    const targetX = cameraView.left + mouseAim.x / cameraView.scale;
+    const targetY = cameraView.top + mouseAim.y / cameraView.scale;
+    const dx = targetX - me.x, dy = targetY - me.y;
+    const len = Math.hypot(dx, dy);
+    if (len > 0.001) return [dx / len, dy / len];
+  }
+  const [dx, dy] = readDir();
+  const len = Math.hypot(dx, dy);
+  if (len > 0.001) return [dx / len, dy / len];
+  const facingLen = Math.hypot(me.fx, me.fy) || 1;
+  return [me.fx / facingLen, me.fy / facingLen];
 }
 
 // ---- networking -------------------------------------------------------------
@@ -295,7 +318,10 @@ function onSnapshot(m) {
   if (m.ack >= atkSeq.a1) cd.a1 = now + (m.me[5] || 0);
   if (m.ack >= atkSeq.a2) cd.a2 = now + (m.me[6] || 0);
   while (pending.length && pending[0].seq <= m.ack) pending.shift();
-  for (const inp of pending) moveStep(world, me, inp.dx, inp.dy);
+  for (const inp of pending) {
+    if (Number.isFinite(inp.fx) && Number.isFinite(inp.fy)) { me.fx = inp.fx; me.fy = inp.fy; }
+    moveStep(world, me, inp.dx, inp.dy);
+  }
   const ex = ox - me.x, ey = oy - me.y;
   if (ex * ex + ey * ey > 96 * 96) { me.px = me.x; me.py = me.y; err.x = err.y = 0; } // big correction: snap
   else if (ex !== 0 || ey !== 0) { me.px -= ex; me.py -= ey; err.x += ex; err.y += ey; } // small: blend smoothly
@@ -365,6 +391,7 @@ function simStep() {
   me.px = me.x; me.py = me.y;
   if (!ready || shop.isOpen() || powerShop.isOpen()) { wantAtk = 0; return; }
   const [dx, dy] = readDir();
+  const [aimX, aimY] = readAim();
   let atk = wantAtk;
   wantAtk = 0;
   if (atk) { // don't send an action we already know is still cooling down
@@ -372,11 +399,12 @@ function simStep() {
     const key = atk === ATK_E ? "e" : atk === ATK_Q ? "q" : atk === ABILITY_1 ? "a1" : "a2";
     if (t < cd[key] - 150) atk = 0;
   }
-  if (!dx && !dy && !atk) return;
+  const aimChanged = Math.abs(aimX - me.fx) > 0.002 || Math.abs(aimY - me.fy) > 0.002;
+  if (!dx && !dy && !atk && !aimChanged) return;
   seq++;
-  if (dx || dy) { me.fx = dx; me.fy = dy; }
+  me.fx = aimX; me.fy = aimY;
   moveStep(world, me, dx, dy);
-  pending.push({ seq, dx, dy });
+  pending.push({ seq, dx, dy, fx: aimX, fy: aimY });
   if (pending.length > 300) pending.shift();
   if (atk) {
     const t = performance.now();
@@ -384,8 +412,8 @@ function simStep() {
     else if (atk === ATK_Q) { atkSeq.q = seq; cd.q = t + weaponCooldownMs(false); }
     else if (atk === ABILITY_1) { atkSeq.a1 = seq; cd.a1 = t + powerShop.cooldownMs(0); }
     else { atkSeq.a2 = seq; cd.a2 = t + powerShop.cooldownMs(1); }
-    outbox.push([seq, dx, dy, atk]);
-  } else outbox.push([seq, dx, dy]);
+    outbox.push([seq, dx, dy, atk, aimX, aimY]);
+  } else outbox.push([seq, dx, dy, 0, aimX, aimY]);
 }
 
 function flush() {
@@ -752,6 +780,7 @@ function render(now, alpha) {
   if (vw >= worldW) cx = worldW / 2;
   if (vh >= worldH) cy = worldH / 2;
   const left = cx - vw / 2, top = cy - vh / 2;
+  cameraView = { scale: s, left, top };
 
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = "#0b1519";
@@ -959,6 +988,6 @@ export function stopGame() {
   if (ws) { const s = ws; ws = null; try { s.close(); } catch {} }
   remote.clear();
   resetCombat();
-  keys.clear();
+  keys.clear(); mouseAim.active = false;
   shop.closeShop(); powerShop.close(); social.close(); $("enterPrompt").hidden = true; $("enterPowerPrompt").hidden = true; $("enterTradingPrompt").hidden = true; nearShown = false; nearPowerShown = false; nearTradeShown = false;
 }
