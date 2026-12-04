@@ -234,7 +234,6 @@ function send(obj) {
 }
 
 let stats = null;
-shop.setBuyHandler((id) => send({ t: "buy", id })); // the shop buys things over the game connection (that is where your points live)
 powerShop.setActionHandler((msg) => send(msg));
 powerShop.onClose(() => { send({ t: "powerShop", on: false }); keys.clear(); last = performance.now(); });
 social.on("close", () => { send({ t: "tradingShop", on: false }); keys.clear(); last = performance.now(); });
@@ -269,7 +268,6 @@ function handle(m) {
       }
       break;
     }
-    case "bought": shop.onBuyResult(m); break;
     case "powerResult": powerShop.showResult(!!m.ok, m.message); break;
     case "error": banner(m.m); break;
   }

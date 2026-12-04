@@ -95,6 +95,16 @@ kbd { font: inherit; font-size: 11px; font-weight: 700; padding: 1px 6px; border
 .r-uncommon.rtag { background: #2c6b34; } .r-rare.rtag { background: #1f5f9e; } .r-legendary.rtag { background: #a66f00; } .r-mythical.rtag { background: #9b2a8f; } .r-og.rtag { background: #b8860b; }
 .weeklyHead { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: baseline; margin-bottom: 10px; } .weeklyHead b { font-size: 18px; color: var(--lantern); }
 .pool { margin-top: 14px; display: grid; gap: 4px; } .poolBar { height: 10px; background: var(--ink); border-radius: 6px; overflow: hidden; } .poolBar i { display: block; height: 100%; background: var(--lantern); }
+.poolContribution { margin-top: 16px; padding: 13px; border: 1px solid #5c4a26; border-radius: 10px; background: #211f18; }
+.poolContribution h3 { margin: 0 0 8px; color: #ffdf98; font-size: 17px; }
+.contributeRow { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(100px, 170px) auto; gap: 8px; align-items: end; margin-top: 10px; }
+.contributeRow label { align-self: center; }
+.contributeRow input { width: 100%; min-width: 0; }
+.packLocked { opacity: .83; }
+.skinPackRoll { margin-top: 10px; }
+.skinRollResult { display: grid; justify-items: center; gap: 5px; padding: 14px; margin: 8px 0 14px; border: 1px solid var(--lantern); border-radius: 10px; background: #302514; text-align: center; }
+.resultPrize { font-size: 23px; font-weight: 900; color: #ffe4a8; }
+
 .buyNote { margin: 10px 0 !important; } .buyNote a { color: var(--lantern); }
 .sec { margin: 16px 0 8px; font-size: 16px; } .pad { padding: 20px; } .warn, .err { color: var(--bad); font-size: 13px; }
 .empty { text-align: center; padding: 18px; background: var(--ink); border-radius: 10px; margin-bottom: 10px; } .empty h3 { margin: 0 0 6px; }
@@ -166,6 +176,9 @@ label.check { flex-direction: row; align-items: flex-start; gap: 8px; color: var
   .ab span { font-size: 10px; }
   #minimap { width: 128px; height: 128px; }
   .shopRoom { padding: 12px; }
+  .contributeRow { grid-template-columns: 1fr 1fr; }
+  .contributeRow label { grid-column: 1 / -1; }
+  .contributeRow button { grid-column: 1 / -1; }
   .powerCards { grid-template-columns: 1fr; }
 }
 
