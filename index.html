@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <title>Open World</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <div id="hud" hidden>
+    <div class="chip"><span id="dot"></span><span id="status">Connecting</span></div>
+    <div class="chip" id="online"></div>
+    <div class="chip" id="ping"></div>
+  </div>
+  <div id="account" hidden>
+    <span id="who"></span>
+    <button id="logout" type="button">Log out</button>
+  </div>
+  <canvas id="minimap" width="140" height="140" hidden></canvas>
+  <div id="mmLegend" hidden><i></i>Clap Shop</div>
+  <div id="abilities" hidden>
+    <div class="ab ready" id="abE" role="button" aria-label="Swing attack (key E)"><b>E</b><span>Swing</span></div>
+    <div class="ab ready" id="abQ" role="button" aria-label="Sword jab (key Q)"><b>Q</b><span>Jab</span></div>
+  </div>
+  <div id="help" hidden>WASD / arrows: move. E: sword swing, 120 degrees, short range (blocks Q). Q: long sword jab, narrow, hits hard. Both flash red for half a second before they land. Touch: drag to move, tap E / Q.</div>
+  <div id="banner" hidden></div>
+  <div id="toast" hidden></div>
+  <div id="enterPrompt" hidden>
+    <button id="enterBtn" type="button"><span>Enter Clap Shop</span><kbd>F</kbd></button>
+  </div>
+
+  <!-- inside the shop -->
+  <section id="shop" hidden role="dialog" aria-modal="true" aria-label="Clap Shop">
+    <div class="shopRoom">
+      <header>
+        <div><h2>Clap Shop</h2><p class="muted">Skins and accessories from Clap Catch</p></div>
+        <button id="shopClose" type="button">Leave shop <kbd>Esc</kbd></button>
+      </header>
+      <div id="shopLink"></div>
+      <nav class="tabs" id="shopTabs" role="tablist">
+        <button type="button" data-tab="weekly" class="on" role="tab">Weekly shop</button>
+        <button type="button" data-tab="packs" role="tab">Skin packs</button>
+        <button type="button" data-tab="wardrobe" role="tab">Wardrobe</button>
+      </nav>
+      <div id="shopBody"></div>
+    </div>
+  </section>
+
+  <!-- link a Clap Catch account (from the shop, or offered once when you sign in with a Clap Catch username) -->
+  <div id="linkModal" class="modal" hidden role="dialog" aria-modal="true" aria-label="Link Clap Catch">
+    <div class="card">
+      <h2>Link your Clap Catch account</h2>
+      <p class="sub">This brings the skins and accessories you have in Clap Catch into Open World. It happens <b>once</b>. After that the two games are separate: nothing you do here changes Clap Catch, and nothing in Clap Catch changes here.</p>
+      <div id="lmDirect" hidden><p class="sub">You're signed in with your Clap Catch account, so there's nothing to type.</p></div>
+      <div id="lmFields">
+        <label>Clap Catch username<input id="lmUser" type="text" maxlength="16" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+        <label>Clap Catch password<input id="lmPass" type="password" autocomplete="off"></label>
+      </div>
+      <p id="lmErr" class="err" role="alert"></p>
+      <div class="row">
+        <button id="lmCancel" type="button">Not now</button>
+        <button id="lmGo" type="button" class="primary">Link and bring my skins</button>
+      </div>
+    </div>
+  </div>
+
+  <main id="login">
+    <form id="loginForm" class="card" autocomplete="on">
+      <h1>Open World</h1>
+      <p class="sub">Three cities, one shared map. Sign in to walk it with everyone else.</p>
+      <div class="tabs" role="tablist">
+        <button type="button" id="tabIn" class="on" role="tab">Sign in</button>
+        <button type="button" id="tabUp" role="tab">Create account</button>
+      </div>
+      <div class="tabs small" id="methodRow" role="tablist" aria-label="Sign in with">
+        <button type="button" id="mEmail" class="on" role="tab">Email</button>
+        <button type="button" id="mCC" role="tab">Clap Catch account</button>
+      </div>
+      <p class="sub" id="ccHint" hidden>Use your Clap Catch username and password. Your skins and accessories can come with you.</p>
+      <label id="nameRow" hidden>Player name
+        <input id="username" type="text" maxlength="16" autocomplete="nickname" placeholder="3-16 letters or numbers">
+      </label>
+      <label id="emailRow">Email
+        <input id="email" type="email" autocomplete="email" required>
+      </label>
+      <label id="ccUserRow" hidden>Clap Catch username
+        <input id="ccUser" type="text" maxlength="16" autocomplete="username" autocapitalize="none" spellcheck="false">
+      </label>
+      <label id="passRow"><span id="passLabel">Password</span>
+        <input id="password" type="password" autocomplete="current-password" minlength="6" required>
+      </label>
+      <label id="linkRow" class="check" hidden>
+        <input id="linkOn" type="checkbox"> <span>Also link my Clap Catch account (brings my skins and accessories over, once)</span>
+      </label>
+      <div id="linkFields" hidden>
+        <label>Clap Catch username
+          <input id="lnUser" type="text" maxlength="16" autocomplete="off" autocapitalize="none" spellcheck="false">
+        </label>
+        <label>Clap Catch password
+          <input id="lnPass" type="password" autocomplete="off">
+        </label>
+      </div>
+      <p id="err" role="alert"></p>
+      <button id="submit" class="primary" type="submit">Sign in</button>
+      <button id="google" type="button">Continue with Google</button>
+    </form>
+  </main>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

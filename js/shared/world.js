@@ -1,0 +1,190 @@
+// ============================================================================
+// SHARED WORLD CODE
+// The website and the server both run this exact file, so they always agree on
+// where every tree, rock, building and path is. The copy in site/js/shared and
+// the copy in server/src/shared MUST stay identical.
+// ============================================================================
+
+export const WORLD_VERSION = 4; // bump when you change the map, movement rules or combat/network format
+export const WORLD_SEED = 1337;
+
+export const TILE = 32; // pixels per tile
+export const MAP_W = 140; // tiles
+export const MAP_H = 140;
+
+export const STEP = 1 / 60; // one movement step = 1/60 s (client and server)
+export const SPEED = 170; // pixels per second
+export const RADIUS = 11; // player collision half-size in pixels
+export const MAX_HP = 20;
+
+// ---- combat ------------------------------------------------------------------
+// Ranges are measured from the attacker's centre to the nearest edge of the target.
+export const E_RANGE = 60;          // E: swing reach, pixels
+export const E_ARC = 120;           // E: swing width in degrees, centred on the way you face
+export const E_DAMAGE = 2;
+export const E_COOLDOWN_MS = 2000;
+export const E_ACTIVE_MS = 350;     // how long the swing stays "up" (this is when it can block Q)
+export const Q_RANGE = 300;         // Q: beam reach, pixels
+export const Q_ANGLE = 10;          // Q: beam width in degrees, centred on the way you face
+export const Q_DAMAGE = 5;
+export const Q_COOLDOWN_MS = 2000;
+export const WINDUP_MS = 500;       // red warning flash before E or Q lands (damage happens after it)  // separate from E's cooldown
+
+export const T = { GRASS: 0, PATH: 1, ROAD: 2, TREE: 3, ROCK: 4, BUILDING: 5, FOUNTAIN: 6, SHOP: 7, SHOP_DOOR: 8 };
+// Everything with an id >= TREE blocks movement.
+
+export const BUILDING_COLORS = 6;
+export const CITY_SIZE = 32; // tiles
+export const CITIES = [
+  { name: "Ashford", x: 18, y: 18 },
+  { name: "Brightwater", x: 104, y: 18 },
+  { name: "Stonebridge", x: 61, y: 96 },
+];
+
+// ---- the shop ----------------------------------------------------------------
+// One enterable building: the Clap Shop, in Ashford (first city), in the city block east of the
+// fountain plaza. It is 6 x 5 tiles and its two-tile door faces south onto a small courtyard.
+// Walk up to the door and press F (or tap Enter) to go in. All numbers are derived from CITIES.
+export const SHOP = (() => {
+  const c = CITIES[0], bx = 2, by = 1;                // city block (column 2, row 1)
+  const x0 = c.x + bx * 10 + 2 + 1, y0 = c.y + by * 10 + 2 + 1;
+  const w = 6, h = 5;
+  const doorTx = x0 + 2, doorTy = y0 + h - 1;         // left tile of the 2-tile door
+  return {
+    name: "Clap Shop", city: c.name,
+    x0, y0, w, h, doorTx, doorTy,
+    doorX: (doorTx + 1) * TILE, doorY: (doorTy + 0.5) * TILE, // centre of the door, in pixels
+    range: 72,                                         // how close you must stand to go in (pixels)
+    block: { x: c.x + bx * 10 + 2, y: c.y + by * 10 + 2 }, // top-left tile of the 8x8 block it sits in
+  };
+})();
+// Is a player at (x, y) close enough to the door to enter? (the server checks this too)
+export function nearShopDoor(x, y) {
+  return Math.hypot(x - SHOP.doorX, y - SHOP.doorY) <= SHOP.range;
+}
+
+// ---- deterministic random helpers (no Math.random so both sides match) -----
+function hash2(x, y, seed) {
+  let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(seed, 1274126177)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+function valueNoise(x, y, seed) {
+  const xi = Math.floor(x), yi = Math.floor(y);
+  const xf = x - xi, yf = y - yi;
+  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+  const a = hash2(xi, yi, seed), b = hash2(xi + 1, yi, seed);
+  const c = hash2(xi, yi + 1, seed), d = hash2(xi + 1, yi + 1, seed);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+
+// ---- world generation --------------------------------------------------------
+export function generateWorld() {
+  const tiles = new Uint8Array(MAP_W * MAP_H); // all GRASS to start
+  const variant = new Uint8Array(MAP_W * MAP_H); // cosmetic variation / colour id
+  const spawns = [];
+
+  const set = (x, y, t) => { tiles[y * MAP_W + x] = t; };
+  const inCityZone = (x, y, m) =>
+    CITIES.some((c) => x >= c.x - m && x < c.x + CITY_SIZE + m && y >= c.y - m && y < c.y + CITY_SIZE + m);
+
+  for (let y = 0; y < MAP_H; y++)
+    for (let x = 0; x < MAP_W; x++) variant[y * MAP_W + x] = Math.floor(hash2(x, y, 11) * 4);
+
+  // 1) dirt roads joining the cities (2 tiles wide)
+  const [A, B, C] = CITIES;
+  const roadY = A.y + 10;
+  const roadX = C.x + 10;
+  for (let y = roadY; y <= roadY + 1; y++) for (let x = A.x + CITY_SIZE; x <= B.x - 1; x++) set(x, y, T.ROAD);
+  for (let y = roadY + 2; y <= C.y - 1; y++) for (let x = roadX; x <= roadX + 1; x++) set(x, y, T.ROAD);
+
+  // 2) the cities: 3x3 blocks of 8x8 tiles separated by 2-tile-wide streets.
+  const blockStyles = [
+    [[1, 1, 6, 6]], // one big building
+    [[1, 1, 3, 6], [5, 1, 2, 6]], // two buildings side by side
+    [[1, 1, 6, 3], [1, 5, 6, 2]], // two buildings stacked
+  ];
+  for (const c of CITIES) {
+    for (let ly = 0; ly < CITY_SIZE; ly++) {
+      for (let lx = 0; lx < CITY_SIZE; lx++) {
+        const x = c.x + lx, y = c.y + ly;
+        const street = lx % 10 < 2 || ly % 10 < 2;
+        set(x, y, T.PATH); // streets and sidewalks are walkable
+        if (street) { spawns.push([(x + 0.5) * TILE, (y + 0.5) * TILE]); continue; }
+        const bx = Math.floor(lx / 10), by = Math.floor(ly / 10);
+        const px = (lx % 10) - 2, py = (ly % 10) - 2; // 0..7 inside the block
+        if (bx === 1 && by === 1) { // central plaza with a fountain
+          if (px >= 3 && px <= 4 && py >= 3 && py <= 4) set(x, y, T.FOUNTAIN);
+          continue;
+        }
+        const style = Math.floor(hash2(bx, by, WORLD_SEED + c.x * 7 + c.y) * 3);
+        for (const [rx, ry, rw, rh] of blockStyles[style]) {
+          if (px >= rx && px < rx + rw && py >= ry && py < ry + rh) {
+            set(x, y, T.BUILDING);
+            variant[y * MAP_W + x] = Math.floor(hash2(c.x + bx * 10 + rx, c.y + by * 10 + ry, 99) * BUILDING_COLORS);
+          }
+        }
+      }
+    }
+  }
+
+  // 2b) the shop: clear its whole city block, then put the shop building in it
+  for (let py = 0; py < 8; py++) for (let px = 0; px < 8; px++) set(SHOP.block.x + px, SHOP.block.y + py, T.PATH);
+  for (let ty = SHOP.y0; ty < SHOP.y0 + SHOP.h; ty++) {
+    for (let tx = SHOP.x0; tx < SHOP.x0 + SHOP.w; tx++) {
+      const door = ty === SHOP.doorTy && (tx === SHOP.doorTx || tx === SHOP.doorTx + 1);
+      set(tx, ty, door ? T.SHOP_DOOR : T.SHOP);
+    }
+  }
+
+  // 3) wilderness: forests and rocky patches on open grass (never on cities/roads)
+  for (let y = 0; y < MAP_H; y++) {
+    for (let x = 0; x < MAP_W; x++) {
+      const i = y * MAP_W + x;
+      if (tiles[i] !== T.GRASS || inCityZone(x, y, 2)) continue;
+      const forest = valueNoise(x / 10, y / 10, WORLD_SEED);
+      const rocky = valueNoise(x / 7 + 50, y / 7 + 50, WORLD_SEED + 1);
+      const r = hash2(x, y, WORLD_SEED + 2);
+      if (forest > 0.58 ? r < 0.5 : r < 0.02) {
+        tiles[i] = T.TREE;
+        variant[i] = Math.floor(hash2(x, y, 13) * 3);
+      } else if (rocky > 0.7 ? r > 0.88 : r > 0.992) {
+        tiles[i] = T.ROCK;
+        variant[i] = Math.floor(hash2(x, y, 17) * 3);
+      }
+    }
+  }
+
+  return { tiles, variant, spawns };
+}
+
+// ---- collision + movement (identical on client and server) --------------------
+function solidAt(world, tx, ty) {
+  if (tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H) return true; // map edge is a wall
+  return world.tiles[ty * MAP_W + tx] >= T.TREE;
+}
+
+function collides(world, x, y) {
+  const x0 = Math.floor((x - RADIUS) / TILE), x1 = Math.floor((x + RADIUS) / TILE);
+  const y0 = Math.floor((y - RADIUS) / TILE), y1 = Math.floor((y + RADIUS) / TILE);
+  for (let ty = y0; ty <= y1; ty++)
+    for (let tx = x0; tx <= x1; tx++) if (solidAt(world, tx, ty)) return true;
+  return false;
+}
+
+const DIAG = 0.7071067811865476;
+const DIST = SPEED * STEP;
+
+// Moves player `p` ({x, y}) by one step in direction (dx, dy), each -1, 0 or 1.
+// Slides along walls. Uses only + * and constants so results are bit-identical everywhere.
+export function moveStep(world, p, dx, dy) {
+  dx = dx > 0 ? 1 : dx < 0 ? -1 : 0;
+  dy = dy > 0 ? 1 : dy < 0 ? -1 : 0;
+  if (dx === 0 && dy === 0) return;
+  const d = dx !== 0 && dy !== 0 ? DIST * DIAG : DIST;
+  const nx = p.x + dx * d;
+  if (!collides(world, nx, p.y)) p.x = nx;
+  const ny = p.y + dy * d;
+  if (!collides(world, p.x, ny)) p.y = ny;
+}
