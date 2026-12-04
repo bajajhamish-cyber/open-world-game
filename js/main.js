@@ -1,61 +1,47 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {
-  getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword,
-  signInWithPopup, GoogleAuthProvider, updateProfile, signOut,
+  getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut,
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import { firebaseConfig, WS_URL, CC_EMAIL_DOMAIN } from "../config.js";
 import { startGame, stopGame } from "./game.js";
 import * as shop from "./shop.js";
 
 const $ = (id) => document.getElementById(id);
+// One login for everything: username + password. Behind the scenes it is username@clapcatch.game, exactly like Clap Catch.
+const USERNAME_RE = /^[A-Za-z0-9_]{3,16}$/;
 const MESSAGES = {
-  "auth/invalid-credential": "Wrong email/username or password.",
-  "auth/invalid-email": "That email address doesn't look right.",
-  "auth/email-already-in-use": "An account with that email already exists. Use Sign in instead.",
+  "auth/invalid-credential": "Wrong username or password.",
+  "auth/invalid-email": "Usernames can only use letters, numbers and _ (3-16 characters).",
+  "auth/user-not-found": "Wrong username or password.",
+  "auth/wrong-password": "Wrong username or password.",
+  "auth/email-already-in-use": "That username is taken. If it's yours, use Sign in.",
   "auth/weak-password": "Password must be at least 6 characters.",
-  "auth/popup-closed-by-user": "The Google window was closed before finishing.",
   "auth/too-many-requests": "Too many attempts. Wait a few minutes and try again.",
   "auth/network-request-failed": "Network error. Check your connection.",
-  "auth/operation-not-allowed": "This sign-in method isn't enabled in the Firebase console yet.",
-  "auth/unauthorized-domain": "This website's address isn't in Firebase > Authentication > Settings > Authorized domains.",
+  "auth/operation-not-allowed": "Username sign-in isn't enabled in Firebase yet (Authentication > Sign-in method > Email/Password).",
 };
 
 let mode = "in";
-let method = "email"; // sign in with "email" or a "cc" (Clap Catch) username
 let busy = false;
 
 const configured = !String(firebaseConfig.apiKey).startsWith("PASTE") && !WS_URL.includes("YOUR-");
 if (!configured) {
   $("err").textContent = "Setup incomplete: fill in site/config.js (Firebase config and server address).";
   $("submit").disabled = true;
-  $("google").disabled = true;
 }
 
 const app = configured ? initializeApp(firebaseConfig) : null;
 const auth = app ? getAuth(app) : null;
 
-function setMethod(m) {
-  method = m; setMode(mode);
-}
-$("mEmail").onclick = () => setMethod("email");
-$("mCC").onclick = () => setMethod("cc");
 function setMode(m) {
   mode = m;
-  const cc = m === "in" && method === "cc";
-  $("methodRow").hidden = m !== "in";
-  $("mEmail").classList.toggle("on", !cc); $("mCC").classList.toggle("on", cc);
-  $("ccHint").hidden = !cc; $("ccUserRow").hidden = !cc; $("emailRow").hidden = cc;
-  $("email").required = !cc; $("passLabel").textContent = cc ? "Clap Catch password" : "Password";
-  $("password").minLength = cc ? 1 : 6;
-  $("google").hidden = cc; $("linkRow").hidden = m !== "up"; $("linkFields").hidden = !(m === "up" && $("linkOn").checked);
   $("tabIn").classList.toggle("on", m === "in");
   $("tabUp").classList.toggle("on", m === "up");
-  $("nameRow").hidden = m !== "up";
   $("submit").textContent = m === "up" ? "Create account" : "Sign in";
   $("password").autocomplete = m === "up" ? "new-password" : "current-password";
+  $("password").minLength = m === "up" ? 6 : 1;
   $("err").textContent = configured ? "" : $("err").textContent;
 }
-$("linkOn").onchange = () => setMode(mode);
 $("tabIn").onclick = () => setMode("in");
 $("tabUp").onclick = () => setMode("up");
 
@@ -65,7 +51,6 @@ function showError(e) {
 }
 function setBusy(b) {
   $("submit").disabled = b || !configured;
-  $("google").disabled = b || !configured;
 }
 
 let current = null;
@@ -108,47 +93,15 @@ $("loginForm").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   if (!auth) return;
   $("err").textContent = "";
-  const ccLogin = mode === "in" && method === "cc";
-  const email = ccLogin ? $("ccUser").value.trim().toLowerCase() + CC_EMAIL_DOMAIN : $("email").value.trim();
+  const name = $("username").value.trim();
   const password = $("password").value;
-  const wantLink = mode === "up" && $("linkOn").checked;
+  if (!USERNAME_RE.test(name)) { $("err").textContent = "Usernames can only use letters, numbers and _ (3-16 characters)."; return; }
+  const email = name.toLowerCase() + CC_EMAIL_DOMAIN;
   setBusy(true);
-  busy = true; // keeps onAuthStateChanged from starting the game before the name is saved
+  busy = true; // keeps onAuthStateChanged from starting the game too early
   try {
-    if (mode === "up") {
-      const name = $("username").value.trim();
-      if (!/^[\p{L}\p{N} _-]{3,16}$/u.test(name)) throw { message: "Player name must be 3-16 letters, numbers, spaces, _ or -." };
-      if (email.toLowerCase().endsWith(CC_EMAIL_DOMAIN)) throw { message: "That's a Clap Catch login. Use Sign in, then the Clap Catch account tab." };
-      if (wantLink && (!$("lnUser").value.trim() || !$("lnPass").value)) throw { message: "Type your Clap Catch username and password, or untick the box." };
-      const cred = await createUserWithEmailAndPassword(auth, email, password);
-      await updateProfile(cred.user, { displayName: name });
-      await cred.user.getIdToken(true); // refresh so the token carries the name
-      if (wantLink) { // bring the Clap Catch skins over (once). If this fails the account still exists: they can retry in the shop.
-        shop.setUser(cred.user);
-        try { const r = await shop.linkClapCatch($("lnUser").value, $("lnPass").value); linkNote = `Linked! ${r.skins} skin(s) and ${r.acc} accessory(ies) came over from Clap Catch.`; }
-        catch (le) { linkNote = "Your account is ready, but linking Clap Catch failed: " + le.message + " You can try again in the shop."; }
-      }
-    } else {
-      await signInWithEmailAndPassword(auth, email, password);
-    }
-    busy = false;
-    const note = linkNote; linkNote = "";
-    enter(auth.currentUser, note);
-  } catch (e) {
-    busy = false;
-    showError(e);
-    setBusy(false);
-  }
-});
-let linkNote = "";
-
-$("google").onclick = async () => {
-  if (!auth) return;
-  $("err").textContent = "";
-  setBusy(true);
-  busy = true;
-  try {
-    await signInWithPopup(auth, new GoogleAuthProvider());
+    if (mode === "up") await createUserWithEmailAndPassword(auth, email, password);
+    else await signInWithEmailAndPassword(auth, email, password);
     busy = false;
     enter(auth.currentUser);
   } catch (e) {
@@ -156,7 +109,7 @@ $("google").onclick = async () => {
     showError(e);
     setBusy(false);
   }
-};
+});
 
 $("logout").onclick = () => { if (auth) signOut(auth); };
 

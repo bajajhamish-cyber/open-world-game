@@ -73,41 +73,19 @@
     <form id="loginForm" class="card" autocomplete="on">
       <h1>Open World</h1>
       <p class="sub">Three cities, one shared map. Sign in to walk it with everyone else.</p>
+      <p class="note">Already play Clap Catch? Log in here with your Clap Catch username and password. It's the same account.</p>
       <div class="tabs" role="tablist">
         <button type="button" id="tabIn" class="on" role="tab">Sign in</button>
         <button type="button" id="tabUp" role="tab">Create account</button>
       </div>
-      <div class="tabs small" id="methodRow" role="tablist" aria-label="Sign in with">
-        <button type="button" id="mEmail" class="on" role="tab">Email</button>
-        <button type="button" id="mCC" role="tab">Clap Catch account</button>
-      </div>
-      <p class="sub" id="ccHint" hidden>Use your Clap Catch username and password. Your skins and accessories can come with you.</p>
-      <label id="nameRow" hidden>Player name
-        <input id="username" type="text" maxlength="16" autocomplete="nickname" placeholder="3-16 letters or numbers">
-      </label>
-      <label id="emailRow">Email
-        <input id="email" type="email" autocomplete="email" required>
-      </label>
-      <label id="ccUserRow" hidden>Clap Catch username
-        <input id="ccUser" type="text" maxlength="16" autocomplete="username" autocapitalize="none" spellcheck="false">
+      <label>Username
+        <input id="username" type="text" maxlength="16" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="3-16 letters, numbers or _" required>
       </label>
       <label id="passRow"><span id="passLabel">Password</span>
-        <input id="password" type="password" autocomplete="current-password" minlength="6" required>
+        <input id="password" type="password" autocomplete="current-password" required>
       </label>
-      <label id="linkRow" class="check" hidden>
-        <input id="linkOn" type="checkbox"> <span>Also link my Clap Catch account (brings my skins and accessories over, once)</span>
-      </label>
-      <div id="linkFields" hidden>
-        <label>Clap Catch username
-          <input id="lnUser" type="text" maxlength="16" autocomplete="off" autocapitalize="none" spellcheck="false">
-        </label>
-        <label>Clap Catch password
-          <input id="lnPass" type="password" autocomplete="off">
-        </label>
-      </div>
       <p id="err" role="alert"></p>
       <button id="submit" class="primary" type="submit">Sign in</button>
-      <button id="google" type="button">Continue with Google</button>
     </form>
   </main>
 
