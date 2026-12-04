@@ -138,8 +138,24 @@ function tickClock() {
   }
 }
 
+// ---- points (earned by beating enemies) and buying Weekly Shop items with them
+let points = 0, buying = false, buyMsg = "", buyFn = null, buyTimer = 0;
+export const setBuyHandler = (fn) => { buyFn = fn; };
+export function setPoints(n) { points = n; if (open && tab === "weekly" && shop) render(); }
+export function onBuyResult(m) {
+  clearTimeout(buyTimer); buying = false;
+  if (m.ok) { buyMsg = "Bought! You'll find it in your Wardrobe."; fire("look"); load(); }
+  else { buyMsg = m.error || "Couldn't buy that."; if (open) render(); }
+}
+function startBuy(id) {
+  if (buying || !buyFn) return;
+  buying = true; buyMsg = "";
+  clearTimeout(buyTimer); buyTimer = setTimeout(() => { buying = false; buyMsg = "No answer from the server. Try again."; if (open) render(); }, 8000);
+  buyFn(id); render();
+}
+
 const skinName = (id) => (SKINS[id] && SKINS[id].name) || id;
-const priceNote = `Clap Catch points. Buy things in Clap Catch.`;
+const priceNote = `Prices are in points. Skin packs are bought in Clap Catch.`;
 
 function linkBar() {
   if (!me) return "";
@@ -161,6 +177,7 @@ function render() {
   body.querySelectorAll("canvas[data-acc]").forEach((cv) => drawAccPreview(cv, { id: cv.dataset.acc, slot: cv.dataset.slot }, me && me.capColor));
   body.querySelectorAll("canvas[data-skin]").forEach((cv) => drawSkinPreview(cv, cv.dataset.skin));
   if (tab === "wardrobe") wireWardrobe();
+  if (tab === "weekly") body.querySelectorAll("[data-buy]").forEach((b) => (b.onclick = () => startBuy(b.dataset.buy)));
   const lbn = $("linkBtn2"); if (lbn) lbn.onclick = () => showLinkModal();
   tickClock();
 }
@@ -175,13 +192,16 @@ function weeklyHtml() {
       <canvas width="120" height="120" data-acc="${esc(it.id)}" data-slot="${esc(it.slot)}"></canvas>
       <div class="nm"><b>${esc(it.name)}</b> ${tag(it.rarity)}</div>
       <p class="muted small">${esc(it.desc)}</p>
-      <div class="price">${it.owned ? "You own this" : `${it.price.toLocaleString()} points`}</div>
+      ${it.owned ? `<div class="price">You own this</div>` : points >= it.price
+        ? `<button type="button" class="primary" data-buy="${esc(it.id)}" ${buying ? "disabled" : ""}>Buy · ${it.price.toLocaleString()} pts</button>`
+        : `<div class="price">${it.price.toLocaleString()} pts</div><div class="muted small">${(it.price - points).toLocaleString()} more points to go</div>`}
     </div>`).join("");
   const pct = Math.min(100, Math.round((100 * w.pool) / w.poolTarget));
-  return `<div class="weeklyHead"><b id="weeklyClock"></b><span class="muted small">The same three items as the Weekly Shop in Clap Catch, new every Monday 9am (Canberra).</span></div>
+  return `<div class="weeklyHead"><b id="weeklyClock"></b><b class="myPts">You have ${points.toLocaleString()} points</b><span class="muted small">The same three items as the Weekly Shop in Clap Catch, new every Monday 9am (Canberra).</span></div>
     <div class="items">${items}</div>
     <div class="pool"><div class="poolBar"><i style="width:${pct}%"></i></div><span class="muted small">Refresh pool: ${w.pool.toLocaleString()} / ${w.poolTarget.toLocaleString()} points. Players fill it in Clap Catch and the shop refreshes for everyone.</span></div>
-    <p class="muted small buyNote">${priceNote} ${CLAPCATCH_URL ? `<a href="${esc(CLAPCATCH_URL)}" target="_blank" rel="noopener">Open Clap Catch</a>` : ""}</p>`;
+    ${buyMsg ? `<p class="buyMsg">${esc(buyMsg)}</p>` : ""}
+    <p class="muted small buyNote">Earn points by beating the red enemies out in the world (5 points each). ${priceNote} ${CLAPCATCH_URL ? `<a href="${esc(CLAPCATCH_URL)}" target="_blank" rel="noopener">Open Clap Catch</a>` : ""}</p>`;
 }
 
 function packsHtml() {

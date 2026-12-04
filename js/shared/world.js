@@ -5,7 +5,13 @@
 // the copy in server/src/shared MUST stay identical.
 // ============================================================================
 
-export const WORLD_VERSION = 4; // bump when you change the map, movement rules or combat/network format
+export const WORLD_VERSION = 11; // bump when you change the map, movement rules or combat/network format
+// ---- levels (from XP) ------------------------------------------------------------
+// Total XP needed to REACH a level: level 1 = 0, level 2 = 100, level 3 = 300, level 4 = 600, level 5 = 1000...
+// (each level needs 100 more XP than the one before: 4 kills, then 8, then 12...)
+export const xpForLevel = (L) => 50 * L * (L - 1);
+export function levelOf(xp) { let L = 1; while (xp >= xpForLevel(L + 1)) L++; return L; }
+
 export const WORLD_SEED = 1337;
 
 export const TILE = 32; // pixels per tile
@@ -24,13 +30,13 @@ export const E_ARC = 120;           // E: swing width in degrees, centred on the
 export const E_DAMAGE = 2;
 export const E_COOLDOWN_MS = 2000;
 export const E_ACTIVE_MS = 350;     // how long the swing stays "up" (this is when it can block Q)
-export const Q_RANGE = 300;         // Q: beam reach, pixels
+export const Q_RANGE = 165;         // Q: jab reach, pixels (was 300, now 45% shorter)
 export const Q_ANGLE = 10;          // Q: beam width in degrees, centred on the way you face
 export const Q_DAMAGE = 5;
 export const Q_COOLDOWN_MS = 2000;
 export const WINDUP_MS = 500;       // red warning flash before E or Q lands (damage happens after it)  // separate from E's cooldown
 
-export const T = { GRASS: 0, PATH: 1, ROAD: 2, TREE: 3, ROCK: 4, BUILDING: 5, FOUNTAIN: 6, SHOP: 7, SHOP_DOOR: 8 };
+export const T = { GRASS: 0, PATH: 1, ROAD: 2, TREE: 3, ROCK: 4, BUILDING: 5, FOUNTAIN: 6, SHOP: 7, SHOP_DOOR: 8, POWER_HUB: 9, POWER_DOOR: 10, TRADE_HUB: 11, TRADE_DOOR: 12 };
 // Everything with an id >= TREE blocks movement.
 
 export const BUILDING_COLORS = 6;
@@ -61,6 +67,42 @@ export const SHOP = (() => {
 // Is a player at (x, y) close enough to the door to enter? (the server checks this too)
 export function nearShopDoor(x, y) {
   return Math.hypot(x - SHOP.doorX, y - SHOP.doorY) <= SHOP.range;
+}
+
+// The Power Plaza is deliberately in Brightwater, a different city from the Clap Shop.
+export const POWER_HUB = (() => {
+  const c = CITIES[1], bx = 0, by = 1;
+  const x0 = c.x + bx * 10 + 2 + 1, y0 = c.y + by * 10 + 2 + 1;
+  const w = 6, h = 5;
+  const doorTx = x0 + 2, doorTy = y0 + h - 1;
+  return {
+    name: "Power Plaza", city: c.name,
+    x0, y0, w, h, doorTx, doorTy,
+    doorX: (doorTx + 1) * TILE, doorY: (doorTy + 0.5) * TILE,
+    range: 72,
+    block: { x: c.x + bx * 10 + 2, y: c.y + by * 10 + 2 },
+  };
+})();
+export function nearPowerHubDoor(x, y) {
+  return Math.hypot(x - POWER_HUB.doorX, y - POWER_HUB.doorY) <= POWER_HUB.range;
+}
+
+// The Friends & Trading Plaza uses the final untouched city, Stonebridge.
+export const TRADE_HUB = (() => {
+  const c = CITIES[2], bx = 1, by = 0;
+  const x0 = c.x + bx * 10 + 2 + 1, y0 = c.y + by * 10 + 2 + 1;
+  const w = 6, h = 5;
+  const doorTx = x0 + 2, doorTy = y0 + h - 1;
+  return {
+    name: "Friends & Trading Plaza", city: c.name,
+    x0, y0, w, h, doorTx, doorTy,
+    doorX: (doorTx + 1) * TILE, doorY: (doorTy + 0.5) * TILE,
+    range: 72,
+    block: { x: c.x + bx * 10 + 2, y: c.y + by * 10 + 2 },
+  };
+})();
+export function nearTradeHubDoor(x, y) {
+  return Math.hypot(x - TRADE_HUB.doorX, y - TRADE_HUB.doorY) <= TRADE_HUB.range;
 }
 
 // ---- deterministic random helpers (no Math.random so both sides match) -----
@@ -135,6 +177,24 @@ export function generateWorld() {
     for (let tx = SHOP.x0; tx < SHOP.x0 + SHOP.w; tx++) {
       const door = ty === SHOP.doorTy && (tx === SHOP.doorTx || tx === SHOP.doorTx + 1);
       set(tx, ty, door ? T.SHOP_DOOR : T.SHOP);
+    }
+  }
+
+  // 2c) the upgrade and ability building in Brightwater (a separate city).
+  for (let py = 0; py < 8; py++) for (let px = 0; px < 8; px++) set(POWER_HUB.block.x + px, POWER_HUB.block.y + py, T.PATH);
+  for (let ty = POWER_HUB.y0; ty < POWER_HUB.y0 + POWER_HUB.h; ty++) {
+    for (let tx = POWER_HUB.x0; tx < POWER_HUB.x0 + POWER_HUB.w; tx++) {
+      const door = ty === POWER_HUB.doorTy && (tx === POWER_HUB.doorTx || tx === POWER_HUB.doorTx + 1);
+      set(tx, ty, door ? T.POWER_DOOR : T.POWER_HUB);
+    }
+  }
+
+  // 2d) Friends & Trading Plaza in the remaining city, Stonebridge.
+  for (let py = 0; py < 8; py++) for (let px = 0; px < 8; px++) set(TRADE_HUB.block.x + px, TRADE_HUB.block.y + py, T.PATH);
+  for (let ty = TRADE_HUB.y0; ty < TRADE_HUB.y0 + TRADE_HUB.h; ty++) {
+    for (let tx = TRADE_HUB.x0; tx < TRADE_HUB.x0 + TRADE_HUB.w; tx++) {
+      const door = ty === TRADE_HUB.doorTy && (tx === TRADE_HUB.doorTx || tx === TRADE_HUB.doorTx + 1);
+      set(tx, ty, door ? T.TRADE_DOOR : T.TRADE_HUB);
     }
   }
 

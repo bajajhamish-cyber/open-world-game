@@ -5,6 +5,7 @@ import {
 import { firebaseConfig, WS_URL, CC_EMAIL_DOMAIN } from "../config.js";
 import { startGame, stopGame } from "./game.js";
 import * as shop from "./shop.js";
+import * as social from "./social.js";
 
 const $ = (id) => document.getElementById(id);
 // One login for everything: username + password. Behind the scenes it is username@clapcatch.game, exactly like Clap Catch.
@@ -27,30 +28,22 @@ let busy = false;
 const configured = !String(firebaseConfig.apiKey).startsWith("PASTE") && !WS_URL.includes("YOUR-");
 if (!configured) {
   $("err").textContent = "Setup incomplete: fill in site/config.js (Firebase config and server address).";
-  $("submit").disabled = true;
+  $("loginBtn").disabled = true; $("signupBtn").disabled = true;
 }
 
 const app = configured ? initializeApp(firebaseConfig) : null;
 const auth = app ? getAuth(app) : null;
 
-function setMode(m) {
-  mode = m;
-  $("tabIn").classList.toggle("on", m === "in");
-  $("tabUp").classList.toggle("on", m === "up");
-  $("submit").textContent = m === "up" ? "Create account" : "Sign in";
-  $("password").autocomplete = m === "up" ? "new-password" : "current-password";
-  $("password").minLength = m === "up" ? 6 : 1;
-  $("err").textContent = configured ? "" : $("err").textContent;
-}
-$("tabIn").onclick = () => setMode("in");
-$("tabUp").onclick = () => setMode("up");
+function setMode(m) { mode = m; }
+$("signupBtn").onclick = () => { setMode("up"); $("loginForm").requestSubmit(); };
+$("loginBtn").onclick = () => setMode("in");
 
 function showError(e) {
   console.error(e);
   $("err").textContent = MESSAGES[e && e.code] || (e && e.message) || "Something went wrong.";
 }
 function setBusy(b) {
-  $("submit").disabled = b || !configured;
+  $("loginBtn").disabled = b || !configured; $("signupBtn").disabled = b || !configured;
 }
 
 let current = null;
@@ -63,6 +56,7 @@ async function enter(user, note) {
   current = user.uid;
   $("login").hidden = true;
   shop.setUser(user);
+  social.setUser(user);
   // find out what this player owns (so their skin shows). If the server is slow or down, just play.
   try { await shop.refreshMe(); } catch (e) { console.warn("shop info unavailable:", e && e.message); }
   if (current !== user.uid) return; // logged out while we waited
@@ -81,6 +75,7 @@ async function enter(user, note) {
 function showLogin() {
   current = null;
   shop.clearUser();
+  social.clearUser();
   $("mmLegend").hidden = true;
   stopGame();
   $("login").hidden = false;

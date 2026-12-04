@@ -15,7 +15,7 @@ export const firebaseConfig = {
 // 2) Your Cloudflare server address (printed by `npx wrangler deploy`).
 //    Use wss:// and end with /ws, for example:
 //    "wss://open-world-server.yourname.workers.dev/ws"
-export const WS_URL = "wss://YOUR-WORKER-NAME.YOUR-SUBDOMAIN.workers.dev/ws";
+export const WS_URL = "wss://open-world-server.bajham.workers.dev/ws";
 
 // (nothing to fill in) the shop talks to the same server over https
 export const API_URL = WS_URL.replace(/^wss:/, "https:").replace(/\/ws$/, "");
