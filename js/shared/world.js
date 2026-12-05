@@ -263,21 +263,12 @@ export function generateWorld() {
     }
   }
 
-  // Reserve a broad open arena at the centre of the map for the Elder Worldbreaker. It stays
-  // empty and safe until the five-cube fountain ritual summons the mega boss.
-  const crucibleX = Math.floor(MAP_W / 2), crucibleY = Math.floor(MAP_H / 2);
-  for (let dy = -18; dy <= 18; dy++) for (let dx = -18; dx <= 18; dx++) {
-    const d = Math.hypot(dx, dy), tx = crucibleX + dx, ty = crucibleY + dy;
-    if (tx < 1 || ty < 1 || tx >= MAP_W - 1 || ty >= MAP_H - 1) continue;
-    if (d <= 16) { set(tx, ty, T.ARENA_FLOOR); variant[ty * MAP_W + tx] = 5; }
-    else if (d <= 17.5) { set(tx, ty, T.ARENA_RING); variant[ty * MAP_W + tx] = 5; }
-  }
 
   return { tiles, variant, spawns };
 }
 
 // Temporarily remove the five elite arena structures while the Worldbreaker
-// Elder Worldbreaker is active, opening the full map for the central battle.
+// The Elder Worldbreaker is active: hide elite lairs and create its central arena.
 // The original tile and variant values are kept on this world instance and
 // restored when the mega boss is defeated.
 export function setEliteArenasEnabled(world, enabled) {
@@ -295,6 +286,21 @@ export function setEliteArenasEnabled(world, enabled) {
           world.tiles[i] = T.GRASS; world.variant[i] = 0;
         }
       }
+    }
+
+    // The Elder arena is created only for the active boss encounter. Before
+    // summoning, these central tiles remain ordinary terrain like the rest
+    // of the map.
+    const cx = Math.floor(MAP_W / 2), cy = Math.floor(MAP_H / 2);
+    for (let dy = -18; dy <= 18; dy++) for (let dx = -18; dx <= 18; dx++) {
+      const distance = Math.hypot(dx, dy), tx = cx + dx, ty = cy + dy;
+      if (tx < 1 || ty < 1 || tx >= MAP_W - 1 || ty >= MAP_H - 1) continue;
+      if (distance > 17.5) continue;
+      const i = ty * MAP_W + tx;
+      backup.push([i, world.tiles[i], world.variant[i]]);
+      if (distance <= 16) world.tiles[i] = T.ARENA_FLOOR;
+      else world.tiles[i] = T.ARENA_RING;
+      world.variant[i] = 5;
     }
     world._eliteArenaBackup = backup;
   } else if (world._eliteArenaBackup) {

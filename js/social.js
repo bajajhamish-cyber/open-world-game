@@ -90,29 +90,13 @@ function parseItem(v) {
 }
 function adminRows() {
   if (!state?.isAdmin) return "";
-  const optionOn = state.optionCEnabled !== false;
-  const optionAvailable = state.optionCStatusAvailable !== false;
   const cosmeticConfigured = state.cosmeticTradingSettingEnabled !== false;
-  const cosmeticActive = !optionOn && cosmeticConfigured;
   return `<section class="socialCard adminCard"><h3>🛠 Admin controls</h3>
     <p class="muted small">Logged in as the game administrator, bajajhamish.</p>
-    <div class="optionCPanel">
-      <div class="socialRow"><span><b>🧯 Option C — Safe Cross-Game Mode</b><small class="adminSub">Default ON until the latest Clap Catch files and Bank fix are available.</small></span>
-        <span class="socialActions"><strong class="adminState ${optionOn ? "isOn" : "isOff"}">${optionOn ? "OPTION C ON" : "OPTION C OFF"}</strong>
-        <button type="button" class="${optionOn ? "secondary" : "primary"} smallBtn" id="adminOptionCToggle" ${busy ? "disabled" : ""}>Turn Option C ${optionOn ? "OFF" : "ON"}</button></span>
-      </div>
-      <p class="muted small">${optionOn ? "While ON, Open World will not write to Clap Catch points, inventories or its weekly pool. This protects balances from Clap Catch's stale Bank cache." : "OFF restores the cross-game transactions below. Only turn this OFF after the updated Clap Catch Bank/cache code is deployed and tested."}</p>
-      <div class="optionCLists">
-        <div><b>Paused while ON</b><small>100-point Clap Catch paid respawn; weekly accessory purchases; community-pool contributions; Clap Catch skin-pack rolls; skin/accessory trades that update both games.</small></div>
-        <div><b>Still available</b><small>120-second free respawn; Open World points/XP and Power Plaza upgrades when the Open World stats service is available; ability-only trades; boss and elite rewards; alliances; viewing, linking, wearing and equipping cosmetics already owned.</small></div>
-      </div>
-      ${!optionAvailable ? `<p class="warn small">The Option C setting couldn't be checked. The game is treating it as ON for safety.</p>` : ""}
-    </div>
     <div class="socialRow"><span><b>Cross-game cosmetic trading</b><small class="adminSub">Separate setting for skins and accessories</small></span>
-      <span class="socialActions"><strong class="adminState ${cosmeticActive ? "isOn" : "isOff"}">${optionOn ? "SUSPENDED BY OPTION C" : cosmeticConfigured ? "ENABLED" : "DISABLED"}</strong>
-      <button type="button" class="${cosmeticConfigured ? "secondary" : "primary"} smallBtn" id="adminCosmeticToggle" ${busy || optionOn ? "disabled" : ""}>${optionOn ? "Suspended" : cosmeticConfigured ? "Disable" : "Enable"}</button></span>
+      <span class="socialActions"><strong class="adminState ${cosmeticConfigured ? "isOn" : "isOff"}">${cosmeticConfigured ? "ENABLED" : "DISABLED"}</strong>
+      <button type="button" class="${cosmeticConfigured ? "secondary" : "primary"} smallBtn" id="adminCosmeticToggle" ${busy ? "disabled" : ""}>${cosmeticConfigured ? "Disable" : "Enable"}</button></span>
     </div>
-    <p class="muted small">The existing cosmetic-trading preference is preserved while Option C is ON and takes effect again when Option C is OFF. Ability trades are never affected.</p>
     <div class="adminBossAction"><div><b>Shared world boss</b><p class="muted small">Spawn one powerful boss for everyone currently playing to fight together.</p></div>
       <button type="button" class="primary" id="adminSpawnBoss" ${busy ? "disabled" : ""}>Spawn boss</button></div>
   </section>`;
@@ -200,7 +184,7 @@ function render() {
   const optionToggle = $("adminOptionCToggle");
   if (optionToggle) optionToggle.onclick = () => act({ action: "adminSetOptionC", enabled: state.optionCEnabled === false }, state.optionCEnabled === false ? "Option C enabled. Cross-game transactions are now paused." : "Option C disabled. Cross-game transactions are available again.");
   const adminToggle = $("adminCosmeticToggle");
-  if (adminToggle && state.optionCEnabled !== true) adminToggle.onclick = () => act({ action: "adminSetCosmeticTrading", enabled: state.cosmeticTradingSettingEnabled === false }, state.cosmeticTradingSettingEnabled === false ? "Cross-game cosmetic trading enabled." : "Cross-game cosmetic trading disabled.");
+  if (adminToggle) adminToggle.onclick = () => act({ action: "adminSetCosmeticTrading", enabled: state.cosmeticTradingSettingEnabled === false }, state.cosmeticTradingSettingEnabled === false ? "Cross-game cosmetic trading enabled." : "Cross-game cosmetic trading disabled.");
   const adminBoss = $("adminSpawnBoss");
   if (adminBoss) adminBoss.onclick = () => act({ action: "adminSpawnBoss" }, "Shared boss spawned! Everyone can join the fight.");
   const add = $("friendAddForm");
