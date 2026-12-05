@@ -158,6 +158,12 @@ const hitAt = new Map();         // player id -> server time of the latest hit (
 const keys = new Set();
 const touch = { id: null, ox: 0, oy: 0, dx: 0, dy: 0 };
 window.addEventListener("keydown", (e) => {
+  if (tour.active) { // the tutorial owns the keyboard while it is open
+    if (e.code === "ArrowRight" || e.code === "Enter" || e.code === "Space") { e.preventDefault(); if (!e.repeat) tour.next(); }
+    else if (e.code === "ArrowLeft") { e.preventDefault(); tour.back(); }
+    else if (e.code === "Escape") tour.finish();
+    return;
+  }
   if (powerShop.captureKey(e)) return;
   if (!running || social.isOpen() || shop.isOpen() || powerShop.isOpen() || (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA"))) return;
   if (e.code.startsWith("Arrow")) e.preventDefault();
@@ -303,26 +309,335 @@ function send(obj) {
 }
 
 let stats = null;
-const TUTORIAL_SLIDES = [
-  ["Welcome to Open World", "Explore three cities, the wilderness, shops and battle zones. WASD moves, mouse aims, E swings and Q jabs."],
-  ["Upgrades & Ability Packs", "Visit Power Plaza in Brightwater. Spend Open World points on upgrades and themed ability packs. A roaming Global Trader appears in the wilderness every 5 minutes for 60 seconds, selling three exclusive 10,000-point packs."],
-  ["Cosmetics & Trading", "Clap Shop lets you view linked cosmetics. Friends & Trading Plaza in Stonebridge lets you friend players, form alliances and trade supported items. Option C may temporarily pause cross-game trades."],
-  ["Enemies", "Regular enemies roam the world and award points and XP. Apostles are tougher wilderness enemies found away from cities."],
-  ["Safety & Respawning", "After respawning, NPCs ignore you until you actually move. Other players cannot attack you for 10 seconds, even if you stay still. Free respawn takes 120 seconds."],
-  ["Apostles & Keys", "Each Apostle has a 25% chance to drop a key for its matching elite. Keys are saved. Take a key to that elite's empty arena and press F to summon it."],
-  ["Elites & Elite Cubes", "Elites no longer spawn naturally. Use keys to summon them; everyone can join, allied or not. Everyone who helps earns points and XP by damage, the top damager earns the matching cube, and each elite has a 20% chance to drop an extra cube on the ground. Upgrade levels 4, 5 and 6 cost 1, 2 and 4 matching cubes."],
-  ["The Elder Worldbreaker", "Collect all five different Elite Cubes, then visit any town fountain and press F. The Elder Worldbreaker appears at the world's centre. Every player can join. The player who deals the most damage earns an Elder Seal, which maxes out any one upgrade to level 6 in Power Plaza. Second place earns 2 random Elite Cubes. Good luck."],
+// ---- guided tour (first-time tutorial) ----------------------------------------
+// The tutorial takes over the camera and flies around the real map, pointing at the places
+// and things it talks about. Nothing here talks to the server: your character just stands
+// still (and NPCs ignore players who haven't moved yet) while the tour plays.
+const wpx = (tx, ty) => [(tx + 0.5) * TILE, (ty + 0.5) * TILE];
+const hubMid = (h) => [(h.x0 + h.w / 2) * TILE, (h.y0 + h.h / 2) * TILE];
+const WORLD_PX_W = MAP_W * TILE, WORLD_PX_H = MAP_H * TILE;
+const CENTER_PX = [Math.floor(MAP_W / 2) * TILE, Math.floor(MAP_H / 2) * TILE];
+const APOSTLE_CITY_MARGIN_TILES = 20; // keep in step with the server's Apostle spawn rule
+const lairById = (id) => ELITE_LAIRS.find((l) => l.id === id);
+const fountainPx = (c) => [(c.x + 15 + 0.5 + 1) * TILE, (c.y + 15 + 0.5 + 1) * TILE]; // centre of a city's plaza fountain
+
+// find a plain open grass tile near (tx, ty) so demo characters never stand inside a tree
+function openGrassNear(tx, ty) {
+  for (let r = 0; r < 14; r++) {
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+      const x = tx + dx, y = ty + dy;
+      let ok = x > 2 && y > 2 && x < MAP_W - 3 && y < MAP_H - 3;
+      for (let j = -1; ok && j <= 1; j++) for (let i = -1; ok && i <= 1; i++) if (tiles[(y + j) * MAP_W + x + i] !== T.GRASS) ok = false;
+      if (ok) return wpx(x, y);
+    }
+  }
+  return wpx(tx, ty);
+}
+
+const tour = { active: false, i: 0, cx: 0, cy: 0, ls: 0, boost: 1, lastNow: 0, stopAt: 0, el: null, inited: false, demo: null };
+
+// world-space drawing helpers for the tour -----------------------------------
+function tourPulseRing(x, y, r, color, now, w = 4) {
+  const k = (now % 1500) / 1500;
+  ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = w;
+  ctx.globalAlpha = 0.95; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+  ctx.globalAlpha = 1 - k; ctx.beginPath(); ctx.arc(x, y, r + k * r * 0.9, 0, Math.PI * 2); ctx.stroke();
+  ctx.restore();
+}
+const TU = () => 1 / cameraView.scale; // one screen pixel, in world pixels (keeps labels readable on the zoomed-out map views)
+function tourLabel(x, y, text, color = "#ffe9a8", size = 20, sub = "", fixed = false) {
+  ctx.save(); if (fixed) { ctx.translate(x, y); ctx.scale(TU(), TU()); x = 0; y = 0; }
+  ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+  const pad = 10, h = size + 14 + (sub ? size * 0.7 + 4 : 0);
+  ctx.font = `900 ${size}px Outfit, system-ui, sans-serif`;
+  let w = ctx.measureText(text).width;
+  if (sub) { ctx.font = `700 ${Math.round(size * 0.62)}px Outfit, system-ui, sans-serif`; w = Math.max(w, ctx.measureText(sub).width); }
+  w += pad * 2;
+  ctx.fillStyle = "rgba(8,14,22,.82)"; ctx.strokeStyle = color; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.roundRect(x - w / 2, y - h, w, h, 9); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = color; ctx.font = `900 ${size}px Outfit, system-ui, sans-serif`;
+  ctx.fillText(text, x, y - h + size + 4);
+  if (sub) { ctx.fillStyle = "#cfe0ee"; ctx.font = `700 ${Math.round(size * 0.62)}px Outfit, system-ui, sans-serif`; ctx.fillText(sub, x, y - 8); }
+  ctx.restore();
+}
+function tourArrow(x, y, now, color = "#ffe9a8", size = 20) { // bobbing arrow whose tip sits at (x, y)
+  const b = Math.sin(now / 220) * size * 0.35;
+  ctx.save(); ctx.fillStyle = color; ctx.strokeStyle = "#1a1208"; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(x - size * 0.6, y - size * 1.5 + b); ctx.lineTo(x + size * 0.6, y - size * 1.5 + b); ctx.lineTo(x, y + b); ctx.closePath(); ctx.stroke(); ctx.fill();
+  ctx.restore();
+}
+function tourCube(x, y, now, scale = 1, spin = true) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(scale, scale); if (spin) ctx.rotate(Math.sin(now / 400) * 0.25);
+  ctx.fillStyle = "rgba(120,225,255,.22)"; ctx.beginPath(); ctx.arc(0, 0, 20, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = "#9cecff"; ctx.strokeStyle = "#123a58"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(0, -11); ctx.lineTo(10, -3); ctx.lineTo(7, 10); ctx.lineTo(-7, 10); ctx.lineTo(-10, -3); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.restore();
+}
+function tourKey(x, y, now, scale = 1, color = "#ffd166") { // a floating Apostle Key
+  const b = Math.sin(now / 260) * 5 * scale;
+  ctx.save(); ctx.translate(x, y + b); ctx.scale(scale, scale);
+  ctx.fillStyle = color + "40"; ctx.beginPath(); ctx.arc(0, 0, 28, 0, Math.PI * 2); ctx.fill();
+  ctx.rotate(-Math.PI / 4); ctx.fillStyle = "#ffd166"; ctx.strokeStyle = "#4a2c08"; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.arc(-12, 0, 8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = "#4a2c08"; ctx.beginPath(); ctx.arc(-12, 0, 3, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = "#ffd166";
+  ctx.fillRect(-4, -2.4, 22, 4.8); ctx.strokeRect(-4, -2.4, 22, 4.8);
+  ctx.fillRect(9, 2.4, 4, 7); ctx.strokeRect(9, 2.4, 4, 7); ctx.fillRect(15, 2.4, 4, 5); ctx.strokeRect(15, 2.4, 4, 5);
+  ctx.restore();
+}
+function tourKeycap(x, y, text, scale = 1) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(scale, scale);
+  ctx.fillStyle = "#f4f8ff"; ctx.strokeStyle = "#35506b"; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.roundRect(-17, -17, 34, 34, 7); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = "#17283d"; ctx.font = "900 22px Outfit, system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(text, 0, 1);
+  ctx.restore();
+}
+function tourPath(ax, ay, bx, by, now, color, glyph) { // dotted curve with small items travelling along it
+  const mx = (ax + bx) / 2, my = Math.min(ay, by) - Math.hypot(bx - ax, by - ay) * 0.22;
+  ctx.save(); ctx.strokeStyle = color; ctx.globalAlpha = 0.55; ctx.lineWidth = 3; ctx.setLineDash([8, 9]);
+  ctx.beginPath(); ctx.moveTo(ax, ay); ctx.quadraticCurveTo(mx, my, bx, by); ctx.stroke(); ctx.restore();
+  const t = (now % 3200) / 3200, u = 1 - t;
+  const px = u * u * ax + 2 * u * t * mx + t * t * bx, py = u * u * ay + 2 * u * t * my + t * t * by;
+  glyph(px, py);
+}
+
+const TOUR_STOPS = [
+  { // 1
+    title: "Welcome to Open World", at: () => CENTER_PX, fit: true,
+    copy: "This is your whole world: three cities, five fighting arenas and a big wilderness in between. Let's fly around so you know where everything is.",
+    draw(now) {
+      for (const c of CITIES) { const [x, y] = [(c.x + 16) * TILE, (c.y + 16) * TILE]; tourPulseRing(x, y, 15 * TILE, "rgba(255,233,168,.9)", now, 3 * TU()); tourLabel(x, y - 15 * TILE - 6 * TU(), c.name.toUpperCase(), "#ffe9a8", 17, "CITY", true); }
+      const [ax, ay] = [me.x, me.y]; tourLabel(ax, ay - 12 * TU(), "YOU", "#ffffff", 14, "", true);
+    },
+  },
+  { // 2
+    title: "You, and how to fight", at: () => [me.x, me.y], w: 760,
+    copy: "<b>WASD</b> or the arrow keys move you and the mouse aims. <kbd>E</kbd> swings a sword in front of you, <kbd>Q</kbd> jabs forward for longer reach. Attacks flash red just before they land, so watch for that when someone swings at you.",
+    draw(now) {
+      tourPulseRing(me.x, me.y, 34, "#ffffff", now, 3);
+      tourLabel(me.x, me.y - 62, "YOU", "#ffffff", 22);
+      tourKeycap(me.x - 70, me.y + 70, "E", 1); tourKeycap(me.x + 70, me.y + 70, "Q", 1);
+      ctx.save(); ctx.fillStyle = "#cfe0ee"; ctx.font = "800 13px Outfit, system-ui"; ctx.textAlign = "center";
+      ctx.fillText("SWING", me.x - 70, me.y + 104); ctx.fillText("JAB", me.x + 70, me.y + 104); ctx.restore();
+    },
+  },
+  { // 3
+    title: "Ashford · the Clap Shop", at: () => hubMid(SHOP), w: 1000,
+    copy: "Ashford is where you'll find the <b>Clap Shop</b>. Walk to the door and press <kbd>F</kbd> to go in. It shows the skins and accessories from your linked Clap Catch account, and you can wear them in the world.",
+    draw(now) { tourPulseRing(SHOP.doorX, SHOP.doorY, 40, "#f2b84b", now); tourLabel(SHOP.doorX, SHOP.y0 * TILE - 58, "CLAP SHOP", "#f2b84b", 26, "skins & accessories"); },
+  },
+  { // 4
+    title: "Brightwater · Power Plaza", at: () => hubMid(POWER_HUB), w: 1000,
+    copy: "Brightwater holds the <b>Power Plaza</b>. Spend the points you earn from fighting on permanent <b>upgrades</b> and themed <b>ability packs</b>. Every upgrade has six levels, and levels 1–3 cost points only.",
+    draw(now) { tourPulseRing(POWER_HUB.doorX, POWER_HUB.doorY, 40, "#5ed7e8", now); tourLabel(POWER_HUB.doorX, POWER_HUB.y0 * TILE - 58, "POWER PLAZA", "#5ed7e8", 26, "upgrades · ability packs"); },
+  },
+  { // 5
+    title: "Stonebridge · Friends & Trading", at: () => hubMid(TRADE_HUB), w: 1000,
+    copy: "In Stonebridge, the <b>Friends & Trading Plaza</b> is where you add friends, form alliances and trade abilities, skins and accessories with other players.",
+    draw(now) { tourPulseRing(TRADE_HUB.doorX, TRADE_HUB.doorY, 40, "#e6b47f", now); tourLabel(TRADE_HUB.doorX, TRADE_HUB.y0 * TILE - 58, "FRIENDS & TRADING", "#e6b47f", 26, "friends · alliances · trades"); },
+  },
+  { // 6
+    title: "The Global Trader", at: () => (tour.demo.trader), w: 760,
+    copy: "Every 5 minutes a roaming <b>Global Trader</b> shows up somewhere in the wilderness for 60 seconds. They sell three exclusive 10,000-point ability packs you can't get anywhere else. Look for the gold dot on your minimap and hurry.",
+    draw(now) {
+      const [x, y] = tour.demo.trader, pulse = 1 + Math.sin(now / 130) * .12;
+      ctx.fillStyle = "rgba(255,205,85,.20)"; ctx.beginPath(); ctx.arc(x, y, 28 * pulse, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#ffd166"; ctx.strokeStyle = "#3c2510"; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y - 3, 15, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.font = "bold 25px Outfit, system-ui"; ctx.textAlign = "center"; ctx.fillStyle = "#fff4cf"; ctx.fillText("🧳", x, y + 6);
+      ctx.font = "bold 12px Outfit, system-ui"; ctx.fillStyle = "#ffe6a5"; ctx.fillText("GLOBAL TRADER", x, y - 29);
+      tourLabel(x, y - 56, "EVERY 5 MIN", "#ffd166", 22, "stays for 60 seconds");
+    },
+  },
+  { // 7
+    title: "Enemies", at: () => tour.demo.enemy, w: 700,
+    copy: "Regular enemies wander the whole world. Defeat them for <b>points</b> (to spend in the Power Plaza) and <b>XP</b> (to level up). Stay close to a friend and fights get a lot easier.",
+    draw(now) {
+      const [x, y] = tour.demo.enemy, hp = 10 - Math.floor((now / 900) % 8);
+      nameCol = "#ff8a78"; drawPlayer(x, y, "Lv 1 Wanderer", 0, Math.max(2, hp), 10, false, -1, 0.3, 0, undefined, now, "normal", false, 1); nameCol = "#fff";
+      tourLabel(x, y - 70, "+ POINTS  + XP", "#ff8a78", 22);
+    },
+  },
+  { // 8
+    title: "Safe respawns", at: () => [me.x, me.y], w: 700,
+    copy: "When you respawn, enemies ignore you until you actually move, and other players can't hurt you for 10 seconds, even if you stand still. A free respawn takes 120 seconds.",
+    draw(now) {
+      ctx.save(); ctx.strokeStyle = "rgba(100,205,255,.95)"; ctx.fillStyle = "rgba(80,175,255,.12)"; ctx.lineWidth = 3; ctx.setLineDash([8, 6]);
+      ctx.lineDashOffset = -now / 60; ctx.beginPath(); ctx.arc(me.x, me.y, RADIUS + 26, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.restore();
+      tourLabel(me.x, me.y - 70, "SPAWN SHIELD", "#8fdcff", 22, "10 seconds");
+    },
+  },
+  { // 9
+    title: "Apostles keep the keys", at: () => CENTER_PX, fit: true,
+    copy: "Out in the wilderness roam tough enemies called <b>Apostles</b>. They never come near cities, so you'll have to go looking for them. There are only five at a time, one for each elite, and a beaten Apostle takes a while to come back.",
+    draw(now) {
+      ctx.save(); ctx.setLineDash([14 * TU(), 10 * TU()]); ctx.lineWidth = 2.5 * TU();
+      for (const c of CITIES) {
+        const m = APOSTLE_CITY_MARGIN_TILES, x = (c.x - m) * TILE, y = (c.y - m) * TILE, w = (32 + m * 2) * TILE;
+        ctx.fillStyle = "rgba(255,90,90,.12)"; ctx.strokeStyle = "rgba(255,130,130,.9)";
+        ctx.beginPath(); ctx.roundRect(x, y, w, w, 60); ctx.fill(); ctx.stroke();
+      }
+      ctx.restore();
+      for (const c of CITIES) tourLabel((c.x + 16) * TILE, (c.y + 16) * TILE, "NO APOSTLES", "#ff9a9a", 15, "within 20 tiles of a city", true);
+      tourLabel(CENTER_PX[0], CENTER_PX[1] - 14 * TILE, "APOSTLES ROAM THE WILDERNESS", "#ffe9a8", 17, "", true);
+      for (const l of ELITE_LAIRS) { const [x, y] = wpx(l.x, l.y); ctx.fillStyle = l.accent; ctx.strokeStyle = "#111820"; ctx.lineWidth = 2 * TU(); ctx.beginPath(); ctx.arc(x, y, (5 + Math.sin(now / 300)) * TU(), 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+    },
+  },
+  { // 10
+    title: "Beat an Apostle, get a key", at: () => tour.demo.apostle, w: 640,
+    copy: "Each Apostle belongs to one elite. Defeat it and it has a <b>25% chance</b> to drop that elite's <b>Apostle Key</b>. Keys are saved to your account, so you can't lose them. An Apostle that doesn't drop one just means a bit more hunting.",
+    draw(now) {
+      const [x, y] = tour.demo.apostle, lair = lairById("stonebreaker"), cyc = (now % 7000) / 7000;
+      const hp = cyc < 0.6 ? Math.max(8, Math.round(110 - cyc / 0.6 * 102)) : 0;
+      if (hp > 0) { nameCol = `hsl(${lair.hue} 85% 78%)`; drawPlayer(x, y, "Stonebreaker Apostle", lair.hue, hp, 110, false, 0, 1, 0, undefined, now, "apostle", false, 1); nameCol = "#fff"; }
+      else {
+        const t = Math.min(1, (cyc - 0.6) / 0.15);
+        for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2, r = 20 + t * 38; ctx.fillStyle = `rgba(255,214,102,${1 - t})`; ctx.beginPath(); ctx.arc(x + Math.cos(a) * r, y + Math.sin(a) * r, 4, 0, Math.PI * 2); ctx.fill(); }
+        tourKey(x, y - 6 - t * 18, now, 1.4, lair.accent);
+        tourLabel(x, y - 86, "APOSTLE KEY", "#ffd166", 24, "25% drop chance");
+      }
+    },
+  },
+  { // 11
+    title: "Five elite arenas", at: () => CENTER_PX, fit: true,
+    copy: "Scattered across the map are five fighting arenas. Each one is empty until someone brings the matching <b>Apostle Key</b> and summons its elite. Anyone can join the fight, whether you're allied or not.",
+    draw(now) {
+      for (const l of ELITE_LAIRS) {
+        const [x, y] = wpx(l.x, l.y);
+        tourPulseRing(x, y, 9 * TILE, l.accent, now, 3 * TU());
+        tourLabel(x, y - 9 * TILE - 4 * TU(), l.name.toUpperCase(), l.accent, 15, l.arena, true);
+      }
+    },
+  },
+  { // 12
+    title: "Summoning an elite", at: () => { const l = lairById("stonebreaker"); return wpx(l.x, l.y); }, w: 1000,
+    copy: "Carry a key into its matching arena and press <kbd>F</kbd>. The elite appears right there. Everyone who deals damage earns points and XP, and the player who deals the <b>most</b> damage wins the elite's <b>Elite Cube</b>.",
+    draw(now) {
+      const l = lairById("stonebreaker"), [x, y] = wpx(l.x, l.y), cyc = (now % 8000) / 8000;
+      tourLabel(x, y - 9 * TILE - 10, l.arena.toUpperCase(), l.accent, 28, "needs a Stonebreaker key");
+      if (cyc < 0.42) {
+        tourKey(x, y - 20, now, 1.5, l.accent); tourKeycap(x, y + 56, "F", 1.2);
+        ctx.save(); ctx.fillStyle = "#cfe0ee"; ctx.font = "800 16px Outfit, system-ui"; ctx.textAlign = "center"; ctx.fillText("PRESS F TO SUMMON", x, y + 100); ctx.restore();
+      } else {
+        const t = Math.min(1, (cyc - 0.42) / 0.08);
+        if (t < 1) { ctx.save(); ctx.globalAlpha = 1 - t; ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(x, y, 30 + t * 220, 0, Math.PI * 2); ctx.fill(); ctx.restore(); }
+        nameCol = `hsl(${l.hue} 85% 78%)`; drawPlayer(x, y, "Stonebreaker", l.hue, 400, 400, false, 0, 1, 0, undefined, now, "elite", false, 1); nameCol = "#fff";
+        if (cyc > 0.8) tourCube(x + 90, y + 50, now, 1.4);
+        if (cyc > 0.8) tourLabel(x + 90, y - 10, "ELITE CUBE", "#9cecff", 22, "for the top damager");
+      }
+    },
+  },
+  { // 13
+    title: "Where cubes get spent", at: () => CENTER_PX, fit: true,
+    copy: "Elite Cubes travel to one place: the <b>Power Plaza</b> in Brightwater. They unlock the top three levels of every upgrade, which points alone can't buy.",
+    draw(now) {
+      const [px, py] = [POWER_HUB.doorX, POWER_HUB.doorY];
+      for (const l of ELITE_LAIRS) { const [x, y] = wpx(l.x, l.y); tourPath(x, y, px, py, now + l.x * 20, l.accent, (gx, gy) => tourCube(gx, gy, now, 0.8 * TU(), false)); tourPulseRing(x, y, 5 * TILE, l.accent, now, 3 * TU()); }
+      tourPulseRing(px, py, 7 * TILE, "#5ed7e8", now, 3.5 * TU());
+      tourLabel(px, py - 8 * TILE, "POWER PLAZA", "#5ed7e8", 17, "spend cubes here", true);
+    },
+  },
+  { // 14
+    title: "Upgrade levels 4, 5 and 6", at: () => hubMid(POWER_HUB), w: 1000,
+    copy: "Levels 1–3 cost points. <b>Level 4 costs 1 matching cube, level 5 costs 2 and level 6 costs 4</b>, plus points each time. Each elite drops its own type, so you'll want all five.",
+    draw(now) {
+      tourPulseRing(POWER_HUB.doorX, POWER_HUB.doorY, 44, "#5ed7e8", now);
+      tourLabel(POWER_HUB.doorX, POWER_HUB.y0 * TILE - 58, "POWER PLAZA", "#5ed7e8", 26, "upgrades · ability packs");
+      const bx = (POWER_HUB.x0 + POWER_HUB.w) * TILE + 130, my = (POWER_HUB.y0 + POWER_HUB.h / 2) * TILE;
+      [["LEVEL 4", 1], ["LEVEL 5", 2], ["LEVEL 6", 4]].forEach(([lv, n], i) => {
+        const y = my + (i - 1) * 104;
+        ctx.save(); ctx.fillStyle = "rgba(8,14,22,.85)"; ctx.strokeStyle = "#5ed7e8"; ctx.lineWidth = 2; ctx.beginPath(); ctx.roundRect(bx - 110, y - 40, 220, 80, 10); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = "#5ed7e8"; ctx.font = "900 17px Outfit, system-ui"; ctx.textAlign = "left"; ctx.fillText(lv, bx - 98, y - 14);
+        ctx.fillStyle = "#cfe0ee"; ctx.font = "700 13px Outfit, system-ui"; ctx.fillText(n === 1 ? "1 cube + points" : `${n} cubes + points`, bx - 98, y + 30);
+        for (let k = 0; k < n; k++) tourCube(bx + 14 + k * 24, y - 6, now + k * 200, 0.55);
+        ctx.restore();
+      });
+    },
+  },
+  { // 15
+    title: "The Elder Worldbreaker", at: () => CENTER_PX, w: 1500,
+    copy: "Collect <b>one of each</b> Elite Cube and the Elder Worldbreaker can be woken in the middle of the map. It has 60,000 HP, two phases and big area attacks, and everyone can fight it. The top damager earns an <b>Elder Seal</b> that maxes out one upgrade, and second place gets 2 random cubes.",
+    draw(now) {
+      const [x, y] = CENTER_PX;
+      tourPulseRing(x, y, 120, "#ffc34d", now, 6);
+      nameCol = "#ffcf68"; drawPlayer(x, y, "Elder Worldbreaker", 48, 60000, 60000, false, 0, 1, 0, undefined, now, "megaBoss", false, 1); nameCol = "#fff";
+      tourLabel(x, y - 190, "APPEARS HERE", "#ffc34d", 34, "60,000 HP · two phases");
+    },
+  },
+  { // 15b
+    title: "Waking it up", at: () => CENTER_PX, fit: true,
+    copy: "Stand at <b>any town fountain</b> with one of every Elite Cube and press <kbd>F</kbd>. The cubes are spent and the Elder Worldbreaker rises at the centre of the map.",
+    draw(now) {
+      const [cx, cy] = CENTER_PX;
+      for (const c of CITIES) {
+        const [fx, fy] = fountainPx(c);
+        tourPath(fx, fy, cx, cy, now + c.x * 25, "#ffc34d", (gx, gy) => tourCube(gx, gy, now, 0.8 * TU(), false));
+        tourPulseRing(fx, fy, 3 * TILE, "#8fdcff", now, 3 * TU());
+        tourLabel(fx, fy - 4 * TILE, "FOUNTAIN", "#8fdcff", 15, "press F · 5 cubes", true);
+      }
+      tourPulseRing(cx, cy, 8 * TILE, "#ffc34d", now, 3.5 * TU());
+      tourLabel(cx, cy - 9 * TILE, "ELDER WORLDBREAKER", "#ffc34d", 16, "", true);
+    },
+  },
+  { // 16
+    title: "You're ready", at: () => [me.x, me.y], w: 900, last: true,
+    copy: "Fight enemies for points, hunt Apostles for keys, summon elites, then trade your cubes for power. You can replay this guide any time from the <b>📖 Guide</b> button at the top left. Good luck out there.",
+    draw(now) { tourPulseRing(me.x, me.y, 34, "#ffffff", now, 3); tourLabel(me.x, me.y - 62, "GO!", "#ffffff", 26); },
+  },
 ];
-let tutorialIndex = 0;
-function showTutorial() {
-  try { if (localStorage.getItem("ow-tutorial-v1") === "done") return; } catch {}
-  if (document.getElementById("gameTutorial")) return;
-  const wrap = document.createElement("section"); wrap.id = "gameTutorial"; wrap.className = "tutorialOverlay";
-  wrap.innerHTML = `<div class="tutorialCard"><div class="tutorialEyebrow">OPEN WORLD FIELD GUIDE</div><div class="tutorialCount"></div><h2 class="tutorialTitle"></h2><p class="tutorialCopy"></p><div class="tutorialDots"></div><div class="tutorialActions"><button type="button" class="tutorialSkip">Skip</button><button type="button" class="tutorialNext">Next</button></div></div>`;
+
+function tourTarget(cssW, cssH) {
+  const st = TOUR_STOPS[tour.i], [x, y] = st.at();
+  let s = st.fit ? Math.min(cssW / WORLD_PX_W, cssH * 0.66 / WORLD_PX_H) * 0.97 : cssW / (st.w || 800);
+  const yShift = cssH * (st.fit ? 0.16 : 0.14) / s; // lift the subject above the docked text card
+  return { x, y: y + yShift, s };
+}
+// Called by render() each frame while the tour is open: eases the camera toward the current stop.
+function tourCamera(now, cssW, cssH) {
+  const tg = tourTarget(cssW, cssH);
+  const dt = tour.inited ? Math.min(0.1, Math.max(0, (now - tour.lastNow) / 1000)) : 0;
+  tour.lastNow = now;
+  if (!tour.inited) { tour.cx = me.x; tour.cy = me.y; tour.ls = Math.log(Math.max(1, cssW / 1280, cssH / 800)); tour.inited = true; }
+  const k = 1 - Math.exp(-dt * 2.4);
+  const dist = Math.hypot(tg.x - tour.cx, tg.y - tour.cy);
+  tour.cx += (tg.x - tour.cx) * k; tour.cy += (tg.y - tour.cy) * k;
+  tour.ls += (Math.log(tg.s) - tour.ls) * k;
+  // long flights zoom out a little on the way, then settle, like a camera crane
+  const boostT = 1 + 0.55 * Math.min(1, dist / (cssW / Math.exp(tour.ls) * 1.4));
+  tour.boost += (boostT - tour.boost) * (1 - Math.exp(-dt * 3));
+  return { x: tour.cx, y: tour.cy, s: Math.exp(tour.ls) / tour.boost };
+}
+function drawTour(now) { if (tour.active) { ctx.save(); try { TOUR_STOPS[tour.i].draw(now); } catch {} ctx.restore(); } }
+
+function showTutorial(force = false) {
+  if (!force) { try { if (localStorage.getItem("ow-tutorial-v2") === "done") return; } catch {} }
+  if (tour.active || !ready) return;
+  const [ax, ay] = openGrassNear(70, 24);
+  tour.demo = { trader: openGrassNear(90, 64), enemy: openGrassNear(60, 50), apostle: [ax, ay] };
+  keys.clear(); wantAtk = 0;
+  tour.i = 0; tour.inited = false; tour.boost = 1; tour.active = true;
+  const wrap = document.createElement("section"); wrap.id = "gameTutorial"; wrap.className = "tourDock"; tour.el = wrap;
+  wrap.innerHTML = `<div class="tourCard"><div class="tourTop"><span class="tourEyebrow">OPEN WORLD FIELD GUIDE</span><span class="tourCount"></span></div><h2 class="tourTitle"></h2><p class="tourCopy"></p><div class="tourBar"><i></i></div><div class="tourActions"><button type="button" class="tourSkip">Skip tour</button><span><button type="button" class="tourBack">Back</button><button type="button" class="tourNext">Next</button></span></div></div>`;
   document.body.appendChild(wrap);
-  const render = () => { const [title,copy] = TUTORIAL_SLIDES[tutorialIndex]; wrap.querySelector(".tutorialCount").textContent = `SLIDE ${tutorialIndex+1} OF 8`; wrap.querySelector(".tutorialTitle").textContent = title; wrap.querySelector(".tutorialCopy").textContent = copy; wrap.querySelector(".tutorialDots").textContent = "● ".repeat(tutorialIndex+1) + "○ ".repeat(7-tutorialIndex); wrap.querySelector(".tutorialNext").textContent = tutorialIndex === 7 ? "Start playing" : "Next"; };
-  const finish = () => { try { localStorage.setItem("ow-tutorial-v1","done"); } catch {} wrap.remove(); };
-  wrap.querySelector(".tutorialNext").addEventListener("click", () => { if (tutorialIndex === 7) finish(); else { tutorialIndex++; render(); } }); wrap.querySelector(".tutorialSkip").addEventListener("click", finish); render();
+  const $q = (s) => wrap.querySelector(s);
+  const render = () => {
+    const st = TOUR_STOPS[tour.i], n = TOUR_STOPS.length;
+    $q(".tourCount").textContent = `${tour.i + 1} / ${n}`;
+    $q(".tourTitle").textContent = st.title; $q(".tourCopy").innerHTML = st.copy;
+    $q(".tourBar i").style.width = `${((tour.i + 1) / n) * 100}%`;
+    $q(".tourNext").textContent = tour.i === n - 1 ? "Start playing" : "Next";
+    $q(".tourBack").disabled = tour.i === 0;
+    tour.stopAt = performance.now();
+  };
+  const finish = () => {
+    try { localStorage.setItem("ow-tutorial-v2", "done"); } catch {}
+    tour.active = false; tour.el = null; wrap.remove(); keys.clear(); last = performance.now();
+  };
+  tour.next = () => { if (tour.i === TOUR_STOPS.length - 1) finish(); else { tour.i++; render(); } };
+  tour.back = () => { if (tour.i > 0) { tour.i--; render(); } };
+  tour.finish = finish;
+  $q(".tourNext").addEventListener("click", tour.next); $q(".tourBack").addEventListener("click", tour.back); $q(".tourSkip").addEventListener("click", finish);
+  render();
 }
 
 powerShop.setActionHandler((msg) => send(msg));
@@ -344,7 +659,7 @@ function handle(m) {
       ready = true; retry = 0;
       setStatus("Online", true);
       banner("");
-      setTimeout(showTutorial, 400);
+      setTimeout(() => showTutorial(false), 400);
       break;
     case "s": onSnapshot(m); break;
     case "aliveReady":
@@ -581,6 +896,7 @@ function weaponCooldownMs(isSwing) {
 }
 function simStep() {
   me.px = me.x; me.py = me.y;
+  if (tour.active) { wantAtk = 0; return; } // hold still during the tutorial
   if (!ready || me.dead || me.statePending || shop.isOpen() || powerShop.isOpen() || powerShop.isTraderOpen() || social.isOpen()) { wantAtk = 0; return; }
   const [dx, dy] = readDir();
   const [aimX, aimY] = readAim();
@@ -1196,7 +1512,9 @@ function drawEffects(st, rt, rx, ry) {
 function render(now, alpha) {
   const dpr = canvas.width / window.innerWidth;
   const cssW = window.innerWidth, cssH = window.innerHeight;
-  const s = Math.max(1, cssW / 1280, cssH / 800); // never show more than ~1280x800 world pixels
+  let s = Math.max(1, cssW / 1280, cssH / 800); // never show more than ~1280x800 world pixels
+  const tourCam = tour.active ? tourCamera(now, cssW, cssH) : null;
+  if (tourCam) s = tourCam.s;
   const S = s * dpr;
   const vw = cssW / s, vh = cssH / s;
   const worldW = MAP_W * TILE, worldH = MAP_H * TILE;
@@ -1209,6 +1527,7 @@ function render(now, alpha) {
   let cy = Math.min(Math.max(ry, vh / 2), worldH - vh / 2);
   if (vw >= worldW) cx = worldW / 2;
   if (vh >= worldH) cy = worldH / 2;
+  if (tourCam) { cx = tourCam.x; cy = tourCam.y; } // the tutorial flies the camera freely
   const left = cx - vw / 2, top = cy - vh / 2;
   cameraView = { scale: s, left, top };
 
@@ -1307,6 +1626,8 @@ function render(now, alpha) {
     ctx.restore();
   }
 
+  drawTour(now);
+
   // minimap
   mmCtx.clearRect(0, 0, 140, 140);
   mmCtx.drawImage(mmBase, 0, 0);
@@ -1400,6 +1721,7 @@ function enterGlobalTrader() {
 $("enterTraderBtn").addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); enterGlobalTrader(); });
 $("traderClose").addEventListener("click", () => powerShop.closeTrader());
 window.addEventListener("keydown", (e) => {
+  if (tour.active) return;
   if (powerShop.captureKey(e)) return;
   if (!running || me.dead || me.statePending) return;
   if (social.isOpen()) { if (e.code === "Escape") social.close(); return; }
@@ -1459,6 +1781,7 @@ export function startGame(u) {
   forceToken = true; // first login: make sure the token carries the latest display name
   $("who").textContent = u.displayName || (String(u.email || "").endsWith(CC_EMAIL_DOMAIN) ? String(u.email).split("@")[0] : u.email) || "Player";
   $("mmLegend").hidden = false;
+  const guideBtn = $("guideBtn"); if (guideBtn && !guideBtn.dataset.wired) { guideBtn.dataset.wired = "1"; guideBtn.addEventListener("click", () => showTutorial(true)); }
   resize();
   banner("");
   acc = 0; last = performance.now(); lastFlush = 0;
@@ -1469,6 +1792,7 @@ export function startGame(u) {
 }
 
 export function stopGame() {
+  if (tour.active) { tour.active = false; if (tour.el) tour.el.remove(); tour.el = null; } // closing the game closes the tutorial without marking it done
   stats = null;
   powerShop.setState({ points: 0, upgrades: {}, unlocked: [], equipped: [null, null], bindings: ["KeyR", "KeyT"], shiftEquipped: null });
   running = false;
