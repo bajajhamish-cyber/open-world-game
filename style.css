@@ -147,6 +147,13 @@ label.check { flex-direction: row; align-items: flex-start; gap: 8px; color: var
 .specialAb { border-color: #277487; background: rgba(8, 32, 42, .9); }
 .specialAb.ready { border-color: #5ed7e8; }
 .specialAb.ready b { color: #5ed7e8; }
+.shiftAb { border-color: #8b5bc5; background: rgba(35, 15, 55, .93); }
+.shiftAb.ready { border-color: #d1a0ff; }
+.shiftAb.ready b { color: #e3c6ff; font-size: 13px; }
+.shiftOnlyTag { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; color: #dfc4ff; font-size: 11px; font-weight: 800; white-space: nowrap; }
+.shiftOnlyTag kbd { border-color: #8056a8; color: #eddbff; background: rgba(83,44,123,.35); }
+.shiftSectionTitle { margin-top: 22px; color: #d5a8ff; }
+.shiftLoadoutCards { margin-top: 10px; }
 #powerShop { position: fixed; inset: 0; z-index: 11; overflow: auto; padding: 14px; display: grid; place-items: start center;
   background: radial-gradient(circle at 50% 0%, rgba(36,116,139,.32), transparent 45%), rgba(5,17,24,.96); }
 .powerRoom { border-color: #286477; box-shadow: 0 16px 70px rgba(0,0,0,.48); }

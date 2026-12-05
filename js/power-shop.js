@@ -1,4 +1,4 @@
-// Power Plaza: permanent upgrades, three collectible ability packs and a two-slot loadout.
+// Power Plaza: permanent upgrades, five collectible packs, two standard slots and a dedicated Shift slot.
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
@@ -10,7 +10,7 @@ export const UPGRADE_DEFS = {
 };
 
 export const ABILITIES = {
-  cinderDash: { name: "Cinder Dash", pack: "Ember Pack", rarity: "common", icon: "💨", cost: 60, cooldown: 10000, desc: "Dash up to 136 game units in the direction you are facing. It deals no damage." },
+  cinderDash: { name: "Cinder Dash", pack: "Ember Pack", rarity: "common", icon: "💨", cooldown: 10000, desc: "Dash up to 136 game units in the direction you are facing. It deals no damage." },
   ashenSnare: { name: "Ashen Snare", pack: "Ember Pack", rarity: "rare", icon: "🕸️", cooldown: 18000, desc: "Root opponents within 170 game units for 1.4 seconds, stopping their movement but not their attacks." },
   fireball: { name: "Fireball", pack: "Ember Pack", rarity: "legendary", icon: "🔥", cooldown: 28000, desc: "Your original idea: launch a fireball straight ahead. It travels up to 320 game units and deals 4 damage on impact." },
   staticPulse: { name: "Static Pulse", pack: "Storm Pack", rarity: "common", icon: "📡", cooldown: 12000, desc: "Interrupt opponents within 220 game units and silence them for 1.1 seconds, cancelling attacks that are winding up." },
@@ -19,18 +19,26 @@ export const ABILITIES = {
   parry: { name: "Parry", pack: "Aegis Pack", rarity: "common", icon: "✨", cooldown: 15000, desc: "Block the next incoming hit within 1 second. It blocks one hit only, then the parry charge is used." },
   sanctuary: { name: "Sanctuary", pack: "Aegis Pack", rarity: "rare", icon: "🌿", cooldown: 22000, desc: "Create a 145-unit healing circle for 3 seconds. Every second, each player inside (including opponents) recovers 2 health, up to their maximum." },
   shield: { name: "Shield", pack: "Aegis Pack", rarity: "legendary", icon: "🛡️", cooldown: 35000, desc: "Your original idea: block all incoming attacks and ability hits for 1 second, including E swings, Q jabs, Fireballs and control effects. It blocks rather than returning damage." },
+  lowDash: { name: "Low Dash", pack: "Momentum Pack", rarity: "common", icon: "💨", shiftOnly: true, cooldown: 10000, desc: "Dash 30 game units in the direction of your mouse. Bound exclusively to Shift. Cooldown: 10 seconds." },
+  midDash: { name: "Mid Dash", pack: "Momentum Pack", rarity: "rare", icon: "🌬️", shiftOnly: true, cooldown: 10000, desc: "Dash 60 game units in the direction of your mouse. Bound exclusively to Shift. Cooldown: 10 seconds." },
+  ultraDash: { name: "Ultra Dash", pack: "Momentum Pack", rarity: "legendary", icon: "⚡", shiftOnly: true, cooldown: 10000, desc: "Dash 100 game units in the direction of your mouse. Bound exclusively to Shift. Cooldown: 10 seconds." },
+  riftStep: { name: "Rift Step", pack: "Rift Pack", rarity: "common", icon: "🌀", shiftOnly: true, cooldown: 10000, desc: "Phase-dash 80 game units toward your mouse direction, passing through players but stopping at solid map obstacles. All dash abilities have a 10-second cooldown." },
+  gravityWell: { name: "Gravity Well", pack: "Rift Pack", rarity: "rare", icon: "🪐", shiftOnly: true, cooldown: 20000, desc: "Pull opponents and enemies within 210 game units up to 85 units toward you, briefly disrupting their movement." },
+  voidBurst: { name: "Void Burst", pack: "Rift Pack", rarity: "legendary", icon: "🌑", shiftOnly: true, cooldown: 26000, desc: "Release a forward cone of rift energy toward your mouse, dealing 3 damage to targets within 175 game units." },
 };
 
 export const PACKS = {
   ember: { name: "Ember Pack", icon: "🔥", cost: 60, abilities: ["cinderDash", "ashenSnare", "fireball"] },
   storm: { name: "Storm Pack", icon: "⚡", cost: 70, abilities: ["staticPulse", "galePush", "lightning"] },
   aegis: { name: "Aegis Pack", icon: "🛡️", cost: 65, abilities: ["parry", "sanctuary", "shield"] },
+  momentum: { name: "Momentum Pack", icon: "💨", cost: 80, shiftOnly: true, abilities: ["lowDash", "midDash", "ultraDash"] },
+  rift: { name: "Rift Pack", icon: "🌀", cost: 90, shiftOnly: true, abilities: ["riftStep", "gravityWell", "voidBurst"] },
 };
 const RARITY_LABELS = { common: "Common", rare: "Rare", legendary: "Legendary" };
 const RARITY_WEIGHTS = { common: 85, rare: 14, legendary: 1 };
 const rarityTag = (rarity) => `<span class="rarityTag rarity-${rarity}">${RARITY_LABELS[rarity] || rarity}</span>`;
 
-let state = { points: 0, upgrades: { cooldown: 0, range: 0, damage: 0, health: 0 }, unlocked: [], equipped: [null, null], bindings: ["KeyR", "KeyT"] };
+let state = { points: 0, upgrades: { cooldown: 0, range: 0, damage: 0, health: 0 }, unlocked: [], equipped: [null, null], bindings: ["KeyR", "KeyT"], shiftEquipped: null };
 let actionHandler = () => {};
 let opened = false;
 let tab = "upgrades";
@@ -55,7 +63,8 @@ export function setState(data) {
   if (!data || typeof data !== "object") return;
   const u = data.upgrades || {};
   const owned = Array.isArray(data.unlocked) ? [...new Set(data.unlocked.filter((id) => ABILITIES[id]))] : [];
-  const equipped = Array.isArray(data.equipped) ? data.equipped.slice(0, 2).map((id) => owned.includes(id) ? id : null) : [null, null];
+  const equipped = Array.isArray(data.equipped) ? data.equipped.slice(0, 2).map((id) => owned.includes(id) && !ABILITIES[id]?.shiftOnly ? id : null) : [null, null];
+  const shiftEquipped = owned.includes(data.shiftEquipped) && ABILITIES[data.shiftEquipped]?.shiftOnly ? data.shiftEquipped : null;
   const bindings = Array.isArray(data.bindings) ? data.bindings.slice(0, 2).map((c) => typeof c === "string" ? c : "") : ["KeyR", "KeyT"];
   while (equipped.length < 2) equipped.push(null);
   while (bindings.length < 2) bindings.push("");
@@ -67,7 +76,7 @@ export function setState(data) {
       damage: Math.max(0, Math.min(3, Number(u.damage) || 0)),
       health: Math.max(0, Math.min(3, Number(u.health) || 0)),
     },
-    unlocked: owned, equipped, bindings,
+    unlocked: owned, equipped, bindings, shiftEquipped,
   };
   if (opened) render();
   updateHud();
@@ -91,7 +100,7 @@ function upgradesHtml() {
 }
 
 function packsHtml() {
-  const cards = Object.entries(PACKS).map(([packId, pack]) => {
+  const renderPack = (packId, pack) => {
     const count = pack.abilities.filter((id) => state.unlocked.includes(id)).length;
     const soldOut = count === pack.abilities.length;
     const afford = state.points >= pack.cost;
@@ -110,19 +119,25 @@ function packsHtml() {
         ${rarityTag(a.rarity)}
       </li>`;
     }).join("");
+    const keyHint = pack.shiftOnly ? `<span class="shiftOnlyTag"><kbd>SHIFT</kbd> only</span>` : "";
     return `<article class="powerCard packPower ${soldOut ? "complete" : ""}">
-      <div class="powerCardTop"><span class="powerIcon">${pack.icon}</span><div><b>${esc(pack.name)}</b><div class="muted small">${count}/3 abilities collected</div></div></div>
+      <div class="powerCardTop"><span class="powerIcon">${pack.icon}</span><div><b>${esc(pack.name)}</b><div class="muted small">${count}/3 abilities collected</div></div>${keyHint}</div>
       <ul class="packAbilityList">${items}</ul>
       <div class="packOdds">Current odds: <b>${esc(odds || "None")}</b></div>
       ${soldOut ? `<div class="price">Pack completed · all 3 unlocked</div>` : cardButton(`Open pack · ${pack.cost} pts`, `data-pack="${packId}" ${afford ? "" : "disabled"}`, afford ? "primary" : "")}
     </article>`;
-  }).join("");
-  return `<p class="muted small powerIntro">Each pack has three unique abilities built around its theme. Your original Fireball, Lightning and Shield ideas are the Legendary rewards. One random ability is awarded per opening, with rarity-based odds. You cannot receive an ability you already own.</p><div class="powerCards">${cards}</div>`;
+  };
+  const standardCards = Object.entries(PACKS).filter(([, pack]) => !pack.shiftOnly).map(([id, pack]) => renderPack(id, pack)).join("");
+  const shiftCards = Object.entries(PACKS).filter(([, pack]) => pack.shiftOnly).map(([id, pack]) => renderPack(id, pack)).join("");
+  return `<p class="muted small powerIntro">Each pack contains three themed abilities. Standard packs award abilities for your two custom-key slots. Shift packs award abilities for a separate third slot activated only by either Shift key. One random unowned ability is awarded per opening, using the same Common/Rare/Legendary odds.</p>
+    <h3 class="sec">Standard ability packs</h3><div class="powerCards">${standardCards}</div>
+    <h3 class="sec shiftSectionTitle">Shift-only ability packs</h3><p class="muted small powerIntro">These abilities cannot be assigned to R/T or other custom keys. Equip one Shift ability in Loadout, then press <kbd>SHIFT</kbd> to activate it. You can keep two standard abilities equipped as well.</p><div class="powerCards">${shiftCards}</div>`;
 }
 
 function loadoutHtml() {
-  const owned = state.unlocked.map((id) => [id, ABILITIES[id]]).filter(([, a]) => !!a);
-  const cards = owned.length ? owned.map(([id, a]) => {
+  const normalOwned = state.unlocked.map((id) => [id, ABILITIES[id]]).filter(([, a]) => !!a && !a.shiftOnly);
+  const shiftOwned = state.unlocked.map((id) => [id, ABILITIES[id]]).filter(([, a]) => !!a && a.shiftOnly);
+  const cards = normalOwned.length ? normalOwned.map(([id, a]) => {
     const s1 = state.equipped[0] === id, s2 = state.equipped[1] === id;
     return `<article class="powerCard loadoutPower ${s1 || s2 ? "complete" : ""}">
       <div class="powerCardTop"><span class="powerIcon">${a.icon}</span><div><b>${esc(a.name)}</b><div class="muted small">${esc(a.pack)} · ${rarityTag(a.rarity)}</div></div></div>
@@ -132,12 +147,25 @@ function loadoutHtml() {
         ${cardButton(s2 ? "Unequip slot 2" : "Equip slot 2", `data-equip="${id}" data-slot="1"`, s2 ? "secondary" : "")}
       </div>
     </article>`;
-  }).join("") : `<div class="empty"><h3>No abilities unlocked</h3><p class="muted small">Open packs to collect abilities from Ember, Storm and Aegis.</p></div>`;
+  }).join("") : `<div class="empty"><h3>No standard abilities unlocked</h3><p class="muted small">Open Ember, Storm or Aegis packs to collect abilities for your two custom-key slots.</p></div>`;
+  const shiftCards = shiftOwned.length ? shiftOwned.map(([id, a]) => {
+    const active = state.shiftEquipped === id;
+    return `<article class="powerCard loadoutPower ${active ? "complete" : ""}">
+      <div class="powerCardTop"><span class="powerIcon">${a.icon}</span><div><b>${esc(a.name)}</b><div class="muted small">${esc(a.pack)} · ${rarityTag(a.rarity)}</div></div><span class="shiftOnlyTag"><kbd>SHIFT</kbd></span></div>
+      <p class="muted small">${esc(a.desc)}</p><p class="muted small"><b>Cooldown:</b> ${(a.cooldown / 1000).toFixed(1).replace(/\.0$/, "")} seconds</p>
+      ${cardButton(active ? "Unequip Shift ability" : "Equip to Shift", `data-equip-shift="${id}"`, active ? "secondary" : "primary")}
+    </article>`;
+  }).join("") : `<div class="empty"><h3>No Shift abilities unlocked</h3><p class="muted small">Open Momentum or Rift packs to collect a Shift-only ability.</p></div>`;
   const slots = [0, 1].map((i) => {
     const id = state.equipped[i], a = ABILITIES[id];
     return `<div class="bindRow"><div><b>Slot ${i + 1}: ${a ? `${a.icon} ${esc(a.name)}` : "Empty"}</b><div class="muted small">Key: <kbd>${esc(keyName(state.bindings[i]))}</kbd></div></div>${cardButton(captureSlot === i ? "Press a key…" : "Change key", `data-bind="${i}"`, captureSlot === i ? "secondary" : "")}</div>`;
   }).join("");
-  return `<h3 class="sec">Equip up to two abilities</h3><div class="powerCards">${cards}</div><h3 class="sec">Keyboard bindings</h3><div class="bindList">${slots}</div><p class="muted small powerIntro">WASD move and E/Q are reserved for your weapons. Choose a different key for each ability. You can also tap the ability buttons on screen. Stronger and rarer abilities have longer cooldowns; Quick Hands upgrades only affect E/Q weapon cooldowns.</p>`;
+  const shiftAbility = ABILITIES[state.shiftEquipped];
+  return `<h3 class="sec">Equip up to two standard abilities</h3><div class="powerCards">${cards}</div>
+    <h3 class="sec shiftSectionTitle">Dedicated Shift ability</h3><div class="bindRow"><div><b>Shift slot: ${shiftAbility ? `${shiftAbility.icon} ${esc(shiftAbility.name)}` : "Empty"}</b><div class="muted small">Fixed key: <kbd>SHIFT</kbd> (left or right)</div></div>${shiftAbility ? cardButton("Unequip Shift", `data-equip-shift="${state.shiftEquipped}"`, "secondary") : `<span class="muted small">Choose one below</span>`}</div>
+    <div class="powerCards shiftLoadoutCards">${shiftCards}</div>
+    <h3 class="sec">Custom keyboard bindings</h3><div class="bindList">${slots}</div>
+    <p class="muted small powerIntro">WASD move and E/Q are reserved for weapons. Shift is reserved exclusively for your one equipped Shift ability. Your two standard abilities can use different custom keys. Quick Hands upgrades only affect E/Q weapon cooldowns.</p>`;
 }
 
 function render() {
@@ -151,6 +179,7 @@ function render() {
   body.querySelectorAll("[data-upgrade]").forEach((b) => b.addEventListener("click", () => send("upgrade", { id: b.dataset.upgrade })));
   body.querySelectorAll("[data-pack]").forEach((b) => b.addEventListener("click", () => send("pack", { id: b.dataset.pack })));
   body.querySelectorAll("[data-equip]").forEach((b) => b.addEventListener("click", () => send("equip", { id: b.dataset.equip, slot: Number(b.dataset.slot) })));
+  body.querySelectorAll("[data-equip-shift]").forEach((b) => b.addEventListener("click", () => send("equipShift", { id: b.dataset.equipShift })));
   body.querySelectorAll("[data-bind]").forEach((b) => b.addEventListener("click", () => {
     captureSlot = Number(b.dataset.bind); note = `Press a key for ability slot ${captureSlot + 1}.`; render();
   }));
@@ -173,12 +202,12 @@ export function showResult(ok, message) {
 }
 export function selectTab(next) { tab = ["upgrades", "packs", "loadout"].includes(next) ? next : "upgrades"; captureSlot = -1; render(); }
 
-const RESERVED = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE"]);
+const RESERVED = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE", "ShiftLeft", "ShiftRight"]);
 export function captureKey(e) {
   if (!opened || captureSlot < 0) return false;
   e.preventDefault(); e.stopImmediatePropagation();
-  if (RESERVED.has(e.code) || !e.code || e.code === "Unidentified") {
-    note = "WASD and E/Q are reserved for movement and weapons. Choose any other key.";
+  if (RESERVED.has(e.code) || e.code === "ShiftLeft" || e.code === "ShiftRight" || !e.code || e.code === "Unidentified") {
+    note = "WASD, E/Q and Shift are reserved for movement, weapons and the Shift ability. Choose another key.";
     render(); return true;
   }
   const slot = captureSlot;
@@ -197,12 +226,17 @@ export function captureKey(e) {
 }
 
 export function actionForKey(code) {
+  if (!opened && state.shiftEquipped && (code === "ShiftLeft" || code === "ShiftRight")) return 5;
   if (!opened && state.equipped[0] && state.bindings[0] === code) return 3;
   if (!opened && state.equipped[1] && state.bindings[1] === code) return 4;
   return 0;
 }
 export function cooldownMs(slot) {
   const id = state.equipped[slot], a = ABILITIES[id];
+  return a ? a.cooldown : 1000;
+}
+export function shiftCooldownMs() {
+  const a = ABILITIES[state.shiftEquipped];
   return a ? a.cooldown : 1000;
 }
 export function updateHud() {
@@ -217,6 +251,16 @@ export function updateHud() {
       el.setAttribute("aria-label", `${a.name} ability (key ${keyName(state.bindings[slot])})`);
     }
   });
+  const shiftEl = $("abShift");
+  if (shiftEl) {
+    const a = ABILITIES[state.shiftEquipped];
+    shiftEl.hidden = !a;
+    if (a) {
+      shiftEl.querySelector("b").textContent = "SHIFT";
+      shiftEl.querySelector("span").textContent = a.name;
+      shiftEl.setAttribute("aria-label", `${a.name} ability (Shift key)`);
+    }
+  }
 }
 
 $("powerTabs").addEventListener("click", (e) => {

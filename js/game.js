@@ -77,11 +77,11 @@ const mouseAim = { x: 0, y: 0, active: false };
 // The server decides every hit. These are only for showing what it told us.
 const EV_SWING = 0, EV_BEAM = 1, EV_HIT = 2, EV_WIND = 3;
 const EV_FIREBALL = 4, EV_LIGHTNING = 5, EV_SHIELD = 6, EV_BLOCK = 7, EV_FLAME = 8, EV_METEOR = 9;
-const EV_DASH = 10, EV_SNARE = 11, EV_STATIC = 12, EV_GALE = 13, EV_PARRY = 14, EV_SANCTUARY = 15, EV_HEAL = 16;
-const ATK_E = 1, ATK_Q = 2, ABILITY_1 = 3, ABILITY_2 = 4;
+const EV_DASH = 10, EV_SNARE = 11, EV_STATIC = 12, EV_GALE = 13, EV_PARRY = 14, EV_SANCTUARY = 15, EV_HEAL = 16, EV_GRAVITY = 17, EV_RIFT = 18;
+const ATK_E = 1, ATK_Q = 2, ABILITY_1 = 3, ABILITY_2 = 4, ABILITY_SHIFT = 5;
 const BEAM_MS = 280, HIT_FLASH_MS = 220, HIT_TEXT_MS = 800;
-const cd = { e: 0, q: 0, a1: 0, a2: 0 };       // local display estimates; server sends authoritative remaining time
-const atkSeq = { e: 0, q: 0, a1: 0, a2: 0 };   // input seq of my latest action (ignore older cooldown info)
+const cd = { e: 0, q: 0, a1: 0, a2: 0, shift: 0 };       // local display estimates; server sends authoritative remaining time
+const atkSeq = { e: 0, q: 0, a1: 0, a2: 0, shift: 0 };   // input seq of my latest action (ignore older cooldown info)
 let wantAtk = 0;                 // attack key pressed, waiting to go out with the next input
 let effects = [];                // swings, beams and damage numbers being shown
 const hitAt = new Map();         // player id -> server time of the latest hit (for the red flash)
@@ -105,7 +105,7 @@ for (const [id, code] of [["abE", ATK_E], ["abQ", ATK_Q]]) { // on-screen button
   const el = $(id);
   el.addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); wantAtk = code; });
 }
-for (const [id, code] of [["abPower1", ABILITY_1], ["abPower2", ABILITY_2]]) {
+for (const [id, code] of [["abPower1", ABILITY_1], ["abPower2", ABILITY_2], ["abShift", ABILITY_SHIFT]]) {
   const el = $(id);
   el.addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); if (!el.hidden) wantAtk = code; });
 }
@@ -225,8 +225,8 @@ function scheduleReconnect() {
 
 function resetCombat() {
   effects = []; hitAt.clear();
-  cd.e = cd.q = cd.a1 = cd.a2 = 0;
-  atkSeq.e = atkSeq.q = atkSeq.a1 = atkSeq.a2 = 0;
+  cd.e = cd.q = cd.a1 = cd.a2 = cd.shift = 0;
+  atkSeq.e = atkSeq.q = atkSeq.a1 = atkSeq.a2 = atkSeq.shift = 0;
   wantAtk = 0;
 }
 
@@ -287,7 +287,7 @@ function handle(m) {
       break;
     case "stats": { // points, XP and level (Open World's own); a "+5 pts +25 XP" pop-up when an enemy is beaten
       const was = stats ? levelOf(stats.xp) : null;
-      stats = { points: m.points, xp: m.xp, power: m.power || { upgrades: {}, unlocked: [], equipped: [null, null], bindings: ["KeyR", "KeyT"] } };
+      stats = { points: m.points, xp: m.xp, power: m.power || { upgrades: {}, unlocked: [], equipped: [null, null], bindings: ["KeyR", "KeyT"], shiftEquipped: null } };
       if (m.maxHp) me.maxHp = m.maxHp;
       powerShop.setState({ ...stats.power, points: m.points });
       updateHud(); shop.setPoints(m.points);
@@ -388,6 +388,7 @@ function onSnapshot(m) {
   if (m.ack >= atkSeq.q) cd.q = now + m.me[4];
   if (m.ack >= atkSeq.a1) cd.a1 = now + (m.me[5] || 0);
   if (m.ack >= atkSeq.a2) cd.a2 = now + (m.me[6] || 0);
+  if (m.ack >= atkSeq.shift) cd.shift = now + (m.me[9] || 0);
   while (pending.length && pending[0].seq <= m.ack) pending.shift();
   for (const inp of pending) {
     if (Number.isFinite(inp.fx) && Number.isFinite(inp.fy)) { me.fx = inp.fx; me.fy = inp.fy; }
@@ -433,6 +434,8 @@ function onSnapshot(m) {
       else if (k === EV_DASH) effects.push({ k, id, t0: m.st, x: ev[2], y: ev[3], fx: ev[4], fy: ev[5], distance: ev[6] });
       else if (k === EV_SNARE || k === EV_STATIC) effects.push({ k, id, t0: m.st, x: ev[2], y: ev[3] });
       else if (k === EV_GALE) effects.push({ k, id, t0: m.st, x: ev[2], y: ev[3], radius: ev[4] });
+        else if (k === EV_GRAVITY) effects.push({ k, id, t0: m.st, x: ev[2], y: ev[3], radius: ev[4] });
+      else if (k === EV_RIFT) effects.push({ k, id, t0: m.st, x: ev[2], y: ev[3], fx: ev[4], fy: ev[5], range: ev[6], angle: ev[7] });
       else if (k === EV_PARRY) effects.push({ k, id, t0: m.st, x: ev[2], y: ev[3], duration: ev[4] });
       else if (k === EV_SANCTUARY) effects.push({ k, id, t0: m.st, x: ev[2], y: ev[3], radius: ev[4], duration: ev[5] });
       else if (k === EV_HEAL) effects.push({ k, id, t0: m.st, x: ev[2], y: ev[3], amount: ev[4] });
@@ -467,7 +470,7 @@ function simStep() {
   wantAtk = 0;
   if (atk) { // don't send an action we already know is still cooling down
     const t = performance.now();
-    const key = atk === ATK_E ? "e" : atk === ATK_Q ? "q" : atk === ABILITY_1 ? "a1" : "a2";
+    const key = atk === ATK_E ? "e" : atk === ATK_Q ? "q" : atk === ABILITY_1 ? "a1" : atk === ABILITY_2 ? "a2" : "shift";
     if (t < cd[key] - 150) atk = 0;
   }
   const aimChanged = Math.abs(aimX - me.fx) > 0.002 || Math.abs(aimY - me.fy) > 0.002;
@@ -489,7 +492,8 @@ function simStep() {
     if (atk === ATK_E) { atkSeq.e = seq; cd.e = t + weaponCooldownMs(true); }
     else if (atk === ATK_Q) { atkSeq.q = seq; cd.q = t + weaponCooldownMs(false); }
     else if (atk === ABILITY_1) { atkSeq.a1 = seq; cd.a1 = t + powerShop.cooldownMs(0); }
-    else { atkSeq.a2 = seq; cd.a2 = t + powerShop.cooldownMs(1); }
+    else if (atk === ABILITY_2) { atkSeq.a2 = seq; cd.a2 = t + powerShop.cooldownMs(1); }
+    else { atkSeq.shift = seq; cd.shift = t + powerShop.shiftCooldownMs(); }
     outbox.push([seq, dx, dy, atk, aimX, aimY]);
   } else outbox.push([seq, dx, dy, 0, aimX, aimY]);
 }
@@ -840,7 +844,7 @@ function drawEffects(st, rt, rx, ry) {
       f.k === EV_LIGHTNING ? 520 : f.k === EV_SHIELD ? (f.duration || 1000) : f.k === EV_BLOCK ? 440 :
       f.k === EV_FLAME ? 480 : f.k === EV_METEOR ? 950 :
       f.k === EV_DASH ? 420 : f.k === EV_SNARE ? 1400 : f.k === EV_STATIC ? 1100 :
-      f.k === EV_GALE ? 550 : f.k === EV_PARRY ? (f.duration || 1000) :
+      f.k === EV_GALE ? 550 : f.k === EV_GRAVITY ? 900 : f.k === EV_RIFT ? 620 : f.k === EV_PARRY ? (f.duration || 1000) :
       f.k === EV_SANCTUARY ? (f.duration || 3000) : f.k === EV_HEAL ? HIT_TEXT_MS : HIT_TEXT_MS;
     if (age > life) continue;
     keep.push(f);
@@ -928,6 +932,17 @@ function drawEffects(st, rt, rx, ry) {
     } else if (f.k === EV_GALE) {
       ctx.save(); ctx.globalAlpha = 0.65 * (1 - t); ctx.strokeStyle = "#9deaff"; ctx.lineWidth = 5;
       ctx.beginPath(); ctx.arc(f.x, f.y, (f.radius || 230) * (0.25 + 0.75 * t), 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+    } else if (f.k === EV_GRAVITY) {
+      ctx.save(); ctx.globalAlpha = 0.82 * (1 - t); ctx.strokeStyle = "#c18aff"; ctx.fillStyle = "rgba(122,55,180,.12)"; ctx.lineWidth = 4;
+      for (let ring = 0; ring < 3; ring++) {
+        ctx.beginPath(); ctx.ellipse(f.x, f.y, (f.radius || 210) * (0.2 + 0.75 * t), (f.radius || 210) * (0.09 + 0.34 * t), t * Math.PI * (ring % 2 ? -1 : 1), ring * 2.05, ring * 2.05 + Math.PI * 1.45); ctx.stroke();
+      }
+      ctx.beginPath(); ctx.arc(f.x, f.y, 12 + 10 * Math.sin(t * Math.PI), 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.restore();
+    } else if (f.k === EV_RIFT) {
+      const [px, py] = where(f.id, f.x, f.y), ang = Math.atan2(f.fy, f.fx), half = ((f.angle || 105) / 2) * Math.PI / 180;
+      ctx.save(); ctx.globalAlpha = 0.78 * (1 - t); ctx.fillStyle = "rgba(105,42,170,.2)"; ctx.strokeStyle = "#d5a0ff"; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.moveTo(px, py); ctx.arc(px, py, f.range * (0.65 + 0.35 * t), ang - half, ang + half); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = "#f4dcff"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(px, py, 22 + 18 * t, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
     } else if (f.k === EV_SANCTUARY) {
       ctx.save(); ctx.globalAlpha = 0.55 * (1 - t * 0.35); ctx.fillStyle = "rgba(93,226,145,.12)"; ctx.strokeStyle = "#83f0ad"; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.arc(f.x, f.y, (f.radius || 145) * (0.94 + 0.06 * Math.sin(age / 180)), 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.restore();
@@ -1137,8 +1152,9 @@ shop.on("look", () => send({ t: "look" })); // "I changed my outfit": the server
 
 // Weapon and ability buttons: a dark layer shrinks as each cooldown runs out.
 const abEls = [[$("abE"), "e", () => weaponCooldownMs(true)], [$ ("abQ"), "q", () => weaponCooldownMs(false)],
-  [$ ("abPower1"), "a1", () => powerShop.cooldownMs(0)], [$ ("abPower2"), "a2", () => powerShop.cooldownMs(1)]];
-const abShown = [-1, -1, -1, -1];
+  [$ ("abPower1"), "a1", () => powerShop.cooldownMs(0)], [$ ("abPower2"), "a2", () => powerShop.cooldownMs(1)],
+  [$ ("abShift"), "shift", () => powerShop.shiftCooldownMs()]];
+const abShown = [-1, -1, -1, -1, -1];
 function updateCooldowns(now) {
   powerShop.updateHud();
   abEls.forEach(([el, k, getTotal], i) => {
@@ -1190,7 +1206,7 @@ export function startGame(u) {
 
 export function stopGame() {
   stats = null;
-  powerShop.setState({ points: 0, upgrades: {}, unlocked: [], equipped: [null, null], bindings: ["KeyR", "KeyT"] });
+  powerShop.setState({ points: 0, upgrades: {}, unlocked: [], equipped: [null, null], bindings: ["KeyR", "KeyT"], shiftEquipped: null });
   running = false;
   ready = false;
   cancelAnimationFrame(rafId);
