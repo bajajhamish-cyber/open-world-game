@@ -313,6 +313,8 @@ function handle(m) {
     case "aliveReady":
       if (Number.isFinite(m.x) && Number.isFinite(m.y)) me.x = me.px = m.x, me.y = me.py = m.y;
       me.arenaLock = m.arenaLock || null;
+      me.pvpSpawnProtectedMs = Math.max(0, Number(m.pvpProtectMs) || 0);
+      me.npcSpawnSafe = !!m.npcSpawnSafe;
       me.statePending = false; me.dead = false; break;
     case "death":
       me.dead = true; me.statePending = false; me.hp = 0; me.arenaLock = null; deathInfo = m;
@@ -328,9 +330,10 @@ function handle(m) {
       break;
     case "respawned":
       me.dead = false; me.statePending = false; me.x = me.px = m.x; me.y = me.py = m.y; me.hp = m.hp; me.maxHp = m.maxHp; me.arenaLock = null;
+      me.pvpSpawnProtectedMs = Math.max(0, Number(m.pvpProtectMs) || 10_000); me.npcSpawnSafe = m.npcSpawnSafe !== false;
       deathInfo = null; $("deathScreen").hidden = true; pending = []; outbox = []; keys.clear(); resetCombat();
       banner("");
-      { const t = $("toast"); t.textContent = m.method === "paid" ? "Respawned · 100 Clap Catch points spent" : "You have respawned for free"; t.hidden = false; clearTimeout(handle.respawnToast); handle.respawnToast = setTimeout(() => { t.hidden = true; }, 3200); }
+      { const t = $("toast"); t.textContent = (m.method === "paid" ? "Respawned · 100 Clap Catch points spent. " : "Respawned. ") + "Players cannot attack you for 10 seconds; NPCs ignore you until you move or one notices you."; t.hidden = false; clearTimeout(handle.respawnToast); handle.respawnToast = setTimeout(() => { t.hidden = true; }, 5200); }
       break;
     case "pong": rtt = performance.now() - m.c; break;
     case "statsUnavailable":
@@ -430,6 +433,8 @@ function onSnapshot(m) {
   const ox = me.x, oy = me.y;
   me.x = m.me[0]; me.y = m.me[1]; me.hp = m.me[2];
   if (m.me[7]) me.maxHp = m.me[7];
+  me.pvpSpawnProtectedMs = Math.max(0, Number(m.me[10]) || 0);
+  me.npcSpawnSafe = !!m.me[11];
   const previousArenaLock = me.arenaLock;
   me.arenaLock = m.me[8] || null;
   if (!previousArenaLock && me.arenaLock) {
@@ -460,12 +465,12 @@ function onSnapshot(m) {
 
   // other players
   for (const id of m.gone) { remote.delete(id); hitAt.delete(id); }
-  for (const [id, x, y, hp, fx, fy, allied, dead] of m.p) {
+  for (const [id, x, y, hp, fx, fy, allied, dead, spawnProtected] of m.p) {
     let e = remote.get(id);
     if (!e) {
       const meta = m.meta[id];
       if (!meta) continue;
-      e = { name: meta[0], hue: meta[1], maxHp: meta[2], hp, buf: [], look: meta[3], enemy: !!meta[4], level: meta[5] || 0, kind: meta[6] || "normal", allied: !!allied, dead: !!dead };
+      e = { name: meta[0], hue: meta[1], maxHp: meta[2], hp, buf: [], look: meta[3], enemy: !!meta[4], level: meta[5] || 0, kind: meta[6] || "normal", allied: !!allied, dead: !!dead, spawnProtected: !!spawnProtected };
       remote.set(id, e);
     }
     if (m.meta[id]) { e.look = m.meta[id][3]; e.level = m.meta[id][5] || 0; e.kind = m.meta[id][6] || e.kind || "normal"; if (/^creator_|^og_/.test((e.look || {}).s || "")) shop.ensurePictures(); } // they changed outfit
@@ -473,7 +478,7 @@ function onSnapshot(m) {
     if (lastS && Math.abs(lastS.x - x) + Math.abs(lastS.y - y) > 300) e.buf.length = 0; // teleport: don't slide
     e.buf.push({ t: m.st, x, y, fx, fy });
     if (e.buf.length > 8) e.buf.shift();
-    e.hp = hp; e.allied = !!allied; e.dead = !!dead;
+    e.hp = hp; e.allied = !!allied; e.dead = !!dead; e.spawnProtected = !!spawnProtected;
   }
 
   updateBossHud(m.boss, !!m.bossDefeated);
@@ -817,9 +822,13 @@ function drawTradeSign(now) {
   ctx.lineWidth = 2; ctx.strokeStyle = "#57351f"; ctx.stroke();
 }
 
-function drawPlayer(x, y, name, hue, hp, maxHp, isMe, fx, fy, flash, look, now, kind = "player") {
+function drawPlayer(x, y, name, hue, hp, maxHp, isMe, fx, fy, flash, look, now, kind = "player", spawnProtected = false) {
   const eliteScale = kind === "elite" ? ({ Ravager: 1.48, Spellguard: 1.48, Veteran: 1.50, Windrunner: 1.38, Stonebreaker: 1.90 }[name] || 1.4) : 1;
   const R = kind === "boss" ? RADIUS * 1.9 : kind === "elite" ? RADIUS * eliteScale : RADIUS;
+  if (spawnProtected && kind === "player") {
+    ctx.save(); ctx.strokeStyle = "rgba(100,205,255,.95)"; ctx.fillStyle = "rgba(80,175,255,.10)";
+    ctx.lineWidth = 2.5; ctx.setLineDash([6, 4]); ctx.beginPath(); ctx.arc(x, y, R + 13, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.restore();
+  }
   if (kind === "boss") {
     ctx.save(); ctx.globalAlpha = 0.28 + Math.sin((now || 0) / 180) * 0.06;
     ctx.fillStyle = "#ff4c68"; circle(x, y, R + 13); ctx.restore();
@@ -1100,11 +1109,11 @@ function render(now, alpha) {
   let ei = 0;
   const rowStart = Math.max(0, y0 - 2), rowEnd = Math.min(MAP_H - 1, y1 + 2);
   const drawEnt = (en) => {
-    if (en.me) drawPlayer(en.x, en.y, (stats ? `Lv ${levelOf(stats.xp)} ` : "") + myName(), 205, me.hp, me.maxHp, true, me.fx, me.fy, flashOf(me.id, st), shop.myLook(), now, "player");
+    if (en.me) drawPlayer(en.x, en.y, (stats ? `Lv ${levelOf(stats.xp)} ` : "") + myName(), 205, me.hp, me.maxHp, true, me.fx, me.fy, flashOf(me.id, st), shop.myLook(), now, "player", (me.pvpSpawnProtectedMs > 0 || me.npcSpawnSafe));
     else {
       const kind = en.e.kind || "normal";
       nameCol = kind === "boss" ? "#ffcf68" : kind === "elite" ? `hsl(${en.e.hue} 85% 78%)` : en.e.enemy ? "#ff8a78" : "#fff";
-      drawPlayer(en.x, en.y, (en.e.level ? `Lv ${en.e.level} ` : "") + en.e.name, en.e.hue, en.e.hp, en.e.maxHp, false, en.fx, en.fy, flashOf(en.id, rt), en.e.look, now, kind);
+      drawPlayer(en.x, en.y, (en.e.level ? `Lv ${en.e.level} ` : "") + en.e.name, en.e.hue, en.e.hp, en.e.maxHp, false, en.fx, en.fy, flashOf(en.id, rt), en.e.look, now, kind, !!en.e.spawnProtected);
       if (en.e.allied && !en.e.enemy) {
         ctx.save(); ctx.strokeStyle = "rgba(103,238,212,.9)"; ctx.lineWidth = 2.5;
         ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.arc(en.x, en.y, RADIUS + 12, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
