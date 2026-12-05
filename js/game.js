@@ -1,5 +1,5 @@
 import {
-  TILE, MAP_W, MAP_H, STEP, RADIUS, T, WORLD_VERSION, levelOf, xpForLevel, generateWorld, moveStep, SHOP, nearShopDoor, ELITE_LAIRS, ELITE_ARENA_ENTER_RADIUS, ELITE_ARENA_LOCK_RADIUS,
+  TILE, MAP_W, MAP_H, STEP, RADIUS, T, WORLD_VERSION, levelOf, xpForLevel, generateWorld, setEliteArenasEnabled, moveStep, SHOP, nearShopDoor, ELITE_LAIRS, CITIES, ELITE_ARENA_ENTER_RADIUS, ELITE_ARENA_LOCK_RADIUS,
   E_ARC, E_RANGE, E_COOLDOWN_MS, E_ACTIVE_MS, Q_ANGLE, Q_RANGE, Q_COOLDOWN_MS, WINDUP_MS, POWER_HUB, nearPowerHubDoor, TRADE_HUB, nearTradeHubDoor,
 } from "./shared/world.js";
 import { WS_URL, CC_EMAIL_DOMAIN } from "../config.js";
@@ -40,6 +40,17 @@ for (let ty = 0; ty < MAP_H; ty++) {
       row.push({ tx, type, variant: variant[i] });
     }
   }
+}
+let clientMegaBossActive = false;
+function syncMegaBossArena(active) {
+  active = !!active; if (active === clientMegaBossActive) return;
+  clientMegaBossActive = active; setEliteArenasEnabled(world, !active);
+  for (const row of worldPropsByRow) row.length = 0;
+  for (let ty = 0; ty < MAP_H; ty++) for (let tx = 0; tx < MAP_W; tx++) {
+    const i = ty * MAP_W + tx, type = tiles[i];
+    if (type === T.TREE || type === T.ROCK || type === T.ARENA_PILLAR) worldPropsByRow[ty].push({ tx, type, variant: variant[i] });
+  }
+  groundChunkCache.clear();
 }
 
 const canvas = $("game");
@@ -115,7 +126,9 @@ let retry = 0, forceToken = false;
 let ready = false;
 let deathInfo = null;
 
-const me = { id: 0, x: 0, y: 0, px: 0, py: 0, hp: 20, maxHp: 20, fx: 0, fy: 1, dead: false, statePending: false, arenaLock: null }; // fx/fy = facing
+const me = { id: 0, x: 0, y: 0, px: 0, py: 0, hp: 20, maxHp: 20, fx: 0, fy: 1, dead: false, statePending: false, arenaLock: null };
+let globalTrader = null;
+let cubeDrops = []; // fx/fy = facing
 let seq = 0;
 let pending = []; // inputs sent but not yet acknowledged by the server
 let outbox = [];  // inputs not yet sent
@@ -132,6 +145,7 @@ const mouseAim = { x: 0, y: 0, active: false };
 const EV_SWING = 0, EV_BEAM = 1, EV_HIT = 2, EV_WIND = 3;
 const EV_FIREBALL = 4, EV_LIGHTNING = 5, EV_SHIELD = 6, EV_BLOCK = 7, EV_FLAME = 8, EV_METEOR = 9;
 const EV_DASH = 10, EV_SNARE = 11, EV_STATIC = 12, EV_GALE = 13, EV_PARRY = 14, EV_SANCTUARY = 15, EV_HEAL = 16, EV_GRAVITY = 17, EV_RIFT = 18, EV_WIND_CANCEL = 19;
+const EV_ELITE_CAST = 20, EV_ELITE_IMPACT = 21, EV_ELITE_PHASE = 22, EV_ELITE_SUMMON = 23, EV_ELITE_DASH = 24, EV_MINION_BOLT = 25;
 const ATK_E = 1, ATK_Q = 2, ABILITY_1 = 3, ABILITY_2 = 4, ABILITY_SHIFT = 5;
 const BEAM_MS = 280, HIT_FLASH_MS = 220, HIT_TEXT_MS = 800;
 const cd = { e: 0, q: 0, a1: 0, a2: 0, shift: 0 };       // local display estimates; server sends authoritative remaining time
@@ -289,6 +303,28 @@ function send(obj) {
 }
 
 let stats = null;
+const TUTORIAL_SLIDES = [
+  ["Welcome to Open World", "Explore three cities, the wilderness, shops and battle zones. WASD moves, mouse aims, E swings and Q jabs."],
+  ["Upgrades & Ability Packs", "Visit Power Plaza in Brightwater. Spend Open World points on upgrades and themed ability packs. A roaming Global Trader appears in the wilderness every 5 minutes for 60 seconds, selling three exclusive 10,000-point packs."],
+  ["Cosmetics & Trading", "Clap Shop lets you view linked cosmetics. Friends & Trading Plaza in Stonebridge lets you friend players, form alliances and trade supported items. Option C may temporarily pause cross-game trades."],
+  ["Enemies", "Regular enemies roam the world and award points and XP. Apostles are tougher wilderness enemies found away from cities."],
+  ["Safety & Respawning", "After respawning, NPCs ignore you until you actually move. Other players cannot attack you for 10 seconds, even if you stay still. Free respawn takes 120 seconds."],
+  ["Apostles & Keys", "Each Apostle has a 25% chance to drop a key for its matching elite. Keys are saved. Take a key to that elite's empty arena and press F to summon it."],
+  ["Elites & Elite Cubes", "Elites no longer spawn naturally. Use keys to summon them; everyone can join, allied or not. Everyone who helps earns points and XP by damage, the top damager earns the matching cube, and each elite has a 20% chance to drop an extra cube on the ground. Upgrade levels 4, 5 and 6 cost 1, 2 and 4 matching cubes."],
+  ["The Elder Worldbreaker", "Collect all five different Elite Cubes, then visit any town fountain and press F. The Elder Worldbreaker appears at the world's centre. Every player can join. The player who deals the most damage earns an Elder Seal, which maxes out any one upgrade to level 6 in Power Plaza. Second place earns 2 random Elite Cubes. Good luck."],
+];
+let tutorialIndex = 0;
+function showTutorial() {
+  try { if (localStorage.getItem("ow-tutorial-v1") === "done") return; } catch {}
+  if (document.getElementById("gameTutorial")) return;
+  const wrap = document.createElement("section"); wrap.id = "gameTutorial"; wrap.className = "tutorialOverlay";
+  wrap.innerHTML = `<div class="tutorialCard"><div class="tutorialEyebrow">OPEN WORLD FIELD GUIDE</div><div class="tutorialCount"></div><h2 class="tutorialTitle"></h2><p class="tutorialCopy"></p><div class="tutorialDots"></div><div class="tutorialActions"><button type="button" class="tutorialSkip">Skip</button><button type="button" class="tutorialNext">Next</button></div></div>`;
+  document.body.appendChild(wrap);
+  const render = () => { const [title,copy] = TUTORIAL_SLIDES[tutorialIndex]; wrap.querySelector(".tutorialCount").textContent = `SLIDE ${tutorialIndex+1} OF 8`; wrap.querySelector(".tutorialTitle").textContent = title; wrap.querySelector(".tutorialCopy").textContent = copy; wrap.querySelector(".tutorialDots").textContent = "● ".repeat(tutorialIndex+1) + "○ ".repeat(7-tutorialIndex); wrap.querySelector(".tutorialNext").textContent = tutorialIndex === 7 ? "Start playing" : "Next"; };
+  const finish = () => { try { localStorage.setItem("ow-tutorial-v1","done"); } catch {} wrap.remove(); };
+  wrap.querySelector(".tutorialNext").addEventListener("click", () => { if (tutorialIndex === 7) finish(); else { tutorialIndex++; render(); } }); wrap.querySelector(".tutorialSkip").addEventListener("click", finish); render();
+}
+
 powerShop.setActionHandler((msg) => send(msg));
 powerShop.onClose(() => { send({ t: "powerShop", on: false }); keys.clear(); last = performance.now(); });
 social.on("close", () => { send({ t: "tradingShop", on: false }); keys.clear(); last = performance.now(); });
@@ -298,9 +334,9 @@ function handle(m) {
     case "welcome":
       if (m.ver !== WORLD_VERSION) return die("The game was updated. Refresh the page to continue.");
       me.id = m.id; me.x = me.px = m.x; me.y = me.py = m.y; me.hp = m.hp; me.maxHp = m.maxHp;
-      me.dead = false; me.statePending = !!m.stateLoading; me.arenaLock = null; deathInfo = null; $("deathScreen").hidden = true;
+      me.dead = false; me.statePending = !!m.stateLoading; me.arenaLock = null; me.activeEliteLairs = new Set(); deathInfo = null; $("deathScreen").hidden = true;
       shop.closeShop(); // a fresh connection starts outside the shop
-      powerShop.close();
+      powerShop.close(); powerShop.closeTrader();
       social.close();
       seq = 0; pending = []; outbox = []; err.x = err.y = 0;
       remote.clear(); clockSamples = []; clockOffset = null;
@@ -308,6 +344,7 @@ function handle(m) {
       ready = true; retry = 0;
       setStatus("Online", true);
       banner("");
+      setTimeout(showTutorial, 400);
       break;
     case "s": onSnapshot(m); break;
     case "aliveReady":
@@ -319,7 +356,7 @@ function handle(m) {
     case "death":
       me.dead = true; me.statePending = false; me.hp = 0; me.arenaLock = null; deathInfo = m;
       pending = []; outbox = []; keys.clear(); wantAtk = 0;
-      shop.closeShop(); powerShop.close(); social.close();
+      shop.closeShop(); powerShop.close(); powerShop.closeTrader(); social.close();
       $("deathScreen").hidden = false; updateRespawnScreen();
       break;
     case "respawnResult":
@@ -333,7 +370,7 @@ function handle(m) {
       me.pvpSpawnProtectedMs = Math.max(0, Number(m.pvpProtectMs) || 10_000); me.npcSpawnSafe = m.npcSpawnSafe !== false;
       deathInfo = null; $("deathScreen").hidden = true; pending = []; outbox = []; keys.clear(); resetCombat();
       banner("");
-      { const t = $("toast"); t.textContent = (m.method === "paid" ? "Respawned · 100 Clap Catch points spent. " : "Respawned. ") + "Players cannot attack you for 10 seconds; NPCs ignore you until you move or one notices you."; t.hidden = false; clearTimeout(handle.respawnToast); handle.respawnToast = setTimeout(() => { t.hidden = true; }, 5200); }
+      { const t = $("toast"); t.textContent = (m.method === "paid" ? "Respawned · 100 Clap Catch points spent. " : "Respawned. ") + "Players cannot attack you for 10 seconds; NPCs completely ignore you until you move."; t.hidden = false; clearTimeout(handle.respawnToast); handle.respawnToast = setTimeout(() => { t.hidden = true; }, 5200); }
       break;
     case "pong": rtt = performance.now() - m.c; break;
     case "statsUnavailable":
@@ -352,7 +389,8 @@ function handle(m) {
       const was = stats ? levelOf(stats.xp) : null;
       stats = { points: m.points, xp: m.xp, power: m.power || { upgrades: {}, unlocked: [], equipped: [null, null], bindings: ["KeyR", "KeyT"], shiftEquipped: null } };
       if (m.maxHp) me.maxHp = m.maxHp;
-      powerShop.setState({ ...stats.power, points: m.points });
+      me.speedScale = 1 + (stats.power?.upgrades?.speed || 0) * 0.035;
+      powerShop.setState({ ...stats.power, points: m.points, eliteKeys: stats.power?.eliteKeys, eliteCubes: stats.power?.eliteCubes, ascendantSeals: m.ascendantSeals ?? stats.power?.ascendantSeals });
       updateHud(); shop.setPoints(m.points);
       if (m.gain) {
         const L = levelOf(m.xp), t = $("toast");
@@ -361,7 +399,7 @@ function handle(m) {
       }
       break;
     }
-    case "powerResult": powerShop.showResult(!!m.ok, m.message); break;
+    case "powerResult": if (powerShop.isOpen() || powerShop.isTraderOpen()) powerShop.showResult(!!m.ok, m.message); else { const toast = $("toast"); toast.textContent = m.message || (m.ok ? "Done." : "That action could not be completed."); toast.hidden = false; clearTimeout(handle.tt); handle.tt = setTimeout(() => { toast.hidden = true; }, 5200); } break;
     case "error": banner(m.m); break;
   }
 }
@@ -428,6 +466,9 @@ function onSnapshot(m) {
   for (const s of clockSamples) if (s > best) best = s;
   clockOffset = clockOffset === null ? best : clockOffset + (best - clockOffset) * 0.1;
   online = m.n;
+  globalTrader = Array.isArray(m.trader) ? { x: m.trader[0], y: m.trader[1], expiresAt: m.trader[2] } : null;
+  cubeDrops = Array.isArray(m.cubeDrops) ? m.cubeDrops : [];
+  if (!globalTrader && powerShop.isTraderOpen()) powerShop.closeTrader();
 
   // reconcile my own player
   const ox = me.x, oy = me.y;
@@ -437,6 +478,7 @@ function onSnapshot(m) {
   me.npcSpawnSafe = !!m.me[11];
   const previousArenaLock = me.arenaLock;
   me.arenaLock = m.me[8] || null;
+  me.activeEliteLairs = new Set(Array.isArray(m.activeLairs) ? m.activeLairs : []);
   if (!previousArenaLock && me.arenaLock) {
     const lair = ELITE_LAIRS.find((item) => item.id === me.arenaLock);
     const toast = $("toast");
@@ -470,10 +512,10 @@ function onSnapshot(m) {
     if (!e) {
       const meta = m.meta[id];
       if (!meta) continue;
-      e = { name: meta[0], hue: meta[1], maxHp: meta[2], hp, buf: [], look: meta[3], enemy: !!meta[4], level: meta[5] || 0, kind: meta[6] || "normal", allied: !!allied, dead: !!dead, spawnProtected: !!spawnProtected };
+      e = { name: meta[0], hue: meta[1], maxHp: meta[2], hp, buf: [], look: meta[3], enemy: !!meta[4], level: meta[5] || 0, kind: meta[6] || "normal", phase: meta[7] || 1, allied: !!allied, dead: !!dead, spawnProtected: !!spawnProtected };
       remote.set(id, e);
     }
-    if (m.meta[id]) { e.look = m.meta[id][3]; e.level = m.meta[id][5] || 0; e.kind = m.meta[id][6] || e.kind || "normal"; if (/^creator_|^og_/.test((e.look || {}).s || "")) shop.ensurePictures(); } // they changed outfit
+    if (m.meta[id]) { e.look = m.meta[id][3]; e.level = m.meta[id][5] || 0; e.kind = m.meta[id][6] || e.kind || "normal"; e.phase = m.meta[id][7] || e.phase || 1; if (/^creator_|^og_/.test((e.look || {}).s || "")) shop.ensurePictures(); } // outfit, NPC kind or elite phase changed
     const lastS = e.buf[e.buf.length - 1];
     if (lastS && Math.abs(lastS.x - x) + Math.abs(lastS.y - y) > 300) e.buf.length = 0; // teleport: don't slide
     e.buf.push({ t: m.st, x, y, fx, fy });
@@ -510,6 +552,18 @@ function onSnapshot(m) {
       else if (k === EV_PARRY) effects.push({ k, id, t0: m.st, x: ev[2], y: ev[3], duration: ev[4] });
       else if (k === EV_SANCTUARY) effects.push({ k, id, t0: m.st, x: ev[2], y: ev[3], radius: ev[4], duration: ev[5] });
       else if (k === EV_HEAL) effects.push({ k, id, t0: m.st, x: ev[2], y: ev[3], amount: ev[4] });
+      else if (k === EV_ELITE_CAST) effects.push({ k, id, t0: m.st, type: ev[2], x: ev[3], y: ev[4], tx: ev[5], ty: ev[6], radius: ev[7], duration: ev[8], phase: ev[9] || 1, points: ev[10] || [] });
+      else if (k === EV_ELITE_IMPACT) effects.push({ k, id, t0: m.st, type: ev[2], x: ev[3], y: ev[4], radius: ev[5], phase: ev[6] || 1 });
+      else if (k === EV_ELITE_PHASE) {
+        const actor = remote.get(id); if (actor) actor.phase = ev[2] || 2;
+        effects.push({ k, id, t0: m.st, phase: ev[2] || 2, hp: ev[3], maxHp: ev[4], name: ev[5], x: ev[6], y: ev[7] });
+      }
+      else if (k === EV_ELITE_SUMMON) effects.push({ k, id, t0: m.st, summonId: ev[2], x: ev[3], y: ev[4], hue: ev[5], name: ev[6] });
+      else if (k === EV_ELITE_DASH) effects.push({ k, id, t0: m.st, x: ev[2], y: ev[3], endX: ev[4], endY: ev[5], type: ev[6] || 1 });
+      else if (k === EV_MINION_BOLT) effects.push({ k, id, t0: m.st, x: ev[2], y: ev[3], endX: ev[4], endY: ev[5] });
+      else if (k === 26 && ev[1] === me.id) { const toast = $("toast"); toast.textContent = `🗝 Apostle Key acquired: ${String(ev[2] || "elite").toUpperCase()}!`; toast.hidden = false; clearTimeout(handle.tt); handle.tt = setTimeout(() => { toast.hidden = true; }, 4200); }
+      else if (k === 27) { const toast = $("toast"); toast.textContent = `⚔ ${String(ev[1] || "Elite").toUpperCase()} has been summoned! Everyone can join.`; toast.hidden = false; clearTimeout(handle.tt); handle.tt = setTimeout(() => { toast.hidden = true; }, 4200); }
+      else if (k === 28) { const toast = $("toast"); toast.textContent = "☄ THE ELDER WORLDBREAKER HAS AWAKENED! Gather at the centre of the map!"; toast.hidden = false; clearTimeout(handle.tt); handle.tt = setTimeout(() => { toast.hidden = true; }, 6500); }
       else effects.push({ k, id, t0: m.st, x: ev[2], y: ev[3], fx: ev[4], fy: ev[5], len: ev[6], range: ev[7] });
     }
   }
@@ -527,7 +581,7 @@ function weaponCooldownMs(isSwing) {
 }
 function simStep() {
   me.px = me.x; me.py = me.y;
-  if (!ready || me.dead || me.statePending || shop.isOpen() || powerShop.isOpen() || social.isOpen()) { wantAtk = 0; return; }
+  if (!ready || me.dead || me.statePending || shop.isOpen() || powerShop.isOpen() || powerShop.isTraderOpen() || social.isOpen()) { wantAtk = 0; return; }
   const [dx, dy] = readDir();
   const [aimX, aimY] = readAim();
   let atk = wantAtk;
@@ -822,22 +876,43 @@ function drawTradeSign(now) {
   ctx.lineWidth = 2; ctx.strokeStyle = "#57351f"; ctx.stroke();
 }
 
-function drawPlayer(x, y, name, hue, hp, maxHp, isMe, fx, fy, flash, look, now, kind = "player", spawnProtected = false) {
+function drawPlayer(x, y, name, hue, hp, maxHp, isMe, fx, fy, flash, look, now, kind = "player", spawnProtected = false, phase = 1) {
   const eliteScale = kind === "elite" ? ({ Ravager: 1.48, Spellguard: 1.48, Veteran: 1.50, Windrunner: 1.38, Stonebreaker: 1.90 }[name] || 1.4) : 1;
-  const R = kind === "boss" ? RADIUS * 1.9 : kind === "elite" ? RADIUS * eliteScale : RADIUS;
+  const R = kind === "megaBoss" ? RADIUS * 3.2 : kind === "boss" ? RADIUS * 1.9 : kind === "elite" ? RADIUS * eliteScale : kind === "apostle" ? RADIUS * 1.28 : RADIUS;
   if (spawnProtected && kind === "player") {
     ctx.save(); ctx.strokeStyle = "rgba(100,205,255,.95)"; ctx.fillStyle = "rgba(80,175,255,.10)";
     ctx.lineWidth = 2.5; ctx.setLineDash([6, 4]); ctx.beginPath(); ctx.arc(x, y, R + 13, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.restore();
   }
-  if (kind === "boss") {
+  if (kind === "boss" || kind === "megaBoss") {
     ctx.save(); ctx.globalAlpha = 0.28 + Math.sin((now || 0) / 180) * 0.06;
-    ctx.fillStyle = "#ff4c68"; circle(x, y, R + 13); ctx.restore();
+    ctx.fillStyle = kind === "megaBoss" ? "#ffc34d" : "#ff4c68"; circle(x, y, R + 13);
+    if (kind === "megaBoss") { ctx.globalAlpha = 0.88; ctx.strokeStyle = "#fff0a5"; ctx.lineWidth = 4; ctx.setLineDash([12, 7]); ctx.beginPath(); ctx.arc(x, y, R + 25 + Math.sin((now || 0) / 130) * 4, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.fillStyle = "#fff1b8"; for (let i=0;i<5;i++){ const a=(now||0)/900+i*Math.PI*2/5; circle(x+Math.cos(a)*(R+17),y+Math.sin(a)*(R+17),5); } }
+    ctx.restore();
+  } else if (kind === "apostle") {
+    ctx.save(); ctx.globalAlpha = 0.32 + Math.sin((now || 0) / 210) * 0.08; ctx.fillStyle = `hsl(${hue} 88% 65%)`; circle(x, y, R + 9); ctx.globalAlpha = 0.9; ctx.strokeStyle = `hsl(${hue} 95% 82%)`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, R + 11, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
   } else if (kind === "elite") {
-    ctx.save(); ctx.globalAlpha = 0.24; ctx.fillStyle = `hsl(${hue} 90% 68%)`; circle(x, y, R + 8); ctx.restore();
+    ctx.save(); ctx.globalAlpha = phase >= 2 ? 0.38 : 0.24; ctx.fillStyle = `hsl(${hue} 90% 68%)`; circle(x, y, R + (phase >= 2 ? 17 : 8));
+    if (phase >= 2) { ctx.globalAlpha = 0.8; ctx.strokeStyle = `hsl(${hue} 100% 82%)`; ctx.lineWidth = 3; ctx.setLineDash([7, 4]); ctx.beginPath(); ctx.arc(x, y, R + 13 + Math.sin((now || 0) / 100) * 2, 0, Math.PI * 2); ctx.stroke(); }
+    ctx.restore();
   }
   ctx.fillStyle = "rgba(0,0,0,.22)"; ctx.fillRect(x - R, y + R - 2, 2 * R, 6);
   if (kind === "elite") drawEliteArt(x, y, name, R, fx, fy, now || 0);
-  else drawLook(ctx, look, x - R, y - R, 2 * R, `hsl(${hue} 70% 55%)`, now || 0);
+  else if (kind === "minion") {
+    ctx.save(); ctx.translate(x, y);
+    const pulse = 1 + Math.sin((now || 0) / 115) * 0.06;
+    ctx.globalAlpha = 0.25; ctx.fillStyle = `hsl(${hue} 95% 70%)`; circle(0, 0, R * 1.65 * pulse); ctx.globalAlpha = 1;
+    if (name === "Storm Wisp") {
+      ctx.rotate((now || 0) / 260); ctx.fillStyle = "#4bcfe0"; ctx.strokeStyle = "#d5ffff"; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(0, 0, R * 0.78, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = "#a9faff"; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(0, 0, R * 1.35, R * 0.42, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = "#f4ffff"; circle(-R * 0.22, -R * 0.08, 3); circle(R * 0.22, -R * 0.08, 3);
+    } else {
+      ctx.rotate(Math.PI / 4 + (now || 0) / 900); ctx.fillStyle = "#415b91"; ctx.strokeStyle = "#c9d7ff"; ctx.lineWidth = 3;
+      ctx.fillRect(-R * 0.72, -R * 0.72, R * 1.44, R * 1.44); ctx.strokeRect(-R * 0.72, -R * 0.72, R * 1.44, R * 1.44);
+      ctx.fillStyle = "#f5eaff"; circle(0, 0, 3.5);
+    }
+    ctx.restore();
+  } else drawLook(ctx, look, x - R, y - R, 2 * R, `hsl(${hue} 70% 55%)`, now || 0);
   if (flash > 0) { ctx.fillStyle = `rgba(255,40,40,${0.75 * flash})`; ctx.fillRect(x - R, y - R, 2 * R, 2 * R); }
   ctx.lineWidth = isMe ? 2.5 : 1.5;
   ctx.lineJoin = "miter";
@@ -851,19 +926,19 @@ function drawPlayer(x, y, name, hue, hp, maxHp, isMe, fx, fy, flash, look, now, 
   }
 
   // health bar above the head
-  const bw = kind === "boss" ? 88 : kind === "elite" ? 68 : 40, bh = kind === "boss" || kind === "elite" ? 10 : 8, bx = x - bw / 2, by = y - R - (kind === "boss" ? 30 : kind === "elite" ? 24 : 18);
+  const bw = kind === "megaBoss" ? 120 : kind === "boss" ? 88 : kind === "elite" ? 68 : kind === "apostle" ? 52 : 40, bh = kind === "boss" || kind === "megaBoss" || kind === "elite" ? 10 : 8, bx = x - bw / 2, by = y - R - (kind === "boss" || kind === "megaBoss" ? 30 : kind === "elite" ? 24 : 18);
   const ratio = Math.max(0, Math.min(1, hp / maxHp));
   ctx.fillStyle = "rgba(0,0,0,.7)"; ctx.fillRect(bx - 1.5, by - 1.5, bw + 3, bh + 3);
   ctx.fillStyle = ratio > 0.5 ? "#3ecf4a" : ratio > 0.25 ? "#f2c230" : "#e5483d";
   ctx.fillRect(bx, by, bw * ratio, bh);
   ctx.textAlign = "center";
-  ctx.font = kind === "boss" || kind === "elite" ? "bold 10px Outfit, system-ui, sans-serif" : "bold 8px Outfit, system-ui, sans-serif";
+  ctx.font = kind === "boss" || kind === "megaBoss" || kind === "elite" ? "bold 10px Outfit, system-ui, sans-serif" : "bold 8px Outfit, system-ui, sans-serif";
   ctx.fillStyle = "#fff"; ctx.strokeStyle = "rgba(0,0,0,.8)"; ctx.lineWidth = 2;
   ctx.strokeText(`${hp}/${maxHp}`, x, by + bh - 1);
   ctx.fillText(`${hp}/${maxHp}`, x, by + bh - 1);
 
   // name
-  ctx.font = kind === "boss" ? "900 16px Outfit, system-ui, sans-serif" : kind === "elite" ? "900 13px Outfit, system-ui, sans-serif" : "600 12px Outfit, system-ui, sans-serif";
+  ctx.font = kind === "boss" || kind === "megaBoss" ? "900 16px Outfit, system-ui, sans-serif" : kind === "elite" || kind === "apostle" ? "900 13px Outfit, system-ui, sans-serif" : "600 12px Outfit, system-ui, sans-serif";
   ctx.lineWidth = 3;
   ctx.strokeText(name, x, by - 5);
   ctx.fillStyle = nameCol; // enemies have red names
@@ -914,7 +989,9 @@ function drawEffects(st, rt, rx, ry) {
       f.k === EV_FLAME ? 480 : f.k === EV_METEOR ? 950 :
       f.k === EV_DASH ? 420 : f.k === EV_SNARE ? 1400 : f.k === EV_STATIC ? 1100 :
       f.k === EV_GALE ? 550 : f.k === EV_GRAVITY ? 900 : f.k === EV_RIFT ? 620 : f.k === EV_PARRY ? (f.duration || 1000) :
-      f.k === EV_SANCTUARY ? (f.duration || 3000) : f.k === EV_HEAL ? HIT_TEXT_MS : HIT_TEXT_MS;
+      f.k === EV_SANCTUARY ? (f.duration || 3000) : f.k === EV_HEAL ? HIT_TEXT_MS :
+      f.k === EV_ELITE_CAST ? (f.duration || 1000) : f.k === EV_ELITE_IMPACT ? 900 :
+      f.k === EV_ELITE_PHASE ? 1600 : f.k === EV_ELITE_SUMMON ? 1100 : f.k === EV_ELITE_DASH ? 560 : HIT_TEXT_MS;
     if (age > life) continue;
     keep.push(f);
     if (age < 0) continue;
@@ -1032,6 +1109,77 @@ function drawEffects(st, rt, rx, ry) {
       const [px, py] = where(f.id, f.x, f.y);
       ctx.save(); ctx.globalAlpha = 1 - t; ctx.strokeStyle = "#9cf4ff"; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.arc(px, py, 12 + 18 * t, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+    } else if (f.k === EV_ELITE_CAST) {
+      const colors = { crusher: "#ff5948", stormcaller: "#c18aff", duelist: "#ffd27a", afterimage: "#73f4ff", earthshatter: "#d6a16a", worldbreaker: "#ffcf57" };
+      const color = colors[f.type] || "#ffffff";
+      ctx.save(); ctx.globalAlpha = 0.2 + 0.65 * t; ctx.strokeStyle = color; ctx.fillStyle = `${color}22`; ctx.lineWidth = 4;
+      if (f.type === "worldbreaker") {
+        ctx.lineWidth = 7; ctx.setLineDash([13, 9]);
+        const points = f.points?.length ? f.points : [{ x: f.tx, y: f.ty }];
+        for (const point of points) { ctx.beginPath(); ctx.arc(point.x, point.y, f.radius * (0.72 + 0.28 * Math.sin(age / 90)), 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+        ctx.setLineDash([]); ctx.strokeStyle = "#fff3b0"; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(f.x, f.y, 285 * (0.7 + 0.3 * t), 0, Math.PI * 2); ctx.stroke();
+      } else if (f.type === "wispBolt") {
+        ctx.strokeStyle = "#9ffbff"; ctx.lineWidth = 4; ctx.setLineDash([7, 8]);
+        ctx.beginPath(); ctx.moveTo(f.x, f.y); ctx.lineTo(f.tx, f.ty); ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = "rgba(95,235,255,.16)"; ctx.strokeStyle = "#b8ffff";
+        ctx.beginPath(); ctx.arc(f.tx, f.ty, f.radius * (0.55 + 0.45 * t), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      } else if (f.type === "crusher") {
+        ctx.beginPath(); ctx.moveTo(f.x, f.y); ctx.lineTo(f.tx, f.ty); ctx.stroke();
+        ctx.beginPath(); ctx.arc(f.tx, f.ty, f.radius * (0.55 + 0.45 * t), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      } else if (f.type === "stormcaller" || f.type === "earthshatter") {
+        const points = f.points?.length ? f.points : [{ x: f.tx, y: f.ty }];
+        for (const point of points) { ctx.beginPath(); ctx.arc(point.x, point.y, f.radius * (0.7 + 0.3 * Math.sin(age / 80)), 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+        if (f.type === "stormcaller") { ctx.strokeStyle = "#f1dcff"; ctx.beginPath(); ctx.moveTo(f.tx, f.ty - 75); ctx.lineTo(f.tx, f.ty); ctx.stroke(); }
+      } else if (f.type === "duelist") {
+        const angle = Math.atan2(f.ty - f.y, f.tx - f.x), width = f.phase >= 2 ? 0.9 : 0.65;
+        ctx.beginPath(); ctx.moveTo(f.x, f.y); ctx.arc(f.x, f.y, 270, angle - width, angle + width); ctx.closePath(); ctx.fill(); ctx.stroke();
+        const rayCount = f.phase >= 2 ? 5 : 3, raySpread = f.phase >= 2 ? 0.24 : 0.34;
+        for (let i = 0; i < rayCount; i++) {
+          const a = angle + (i - (rayCount - 1) / 2) * raySpread;
+          ctx.beginPath(); ctx.moveTo(f.x, f.y); ctx.lineTo(f.x + Math.cos(a) * 270, f.y + Math.sin(a) * 270); ctx.stroke();
+        }
+      } else if (f.type === "afterimage") {
+        ctx.lineWidth = 8; ctx.beginPath(); ctx.moveTo(f.x, f.y); ctx.lineTo(f.tx, f.ty); ctx.stroke();
+        ctx.beginPath(); ctx.arc(f.tx, f.ty, 34 + 12 * Math.sin(age / 75), 0, Math.PI * 2); ctx.stroke();
+        if (f.phase >= 2 && f.points?.[0]) {
+          ctx.strokeStyle = "#d9ffff"; ctx.lineWidth = 5; ctx.setLineDash([9, 6]);
+          ctx.beginPath(); ctx.moveTo(f.tx, f.ty); ctx.lineTo(f.points[0].x, f.points[0].y); ctx.stroke(); ctx.setLineDash([]);
+          ctx.beginPath(); ctx.arc(f.points[0].x, f.points[0].y, 31 + 9 * Math.sin(age / 65), 0, Math.PI * 2); ctx.stroke();
+        }
+      }
+      ctx.restore();
+    } else if (f.k === EV_ELITE_IMPACT) {
+      const colors = { 1: "#ff5748", 2: "#c18aff", 3: "#ffd27a", 4: "#73f4ff", 5: "#d6a16a", 6: "#92faff", 7: "#ffcf57", 8: "#fff0a0" };
+      const color = colors[f.type] || "#ffffff", radius = f.radius || 100;
+      ctx.save(); ctx.globalAlpha = 0.85 * (1 - t); ctx.strokeStyle = color; ctx.fillStyle = `${color}22`; ctx.lineWidth = 5;
+      const expansion = radius * (0.25 + 0.75 * t);
+      ctx.beginPath(); ctx.arc(f.x, f.y, expansion, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 + t * 0.35; ctx.beginPath(); ctx.moveTo(f.x + Math.cos(a) * expansion * 0.55, f.y + Math.sin(a) * expansion * 0.55); ctx.lineTo(f.x + Math.cos(a) * expansion * 1.12, f.y + Math.sin(a) * expansion * 1.12); ctx.stroke(); }
+      ctx.restore();
+    } else if (f.k === EV_ELITE_PHASE) {
+      ctx.save(); ctx.globalAlpha = Math.min(1, (1 - t) * 1.6); ctx.strokeStyle = "#ffe7a0"; ctx.lineWidth = 6;
+      const radius = 38 + 150 * t; ctx.beginPath(); ctx.arc(f.x, f.y, radius, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = "#fff2bd"; ctx.textAlign = "center"; ctx.font = "900 20px Outfit, system-ui, sans-serif";
+      ctx.strokeStyle = "rgba(20,12,5,.9)"; ctx.lineWidth = 4; ctx.strokeText(`${f.name || "ELITE"} · PHASE II`, f.x, f.y - 78 - 24 * t); ctx.fillText(`${f.name || "ELITE"} · PHASE II`, f.x, f.y - 78 - 24 * t); ctx.restore();
+    } else if (f.k === EV_ELITE_SUMMON) {
+      ctx.save(); ctx.globalAlpha = 1 - t; ctx.strokeStyle = `hsl(${f.hue || 280} 95% 78%)`; ctx.lineWidth = 4;
+      const radius = 12 + 48 * t; ctx.beginPath(); ctx.arc(f.x, f.y, radius, 0, Math.PI * 2); ctx.stroke();
+      for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + age / 180; ctx.beginPath(); ctx.moveTo(f.x + Math.cos(a) * radius, f.y + Math.sin(a) * radius); ctx.lineTo(f.x + Math.cos(a) * (radius + 22), f.y + Math.sin(a) * (radius + 22)); ctx.stroke(); }
+      ctx.restore();
+    } else if (f.k === EV_ELITE_DASH) {
+      ctx.save(); ctx.globalAlpha = 1 - t; ctx.strokeStyle = f.type === 2 ? "#70f6ff" : "#ff644e"; ctx.lineWidth = f.type === 2 ? 13 : 16; ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(f.x, f.y); ctx.lineTo(f.endX, f.endY); ctx.stroke();
+      ctx.strokeStyle = "rgba(255,255,255,.92)"; ctx.lineWidth = 3; ctx.stroke(); ctx.restore();
+    } else if (f.k === EV_MINION_BOLT) {
+      ctx.save(); ctx.globalAlpha = 1 - t; ctx.strokeStyle = "#9cfaff"; ctx.lineWidth = 5; ctx.lineJoin = "round";
+      ctx.beginPath(); ctx.moveTo(f.x, f.y);
+      for (let i = 1; i <= 8; i++) {
+        const u = i / 8, bend = (i % 2 ? 1 : -1) * 13 * (1 - u * 0.35);
+        ctx.lineTo(f.x + (f.endX - f.x) * u + bend, f.y + (f.endY - f.y) * u - bend * 0.55);
+      }
+      ctx.lineTo(f.endX, f.endY); ctx.stroke();
+      ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = "rgba(125,245,255,.32)"; ctx.beginPath(); ctx.arc(f.endX, f.endY, 18 + 12 * t, 0, Math.PI * 2); ctx.fill(); ctx.restore();
     } else { // damage number floating up from the player who got hit
       const e = f.id === me.id ? null : remote.get(f.id);
       if (f.id !== me.id && !e) continue;
@@ -1088,6 +1236,16 @@ function render(now, alpha) {
   if (SHOP.x0 * TILE < left + vw + 100 && (SHOP.x0 + SHOP.w) * TILE > left - 100 && SHOP.y0 * TILE < top + vh + 60 && (SHOP.doorTy + 1) * TILE > top - 60) drawShopSign(now);
   if (POWER_HUB.x0 * TILE < left + vw + 100 && (POWER_HUB.x0 + POWER_HUB.w) * TILE > left - 100 && POWER_HUB.y0 * TILE < top + vh + 60 && (POWER_HUB.doorTy + 1) * TILE > top - 60) drawPowerSign(now);
   if (TRADE_HUB.x0 * TILE < left + vw + 100 && (TRADE_HUB.x0 + TRADE_HUB.w) * TILE > left - 100 && TRADE_HUB.y0 * TILE < top + vh + 60 && (TRADE_HUB.doorTy + 1) * TILE > top - 60) drawTradeSign(now);
+  if (globalTrader) {
+    const pulse = 1 + Math.sin(now / 130) * .12;
+    ctx.save(); ctx.translate(globalTrader.x, globalTrader.y);
+    ctx.fillStyle = "rgba(255,205,85,.20)"; ctx.beginPath(); ctx.arc(0, 0, 28 * pulse, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#ffd166"; ctx.strokeStyle = "#3c2510"; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(0, -3, 15, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.font = "bold 25px Outfit, system-ui"; ctx.textAlign = "center"; ctx.fillStyle = "#fff4cf"; ctx.fillText("🧳", 0, 6);
+    ctx.font = "bold 12px Outfit, system-ui"; ctx.fillStyle = "#ffe6a5"; ctx.fillText("GLOBAL TRADER", 0, -29);
+    ctx.restore();
+  }
 
   // pass 2: trees, rocks and players, sorted by depth so things overlap correctly
   const ents = [];
@@ -1112,8 +1270,8 @@ function render(now, alpha) {
     if (en.me) drawPlayer(en.x, en.y, (stats ? `Lv ${levelOf(stats.xp)} ` : "") + myName(), 205, me.hp, me.maxHp, true, me.fx, me.fy, flashOf(me.id, st), shop.myLook(), now, "player", (me.pvpSpawnProtectedMs > 0 || me.npcSpawnSafe));
     else {
       const kind = en.e.kind || "normal";
-      nameCol = kind === "boss" ? "#ffcf68" : kind === "elite" ? `hsl(${en.e.hue} 85% 78%)` : en.e.enemy ? "#ff8a78" : "#fff";
-      drawPlayer(en.x, en.y, (en.e.level ? `Lv ${en.e.level} ` : "") + en.e.name, en.e.hue, en.e.hp, en.e.maxHp, false, en.fx, en.fy, flashOf(en.id, rt), en.e.look, now, kind, !!en.e.spawnProtected);
+      nameCol = kind === "boss" || kind === "megaBoss" ? "#ffcf68" : kind === "elite" || kind === "apostle" ? `hsl(${en.e.hue} 85% 78%)` : en.e.enemy ? "#ff8a78" : "#fff";
+      drawPlayer(en.x, en.y, (en.e.level ? `Lv ${en.e.level} ` : "") + en.e.name, en.e.hue, en.e.hp, en.e.maxHp, false, en.fx, en.fy, flashOf(en.id, rt), en.e.look, now, kind, !!en.e.spawnProtected, en.e.phase || 1);
       if (en.e.allied && !en.e.enemy) {
         ctx.save(); ctx.strokeStyle = "rgba(103,238,212,.9)"; ctx.lineWidth = 2.5;
         ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.arc(en.x, en.y, RADIUS + 12, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
@@ -1138,6 +1296,16 @@ function render(now, alpha) {
   while (ei < ents.length) drawEnt(ents[ei++]);
 
   if (clockOffset !== null) drawEffects(st, rt, rx, ry);
+
+  // Elite cubes dropped by defeated champions can be collected by walking over them.
+  for (const drop of cubeDrops) {
+    const dx = drop[1], dy = drop[2], pulse = 1 + Math.sin(now / 150 + drop[0]) * .12;
+    ctx.save(); ctx.translate(dx, dy); ctx.rotate(now / 650);
+    ctx.fillStyle = "rgba(120,225,255,.2)"; ctx.beginPath(); ctx.arc(0, 0, 20 * pulse, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#9cecff"; ctx.strokeStyle = "#123a58"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(0, -11); ctx.lineTo(10, -3); ctx.lineTo(7, 10); ctx.lineTo(-7, 10); ctx.lineTo(-10, -3); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
 
   // minimap
   mmCtx.clearRect(0, 0, 140, 140);
@@ -1168,6 +1336,13 @@ function render(now, alpha) {
     mmCtx.fillStyle = "#e6b47f"; mmCtx.strokeStyle = "#57351f"; mmCtx.lineWidth = 1.2;
     mmCtx.beginPath(); mmCtx.arc(px, py - 4, 3.6, 0, Math.PI * 2); mmCtx.moveTo(px - 2.6, py - 2); mmCtx.lineTo(px, py + 1.5); mmCtx.lineTo(px + 2.6, py - 2); mmCtx.fill(); mmCtx.stroke();
   }
+  for (const drop of cubeDrops) { mmCtx.fillStyle = "#9cecff"; mmCtx.fillRect(drop[1] / TILE - 1.5, drop[2] / TILE - 1.5, 3, 3); }
+  if (globalTrader) {
+    const tx = globalTrader.x / TILE, ty = globalTrader.y / TILE;
+    const pulse = 1 + Math.sin(now / 130) * .25;
+    mmCtx.save(); mmCtx.fillStyle = "#ffd166"; mmCtx.strokeStyle = "#4a2c08"; mmCtx.lineWidth = 1.5;
+    mmCtx.beginPath(); mmCtx.arc(tx, ty, 3.2 * pulse, 0, Math.PI * 2); mmCtx.fill(); mmCtx.stroke(); mmCtx.restore();
+  }
   for (const lair of ELITE_LAIRS) {
     const lx = lair.x + 0.5, ly = lair.y + 0.5;
     mmCtx.fillStyle = lair.accent; mmCtx.strokeStyle = "#111820"; mmCtx.lineWidth = 1;
@@ -1183,13 +1358,15 @@ function render(now, alpha) {
     mmCtx.fillStyle = "#fff";
     mmCtx.fillRect(rx / TILE - 2, ry / TILE - 2, 4, 4);
   }
-  const inAnyShop = shop.isOpen() || powerShop.isOpen() || social.isOpen();
+  const inAnyShop = shop.isOpen() || powerShop.isOpen() || powerShop.isTraderOpen() || social.isOpen();
   const near = ready && !inAnyShop && nearShopDoor(me.x, me.y);
   if (near !== nearShown) { nearShown = near; $("enterPrompt").hidden = !near; }
   const nearPower = ready && !inAnyShop && nearPowerHubDoor(me.x, me.y);
   if (nearPower !== nearPowerShown) { nearPowerShown = nearPower; $("enterPowerPrompt").hidden = !nearPower; }
   const nearTrade = ready && !inAnyShop && nearTradeHubDoor(me.x, me.y);
   if (nearTrade !== nearTradeShown) { nearTradeShown = nearTrade; $("enterTradingPrompt").hidden = !nearTrade; }
+  const nearTrader = ready && !inAnyShop && !!globalTrader && Date.now() < globalTrader.expiresAt && Math.hypot(me.x - globalTrader.x, me.y - globalTrader.y) <= 125;
+  $("enterTraderPrompt").hidden = !nearTrader;
 }
 let nearShown = false, nearPowerShown = false, nearTradeShown = false;
 const myName = () => user.displayName || String(user.email || "You").split("@")[0];
@@ -1216,14 +1393,22 @@ function enterTradingPlaza() {
 $("enterBtn").addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); enterShop(); });
 $("enterPowerBtn").addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); enterPowerPlaza(); });
 $("enterTradingBtn").addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); enterTradingPlaza(); });
+function enterGlobalTrader() {
+  if (!ready || me.dead || me.statePending || !globalTrader || Date.now() >= globalTrader.expiresAt || Math.hypot(me.x - globalTrader.x, me.y - globalTrader.y) > 125) return;
+  powerShop.openTrader();
+}
+$("enterTraderBtn").addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); enterGlobalTrader(); });
+$("traderClose").addEventListener("click", () => powerShop.closeTrader());
 window.addEventListener("keydown", (e) => {
   if (powerShop.captureKey(e)) return;
   if (!running || me.dead || me.statePending) return;
   if (social.isOpen()) { if (e.code === "Escape") social.close(); return; }
+  if (powerShop.isTraderOpen()) { if (e.code === "Escape") powerShop.closeTrader(); return; }
   if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA")) return;
   if (powerShop.actionForKey(e.code)) return; // a custom ability binding takes priority over the F door shortcut
-  if (e.code === "KeyF") { if (nearTradeHubDoor(me.x, me.y)) enterTradingPlaza(); else if (nearPowerHubDoor(me.x, me.y)) enterPowerPlaza(); else enterShop(); }
-  else if (e.code === "Escape" && powerShop.isOpen()) powerShop.close();
+  if (e.code === "KeyF") { const fountain = CITIES.some(c => Math.hypot(me.x - (c.x + 16) * TILE, me.y - (c.y + 16) * TILE) <= 3.5 * TILE); const lair = ELITE_LAIRS.find(l => Math.hypot(me.x - (l.x + .5) * TILE, me.y - (l.y + .5) * TILE) <= 9.5 * TILE); if (fountain) send({ t: "fountain" }); else if (lair) send({ t: "eliteSummon", id: lair.id }); else if (globalTrader && Date.now() < globalTrader.expiresAt && Math.hypot(me.x - globalTrader.x, me.y - globalTrader.y) <= 125) enterGlobalTrader(); else if (nearTradeHubDoor(me.x, me.y)) enterTradingPlaza(); else if (nearPowerHubDoor(me.x, me.y)) enterPowerPlaza(); else enterShop(); }
+   else if (e.code === "Escape" && document.getElementById("globalTrader") && !document.getElementById("globalTrader").hidden) powerShop.closeTrader();
+   else if (e.code === "Escape" && powerShop.isOpen()) powerShop.close();
   else if (e.code === "Escape" && shop.isOpen() && $("linkModal").hidden) shop.closeShop();
 });
 shop.on("close", () => { send({ t: "shop", on: false }); keys.clear(); last = performance.now(); });
@@ -1297,5 +1482,5 @@ export function stopGame() {
   deathInfo = null; me.dead = false; me.statePending = false; $("deathScreen").hidden = true;
   resetCombat();
   keys.clear(); mouseAim.active = false;
-  shop.closeShop(); powerShop.close(); social.close(); $("enterPrompt").hidden = true; $("enterPowerPrompt").hidden = true; $("enterTradingPrompt").hidden = true; nearShown = false; nearPowerShown = false; nearTradeShown = false;
+  shop.closeShop(); powerShop.close(); powerShop.closeTrader(); social.close(); $("enterPrompt").hidden = true; $("enterPowerPrompt").hidden = true; $("enterTradingPrompt").hidden = true; nearShown = false; nearPowerShown = false; nearTradeShown = false;
 }

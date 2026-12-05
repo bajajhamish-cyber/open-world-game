@@ -23,7 +23,7 @@
     <button id="logout" type="button">Log out</button>
   </div>
   <canvas id="minimap" width="140" height="140" hidden></canvas>
-  <div id="mmLegend" hidden><i></i>Clap Shop <i class="powerDot"></i>Power Plaza <i class="socialDot"></i>Friends & Trading <i class="eliteDot"></i>Elite Lairs</div>
+  <div id="mmLegend" hidden><i></i>Clap Shop <i class="powerDot"></i>Power Plaza <i class="socialDot"></i>Friends & Trading <i class="traderDot"></i>Global Trader <i class="eliteDot"></i>Elite Lairs</div>
   <div id="abilities" hidden>
     <div class="ab ready" id="abE" role="button" aria-label="Swing attack (key E)"><b>E</b><span>Swing</span></div>
     <div class="ab ready" id="abQ" role="button" aria-label="Sword jab (key Q)"><b>Q</b><span>Jab</span></div>
@@ -64,6 +64,7 @@
   <div id="enterTradingPrompt" hidden>
     <button id="enterTradingBtn" type="button"><span>Enter Friends & Trading Plaza</span><kbd>F</kbd></button>
   </div>
+  <div id="enterTraderPrompt" hidden><button id="enterTraderBtn" type="button"><span>Visit the Global Trader</span><kbd>F</kbd></button></div>
 
   <!-- inside the shop -->
   <section id="shop" hidden role="dialog" aria-modal="true" aria-label="Clap Shop">
@@ -114,6 +115,13 @@
       </nav>
       <div id="powerBody"></div>
       <p id="powerMessage" class="powerMessage" role="status"></p>
+    </div>
+  </section>
+
+  <section id="globalTrader" hidden role="dialog" aria-modal="true" aria-label="Global Trader">
+    <div class="shopRoom powerRoom">
+      <header><div><h2>🧳 Global Trader</h2><p class="muted">A wandering merchant · 10,000 points per pack</p></div><button id="traderClose" type="button">Leave <kbd>Esc</kbd></button></header>
+      <div id="traderBody"></div><p id="traderMessage" class="powerMessage" role="status"></p>
     </div>
   </section>
 

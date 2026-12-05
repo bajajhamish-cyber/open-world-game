@@ -5,7 +5,7 @@
 // the copy in server/src/shared MUST stay identical.
 // ============================================================================
 
-export const WORLD_VERSION = 23; // Respawn spawn-protection protocol
+export const WORLD_VERSION = 27; // top-damager cubes, escalating cube costs, Elder Seal
 // ---- levels (from XP) ------------------------------------------------------------
 // Total XP needed to REACH a level: level 1 = 0, level 2 = 100, level 3 = 300, level 4 = 600, level 5 = 1000...
 // (each level needs 100 more XP than the one before: 4 kills, then 8, then 12...)
@@ -263,7 +263,44 @@ export function generateWorld() {
     }
   }
 
+  // Reserve a broad open arena at the centre of the map for the Elder Worldbreaker. It stays
+  // empty and safe until the five-cube fountain ritual summons the mega boss.
+  const crucibleX = Math.floor(MAP_W / 2), crucibleY = Math.floor(MAP_H / 2);
+  for (let dy = -18; dy <= 18; dy++) for (let dx = -18; dx <= 18; dx++) {
+    const d = Math.hypot(dx, dy), tx = crucibleX + dx, ty = crucibleY + dy;
+    if (tx < 1 || ty < 1 || tx >= MAP_W - 1 || ty >= MAP_H - 1) continue;
+    if (d <= 16) { set(tx, ty, T.ARENA_FLOOR); variant[ty * MAP_W + tx] = 5; }
+    else if (d <= 17.5) { set(tx, ty, T.ARENA_RING); variant[ty * MAP_W + tx] = 5; }
+  }
+
   return { tiles, variant, spawns };
+}
+
+// Temporarily remove the five elite arena structures while the Worldbreaker
+// Elder Worldbreaker is active, opening the full map for the central battle.
+// The original tile and variant values are kept on this world instance and
+// restored when the mega boss is defeated.
+export function setEliteArenasEnabled(world, enabled) {
+  if (!world || !world.tiles || !world.variant) return;
+  if (!enabled) {
+    if (world._eliteArenaBackup) return;
+    const backup = [];
+    for (const lair of ELITE_LAIRS) {
+      for (let dy = -11; dy <= 11; dy++) for (let dx = -11; dx <= 11; dx++) {
+        const tx = lair.x + dx, ty = lair.y + dy;
+        if (tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H) continue;
+        const i = ty * MAP_W + tx, type = world.tiles[i];
+        if (type === T.ARENA_FLOOR || type === T.ARENA_RING || type === T.ARENA_PILLAR) {
+          backup.push([i, type, world.variant[i]]);
+          world.tiles[i] = T.GRASS; world.variant[i] = 0;
+        }
+      }
+    }
+    world._eliteArenaBackup = backup;
+  } else if (world._eliteArenaBackup) {
+    for (const [i, type, variant] of world._eliteArenaBackup) { world.tiles[i] = type; world.variant[i] = variant; }
+    world._eliteArenaBackup = null;
+  }
 }
 
 // ---- collision + movement (identical on client and server) --------------------
@@ -299,8 +336,9 @@ function applyArenaConstraint(p, startX, startY) {
       }
     }
   }
-  if (!p.arenaLock) {
+  if (!p.arenaLock && !p.disableArenaLocks) {
     for (const lair of ELITE_LAIRS) {
+      if (p.activeEliteLairs && !p.activeEliteLairs.has(lair.id)) continue;
       const cx = (lair.x + 0.5) * TILE, cy = (lair.y + 0.5) * TILE;
       if (Math.hypot(p.x - cx, p.y - cy) <= ELITE_ARENA_ENTER_RADIUS) {
         p.arenaLock = lair.id;
@@ -317,7 +355,8 @@ export function moveStep(world, p, dx, dy) {
   dy = dy > 0 ? 1 : dy < 0 ? -1 : 0;
   if (dx === 0 && dy === 0) return;
   const startX = p.x, startY = p.y;
-  const d = dx !== 0 && dy !== 0 ? DIST * DIAG : DIST;
+  const speedScale = p.isEnemy ? 1 : Math.max(0.85, Math.min(1.21, Number(p.speedScale) || 1));
+  const d = (dx !== 0 && dy !== 0 ? DIST * DIAG : DIST) * speedScale;
   const nx = p.x + dx * d;
   if (!collides(world, nx, p.y)) p.x = nx;
   const ny = p.y + dy * d;
