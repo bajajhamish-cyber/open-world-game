@@ -5,7 +5,7 @@
 // the copy in server/src/shared MUST stay identical.
 // ============================================================================
 
-export const WORLD_VERSION = 15; // Option C safe cross-game mode and resilient respawn state
+export const WORLD_VERSION = 17; // Correct elite attacks, larger sealed arenas and saved arena locks
 // ---- levels (from XP) ------------------------------------------------------------
 // Total XP needed to REACH a level: level 1 = 0, level 2 = 100, level 3 = 300, level 4 = 600, level 5 = 1000...
 // (each level needs 100 more XP than the one before: 4 kills, then 8, then 12...)
@@ -53,6 +53,9 @@ export const CITIES = [
 
 // Five fixed mini-boss arenas in the wilderness. Coordinates are tile coordinates;
 // both client and server use these exact locations. Each elite respawns at its own lair.
+export const ELITE_ARENA_ENTER_RADIUS = 8.25 * TILE;
+export const ELITE_ARENA_LOCK_RADIUS = 9.5 * TILE;
+
 export const ELITE_LAIRS = Object.freeze([
   { id: "ravager", name: "Ravager", arena: "Ashen Pit", x: 25, y: 76, hue: 8, accent: "#f05b45" },
   { id: "spellguard", name: "Spellguard", arena: "Runebound Sanctum", x: 114, y: 75, hue: 270, accent: "#b98bff" },
@@ -230,19 +233,23 @@ export function generateWorld() {
     }
   }
 
-  // Clear and pave five circular arenas after wilderness decoration so each lair is
-  // guaranteed to be open, reachable ground regardless of the forest seed.
-  const arenaPillars = [[0, -7], [5, -5], [7, 0], [5, 5], [0, 7], [-5, 5], [-7, 0], [-5, -5]];
+  // Clear and pave five enlarged circular arenas after wilderness decoration.
+  // The outer ring has 20 ruined pillars; player movement is also bounded by the
+  // shared arena-lock rule below, so gaps between pillars cannot be used to escape.
+  const arenaPillars = Array.from({ length: 20 }, (_, i) => {
+    const a = (Math.PI * 2 * i) / 20;
+    return [Math.round(Math.cos(a) * 10.1), Math.round(Math.sin(a) * 10.1)];
+  });
   for (let li = 0; li < ELITE_LAIRS.length; li++) {
     const lair = ELITE_LAIRS[li];
-    for (let dy = -7; dy <= 7; dy++) for (let dx = -7; dx <= 7; dx++) {
+    for (let dy = -11; dy <= 11; dy++) for (let dx = -11; dx <= 11; dx++) {
       const d = Math.hypot(dx, dy);
       const tx = lair.x + dx, ty = lair.y + dy;
       if (tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H) continue;
-      if (d <= 5.35) {
+      if (d <= 8.25) {
         set(tx, ty, T.ARENA_FLOOR);
         variant[ty * MAP_W + tx] = li;
-      } else if (d <= 6.45) {
+      } else if (d <= 9.5) {
         set(tx, ty, T.ARENA_RING);
         variant[ty * MAP_W + tx] = li;
       }
@@ -285,9 +292,35 @@ export function moveStep(world, p, dx, dy) {
   dx = dx > 0 ? 1 : dx < 0 ? -1 : 0;
   dy = dy > 0 ? 1 : dy < 0 ? -1 : 0;
   if (dx === 0 && dy === 0) return;
+  const startX = p.x, startY = p.y;
   const d = dx !== 0 && dy !== 0 ? DIST * DIAG : DIST;
   const nx = p.x + dx * d;
   if (!collides(world, nx, p.y)) p.x = nx;
   const ny = p.y + dy * d;
   if (!collides(world, p.x, ny)) p.y = ny;
+
+  // Entering an elite arena seals the player inside its expanded boundary.
+  // This rule is shared by client prediction and authoritative server movement.
+  // NPCs are excluded; only a player's death clears the lock.
+  if (!p.isEnemy) {
+    if (p.arenaLock) {
+      const lair = ELITE_LAIRS.find((item) => item.id === p.arenaLock);
+      if (!lair) p.arenaLock = null;
+      else {
+        const cx = (lair.x + 0.5) * TILE, cy = (lair.y + 0.5) * TILE;
+        if (Math.hypot(p.x - cx, p.y - cy) > ELITE_ARENA_LOCK_RADIUS) {
+          p.x = startX; p.y = startY;
+        }
+      }
+    }
+    if (!p.arenaLock) {
+      for (const lair of ELITE_LAIRS) {
+        const cx = (lair.x + 0.5) * TILE, cy = (lair.y + 0.5) * TILE;
+        if (Math.hypot(p.x - cx, p.y - cy) <= ELITE_ARENA_ENTER_RADIUS) {
+          p.arenaLock = lair.id;
+          break;
+        }
+      }
+    }
+  }
 }

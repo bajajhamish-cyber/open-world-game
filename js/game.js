@@ -1,5 +1,5 @@
 import {
-  TILE, MAP_W, MAP_H, STEP, RADIUS, T, WORLD_VERSION, levelOf, xpForLevel, generateWorld, moveStep, SHOP, nearShopDoor, ELITE_LAIRS,
+  TILE, MAP_W, MAP_H, STEP, RADIUS, T, WORLD_VERSION, levelOf, xpForLevel, generateWorld, moveStep, SHOP, nearShopDoor, ELITE_LAIRS, ELITE_ARENA_ENTER_RADIUS, ELITE_ARENA_LOCK_RADIUS,
   E_ARC, E_RANGE, E_COOLDOWN_MS, E_ACTIVE_MS, Q_ANGLE, Q_RANGE, Q_COOLDOWN_MS, WINDUP_MS, POWER_HUB, nearPowerHubDoor, TRADE_HUB, nearTradeHubDoor,
 } from "./shared/world.js";
 import { WS_URL, CC_EMAIL_DOMAIN } from "../config.js";
@@ -61,7 +61,7 @@ let retry = 0, forceToken = false;
 let ready = false;
 let deathInfo = null;
 
-const me = { id: 0, x: 0, y: 0, px: 0, py: 0, hp: 20, maxHp: 20, fx: 0, fy: 1, dead: false, statePending: false }; // fx/fy = facing
+const me = { id: 0, x: 0, y: 0, px: 0, py: 0, hp: 20, maxHp: 20, fx: 0, fy: 1, dead: false, statePending: false, arenaLock: null }; // fx/fy = facing
 let seq = 0;
 let pending = []; // inputs sent but not yet acknowledged by the server
 let outbox = [];  // inputs not yet sent
@@ -244,7 +244,7 @@ function handle(m) {
     case "welcome":
       if (m.ver !== WORLD_VERSION) return die("The game was updated. Refresh the page to continue.");
       me.id = m.id; me.x = me.px = m.x; me.y = me.py = m.y; me.hp = m.hp; me.maxHp = m.maxHp;
-      me.dead = false; me.statePending = !!m.stateLoading; deathInfo = null; $("deathScreen").hidden = true;
+      me.dead = false; me.statePending = !!m.stateLoading; me.arenaLock = null; deathInfo = null; $("deathScreen").hidden = true;
       shop.closeShop(); // a fresh connection starts outside the shop
       powerShop.close();
       social.close();
@@ -256,9 +256,12 @@ function handle(m) {
       banner("");
       break;
     case "s": onSnapshot(m); break;
-    case "aliveReady": me.statePending = false; me.dead = false; break;
+    case "aliveReady":
+      if (Number.isFinite(m.x) && Number.isFinite(m.y)) me.x = me.px = m.x, me.y = me.py = m.y;
+      me.arenaLock = m.arenaLock || null;
+      me.statePending = false; me.dead = false; break;
     case "death":
-      me.dead = true; me.statePending = false; me.hp = 0; deathInfo = m;
+      me.dead = true; me.statePending = false; me.hp = 0; me.arenaLock = null; deathInfo = m;
       pending = []; outbox = []; keys.clear(); wantAtk = 0;
       shop.closeShop(); powerShop.close(); social.close();
       $("deathScreen").hidden = false; updateRespawnScreen();
@@ -270,7 +273,7 @@ function handle(m) {
       if (!m.ok) updateRespawnScreen();
       break;
     case "respawned":
-      me.dead = false; me.statePending = false; me.x = me.px = m.x; me.y = me.py = m.y; me.hp = m.hp; me.maxHp = m.maxHp;
+      me.dead = false; me.statePending = false; me.x = me.px = m.x; me.y = me.py = m.y; me.hp = m.hp; me.maxHp = m.maxHp; me.arenaLock = null;
       deathInfo = null; $("deathScreen").hidden = true; pending = []; outbox = []; keys.clear(); resetCombat();
       banner("");
       { const t = $("toast"); t.textContent = m.method === "paid" ? "Respawned · 100 Clap Catch points spent" : "You have respawned for free"; t.hidden = false; clearTimeout(handle.respawnToast); handle.respawnToast = setTimeout(() => { t.hidden = true; }, 3200); }
@@ -367,6 +370,14 @@ function onSnapshot(m) {
   const ox = me.x, oy = me.y;
   me.x = m.me[0]; me.y = m.me[1]; me.hp = m.me[2];
   if (m.me[7]) me.maxHp = m.me[7];
+  const previousArenaLock = me.arenaLock;
+  me.arenaLock = m.me[8] || null;
+  if (!previousArenaLock && me.arenaLock) {
+    const lair = ELITE_LAIRS.find((item) => item.id === me.arenaLock);
+    const toast = $("toast");
+    toast.textContent = `⚔ ${lair?.arena || "Elite Arena"} sealed! You can only leave after being defeated.`;
+    toast.hidden = false; clearTimeout(handle.arenaToast); handle.arenaToast = setTimeout(() => { toast.hidden = true; }, 6500);
+  }
   if (Array.isArray(m.dead) && m.dead.length >= 2) {
     me.dead = true;
     if (!deathInfo || Number(deathInfo.diedAt) !== Number(m.dead[0])) deathInfo = { diedAt: m.dead[0], freeAt: m.dead[1], fee: 100, linked: false, ccPoints: null };
@@ -463,7 +474,14 @@ function simStep() {
   if (!dx && !dy && !atk && !aimChanged) return;
   seq++;
   me.fx = aimX; me.fy = aimY;
+  const oldArenaLock = me.arenaLock;
   moveStep(world, me, dx, dy);
+  if (!oldArenaLock && me.arenaLock) {
+    const lair = ELITE_LAIRS.find((item) => item.id === me.arenaLock);
+    const toast = $("toast");
+    toast.textContent = `⚔ ${lair?.arena || "Elite Arena"} sealed! You can only leave after being defeated.`;
+    toast.hidden = false; clearTimeout(handle.arenaToast); handle.arenaToast = setTimeout(() => { toast.hidden = true; }, 6500);
+  }
   pending.push({ seq, dx, dy, fx: aimX, fy: aimY });
   if (pending.length > 300) pending.shift();
   if (atk) {
@@ -599,15 +617,18 @@ function drawArenaPillar(x, y, variant = 0) {
 function drawEliteArenaDecorations(now, left, top, vw, vh) {
   for (const lair of ELITE_LAIRS) {
     const cx = (lair.x + 0.5) * TILE, cy = (lair.y + 0.5) * TILE;
-    if (cx < left - 260 || cx > left + vw + 260 || cy < top - 260 || cy > top + vh + 260) continue;
+    if (cx < left - 380 || cx > left + vw + 380 || cy < top - 380 || cy > top + vh + 380) continue;
     const pulse = 0.72 + (Math.sin(now / 460 + lair.x) + 1) * 0.12;
+    const inner = ELITE_ARENA_ENTER_RADIUS, outer = ELITE_ARENA_LOCK_RADIUS;
     ctx.save();
-    ctx.globalAlpha = 0.55 * pulse; ctx.strokeStyle = lair.accent; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.arc(cx, cy, 169, 0.08, Math.PI * 2 - 0.08); ctx.stroke();
-    ctx.globalAlpha = 0.38 * pulse; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(cx, cy, 150, 0, Math.PI * 2); ctx.stroke();
-    for (let i = 0; i < 12; i++) {
-      const a = i * Math.PI / 6 + now / 9000, r1 = 153, r2 = i % 3 === 0 ? 177 : 164;
-      ctx.globalAlpha = i % 3 === 0 ? 0.8 : 0.42; ctx.lineWidth = i % 3 === 0 ? 3 : 1.5;
+    // Wider double rune wall makes the sealed arena boundary obvious from a distance.
+    ctx.globalAlpha = 0.54 * pulse; ctx.strokeStyle = lair.accent; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.arc(cx, cy, outer, 0, Math.PI * 2); ctx.stroke();
+    ctx.globalAlpha = 0.34 * pulse; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(cx, cy, inner, 0, Math.PI * 2); ctx.stroke();
+    for (let i = 0; i < 16; i++) {
+      const a = i * Math.PI / 8 + now / 9000, r1 = outer - 10, r2 = outer + (i % 2 === 0 ? 13 : 5);
+      ctx.globalAlpha = i % 2 === 0 ? 0.86 : 0.48; ctx.lineWidth = i % 2 === 0 ? 3 : 1.5;
       ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
       ctx.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2); ctx.stroke();
     }
@@ -616,13 +637,13 @@ function drawEliteArenaDecorations(now, left, top, vw, vh) {
     ctx.beginPath(); ctx.arc(cx, cy, 24 + Math.sin(now / 300 + lair.y) * 2, 0, Math.PI * 2); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(cx, cy - 18); ctx.lineTo(cx + 15, cy); ctx.lineTo(cx, cy + 18); ctx.lineTo(cx - 15, cy); ctx.closePath(); ctx.stroke();
     // A dark, readable arena plaque floats just inside the northern entrance.
-    const py = cy - 190;
+    const py = cy - outer - 24;
     ctx.globalAlpha = 0.92; ctx.fillStyle = "rgba(10,16,25,.88)"; ctx.fillRect(cx - 91, py - 14, 182, 28);
     ctx.strokeStyle = lair.accent; ctx.lineWidth = 1.5; ctx.strokeRect(cx - 91, py - 14, 182, 28);
     ctx.fillStyle = "#f4f0e8"; ctx.textAlign = "center"; ctx.font = "800 11px Outfit, system-ui, sans-serif";
     ctx.fillText(lair.arena.toUpperCase(), cx, py - 1);
     ctx.fillStyle = lair.accent; ctx.font = "700 8px Outfit, system-ui, sans-serif";
-    ctx.fillText(`${lair.name.toUpperCase()} · ELITE LAIR`, cx, py + 9);
+    ctx.fillText(`${lair.name.toUpperCase()} · SEALED ELITE LAIR`, cx, py + 9);
     ctx.restore();
   }
 }
