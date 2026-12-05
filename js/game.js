@@ -14,11 +14,11 @@ import * as social from "./social.js";
 //  * YOUR player is predicted locally (instant response) with the exact same
 //    movement code as the server; each server snapshot tells us which of your
 //    inputs it has processed, and we replay the rest on top (reconciliation).
-//  * OTHER players are drawn ~100 ms in the past, interpolated between server
+//  * OTHER players are drawn ~150 ms in the past, interpolated between server
 //    snapshots, so they move smoothly and only ever at places they really were.
 // ---------------------------------------------------------------------------
 
-const INTERP_MS = 100;
+const INTERP_MS = 150; // three 20 Hz snapshots of interpolation buffer for smoother remote NPC/player movement
 const SEND_MS = 50;
 const $ = (id) => document.getElementById(id);
 
