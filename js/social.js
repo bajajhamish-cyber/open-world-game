@@ -5,6 +5,7 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 let user = null, open = false, tab = "friends", state = null, busy = false, refreshing = false, note = "", targetInventory = null, targetInventoryFor = "", selectedFriend = "";
 const listeners = { open: [], close: [] };
+const SOCIAL_REFRESH_MS = 30_000; // reduce repeated Firestore reads while keeping the Friends list fresh
 let refreshTimer = null;
 const fire = (what) => listeners[what].forEach(fn => { try { fn(); } catch (e) { console.error(e); } });
 export const on = (what, fn) => { if (listeners[what]) listeners[what].push(fn); };
@@ -36,8 +37,8 @@ export async function openPlaza() {
   fire("open");
   if (refreshTimer) clearInterval(refreshTimer);
   refreshTimer = setInterval(() => {
-    if (open && !busy && tab === "friends") refresh();
-  }, 5000);
+    if (open && !busy && tab === "friends" && document.visibilityState === "visible") refresh();
+  }, SOCIAL_REFRESH_MS);
   await refresh();
 }
 export function close() {
@@ -47,6 +48,10 @@ export function close() {
   refreshTimer = null;
   fire("close");
 }
+document.addEventListener("visibilitychange", () => {
+  if (open && tab === "friends" && document.visibilityState === "visible") refresh();
+});
+
 async function refresh() {
   if (refreshing) return;
   refreshing = true;

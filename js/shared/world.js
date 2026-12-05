@@ -5,7 +5,7 @@
 // the copy in server/src/shared MUST stay identical.
 // ============================================================================
 
-export const WORLD_VERSION = 19; // Adds the server-authoritative Shift ability slot and two Shift-only packs
+export const WORLD_VERSION = 22; // Performance update: cached terrain and delta actor snapshots
 // ---- levels (from XP) ------------------------------------------------------------
 // Total XP needed to REACH a level: level 1 = 0, level 2 = 100, level 3 = 300, level 4 = 600, level 5 = 1000...
 // (each level needs 100 more XP than the one before: 4 kills, then 8, then 12...)
@@ -286,7 +286,31 @@ function collides(world, x, y) {
 const DIAG = 0.7071067811865476;
 const DIST = SPEED * STEP;
 
-// Moves player `p` ({x, y}) by one step in direction (dx, dy), each -1, 0 or 1.
+// Keep arena entry/exit rules identical for walking and dash movement.
+function applyArenaConstraint(p, startX, startY) {
+  if (p.isEnemy) return;
+  if (p.arenaLock) {
+    const lair = ELITE_LAIRS.find((item) => item.id === p.arenaLock);
+    if (!lair) p.arenaLock = null;
+    else {
+      const cx = (lair.x + 0.5) * TILE, cy = (lair.y + 0.5) * TILE;
+      if (Math.hypot(p.x - cx, p.y - cy) > ELITE_ARENA_LOCK_RADIUS) {
+        p.x = startX; p.y = startY;
+      }
+    }
+  }
+  if (!p.arenaLock) {
+    for (const lair of ELITE_LAIRS) {
+      const cx = (lair.x + 0.5) * TILE, cy = (lair.y + 0.5) * TILE;
+      if (Math.hypot(p.x - cx, p.y - cy) <= ELITE_ARENA_ENTER_RADIUS) {
+        p.arenaLock = lair.id;
+        break;
+      }
+    }
+  }
+}
+
+// Moves player `p` ({x, y}) by one WASD step in direction (dx, dy), each -1, 0 or 1.
 // Slides along walls. Uses only + * and constants so results are bit-identical everywhere.
 export function moveStep(world, p, dx, dy) {
   dx = dx > 0 ? 1 : dx < 0 ? -1 : 0;
@@ -298,29 +322,34 @@ export function moveStep(world, p, dx, dy) {
   if (!collides(world, nx, p.y)) p.x = nx;
   const ny = p.y + dy * d;
   if (!collides(world, p.x, ny)) p.y = ny;
+  applyArenaConstraint(p, startX, startY);
+}
 
-  // Entering an elite arena seals the player inside its expanded boundary.
-  // This rule is shared by client prediction and authoritative server movement.
-  // NPCs are excluded; only a player's death clears the lock.
-  if (!p.isEnemy) {
-    if (p.arenaLock) {
-      const lair = ELITE_LAIRS.find((item) => item.id === p.arenaLock);
-      if (!lair) p.arenaLock = null;
-      else {
-        const cx = (lair.x + 0.5) * TILE, cy = (lair.y + 0.5) * TILE;
-        if (Math.hypot(p.x - cx, p.y - cy) > ELITE_ARENA_LOCK_RADIUS) {
-          p.x = startX; p.y = startY;
-        }
-      }
-    }
-    if (!p.arenaLock) {
-      for (const lair of ELITE_LAIRS) {
-        const cx = (lair.x + 0.5) * TILE, cy = (lair.y + 0.5) * TILE;
-        if (Math.hypot(p.x - cx, p.y - cy) <= ELITE_ARENA_ENTER_RADIUS) {
-          p.arenaLock = lair.id;
-          break;
-        }
-      }
-    }
+// Server-only dash translation. Unlike WASD's eight directions, this preserves
+// the full mouse aim vector and uses a fractional final substep so unobstructed
+// dashes travel their configured distance rather than a rounded number of tiles.
+// Tile collisions and arena locks are checked on every short substep. The return
+// value is the actual straight-line displacement after collisions/arena limits.
+export function moveVectorDistance(world, p, dx, dy, distance) {
+  const length = Math.hypot(dx, dy);
+  const requested = Math.max(0, Number.isFinite(distance) ? distance : 0);
+  if (length < 1e-9 || requested <= 0) return 0;
+  const ux = dx / length, uy = dy / length;
+  const startX = p.x, startY = p.y;
+  let remaining = requested;
+  let guard = 0;
+  const maxSteps = Math.ceil(requested / DIST) + 2;
+  while (remaining > 1e-7 && guard++ < maxSteps) {
+    const step = Math.min(DIST, remaining);
+    const oldX = p.x, oldY = p.y;
+    const nx = p.x + ux * step;
+    if (!collides(world, nx, p.y)) p.x = nx;
+    const ny = p.y + uy * step;
+    if (!collides(world, p.x, ny)) p.y = ny;
+    applyArenaConstraint(p, oldX, oldY);
+    const moved = Math.hypot(p.x - oldX, p.y - oldY);
+    if (moved < 1e-7) break; // a solid wall or arena boundary stopped the dash
+    remaining -= step;
   }
+  return Math.hypot(p.x - startX, p.y - startY);
 }

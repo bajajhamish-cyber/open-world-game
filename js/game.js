@@ -3,6 +3,7 @@ import {
   E_ARC, E_RANGE, E_COOLDOWN_MS, E_ACTIVE_MS, Q_ANGLE, Q_RANGE, Q_COOLDOWN_MS, WINDUP_MS, POWER_HUB, nearPowerHubDoor, TRADE_HUB, nearTradeHubDoor,
 } from "./shared/world.js";
 import { WS_URL, CC_EMAIL_DOMAIN } from "../config.js";
+import { samplePosition } from "./shared/interpolation.js";
 import { drawLook } from "./cc-acc.js";
 import * as shop from "./shop.js";
 import * as powerShop from "./power-shop.js";
@@ -19,12 +20,27 @@ import * as social from "./social.js";
 // ---------------------------------------------------------------------------
 
 const INTERP_MS = 150; // three 20 Hz snapshots of interpolation buffer for smoother remote NPC/player movement
+const LOCAL_SNAP_DISTANCE = 180; // every dash is <=136 units; blend dash corrections instead of snapping
 const SEND_MS = 50;
 const $ = (id) => document.getElementById(id);
 
 const world = generateWorld();
 const tiles = world.tiles;
 const variant = world.variant;
+
+// Index static foreground props by tile row once. The renderer still draws
+// them at the same depth point, but no longer scans every visible tile on
+// every animation frame just to discover a few trees, rocks and arena pillars.
+const worldPropsByRow = Array.from({ length: MAP_H }, () => []);
+for (let ty = 0; ty < MAP_H; ty++) {
+  const row = worldPropsByRow[ty];
+  for (let tx = 0; tx < MAP_W; tx++) {
+    const i = ty * MAP_W + tx, type = tiles[i];
+    if (type === T.TREE || type === T.ROCK || type === T.ARENA_PILLAR) {
+      row.push({ tx, type, variant: variant[i] });
+    }
+  }
+}
 
 const canvas = $("game");
 const ctx = canvas.getContext("2d");
@@ -37,6 +53,44 @@ const ROAD = ["#a98a62", "#a08259", "#b0916a", "#a68760"];
 const ROOF = ["#b5523b", "#3b6fb5", "#7a4fb5", "#c79a2f", "#3f8f7f", "#a64d79"];
 const TREE = [["#2f7d32", "#43a047"], ["#276b2c", "#388e3c"], ["#3b8a3a", "#58b055"]];
 const ROCKS = ["#8b8d92", "#7a7c82", "#9a9ca0"];
+
+// Static terrain is expensive to repaint tile-by-tile every animation frame.
+// Cache 16x16-tile canvases and retain only the most recently viewed chunks.
+// Trees, rocks, pillars, arena glows, players and effects remain dynamic and are
+// still drawn in the original depth order above this cached ground layer.
+const GROUND_CHUNK_TILES = 16;
+const GROUND_CHUNK_PX = GROUND_CHUNK_TILES * TILE;
+const GROUND_CHUNK_LIMIT = 20; // up to ~20 MiB of 512x512 RGBA terrain canvases
+const groundChunkCache = new Map();
+function getGroundChunk(cx, cy) {
+  const key = `${cx},${cy}`;
+  const cached = groundChunkCache.get(key);
+  if (cached) {
+    groundChunkCache.delete(key);
+    groundChunkCache.set(key, cached); // LRU: recently visible chunks stay hot
+    return cached;
+  }
+  const tileX = cx * GROUND_CHUNK_TILES, tileY = cy * GROUND_CHUNK_TILES;
+  const tilesWide = Math.min(GROUND_CHUNK_TILES, MAP_W - tileX);
+  const tilesHigh = Math.min(GROUND_CHUNK_TILES, MAP_H - tileY);
+  const chunk = document.createElement("canvas");
+  chunk.width = Math.max(1, tilesWide * TILE);
+  chunk.height = Math.max(1, tilesHigh * TILE);
+  const groundCtx = chunk.getContext("2d", { alpha: false });
+  groundCtx.setTransform(1, 0, 0, 1, -tileX * TILE, -tileY * TILE);
+  for (let ty = tileY; ty < tileY + tilesHigh; ty++) {
+    for (let tx = tileX; tx < tileX + tilesWide; tx++) drawGround(tx, ty, groundCtx);
+  }
+  groundCtx.setTransform(1, 0, 0, 1, 0, 0);
+  groundChunkCache.set(key, chunk);
+  if (groundChunkCache.size > GROUND_CHUNK_LIMIT) {
+    const oldestKey = groundChunkCache.keys().next().value;
+    const oldest = groundChunkCache.get(oldestKey);
+    if (oldest) { oldest.width = 0; oldest.height = 0; }
+    groundChunkCache.delete(oldestKey);
+  }
+  return chunk;
+}
 
 // Minimap background, drawn once
 const mmBase = document.createElement("canvas");
@@ -77,7 +131,7 @@ const mouseAim = { x: 0, y: 0, active: false };
 // The server decides every hit. These are only for showing what it told us.
 const EV_SWING = 0, EV_BEAM = 1, EV_HIT = 2, EV_WIND = 3;
 const EV_FIREBALL = 4, EV_LIGHTNING = 5, EV_SHIELD = 6, EV_BLOCK = 7, EV_FLAME = 8, EV_METEOR = 9;
-const EV_DASH = 10, EV_SNARE = 11, EV_STATIC = 12, EV_GALE = 13, EV_PARRY = 14, EV_SANCTUARY = 15, EV_HEAL = 16, EV_GRAVITY = 17, EV_RIFT = 18;
+const EV_DASH = 10, EV_SNARE = 11, EV_STATIC = 12, EV_GALE = 13, EV_PARRY = 14, EV_SANCTUARY = 15, EV_HEAL = 16, EV_GRAVITY = 17, EV_RIFT = 18, EV_WIND_CANCEL = 19;
 const ATK_E = 1, ATK_Q = 2, ABILITY_1 = 3, ABILITY_2 = 4, ABILITY_SHIFT = 5;
 const BEAM_MS = 280, HIT_FLASH_MS = 220, HIT_TEXT_MS = 800;
 const cd = { e: 0, q: 0, a1: 0, a2: 0, shift: 0 };       // local display estimates; server sends authoritative remaining time
@@ -283,6 +337,12 @@ function handle(m) {
       banner(m.m || "Saved Open World progression is temporarily unavailable. Movement remains enabled; purchases and point rewards are paused until it reconnects.");
       break;
     case "statsReady":
+      banner(m.localOnly ? "Cloud saving is temporarily unavailable. Your local Open World save is active and will sync when Firebase returns." : "");
+      break;
+    case "statsLocalOnly":
+      banner(m.m || "Cloud saving is temporarily unavailable. Your Open World progress is being kept in the durable game save.");
+      break;
+    case "statsCloudSynced":
       banner("");
       break;
     case "stats": { // points, XP and level (Open World's own); a "+5 pts +25 XP" pop-up when an enemy is beaten
@@ -395,11 +455,11 @@ function onSnapshot(m) {
     moveStep(world, me, inp.dx, inp.dy);
   }
   const ex = ox - me.x, ey = oy - me.y;
-  if (ex * ex + ey * ey > 96 * 96) { me.px = me.x; me.py = me.y; err.x = err.y = 0; } // big correction: snap
+  if (ex * ex + ey * ey > LOCAL_SNAP_DISTANCE * LOCAL_SNAP_DISTANCE) { me.px = me.x; me.py = me.y; err.x = err.y = 0; } // only snap corrections larger than every legal dash
   else if (ex !== 0 || ey !== 0) { me.px -= ex; me.py -= ey; err.x += ex; err.y += ey; } // small: blend smoothly
 
   // other players
-  for (const id of m.gone) remote.delete(id);
+  for (const id of m.gone) { remote.delete(id); hitAt.delete(id); }
   for (const [id, x, y, hp, fx, fy, allied, dead] of m.p) {
     let e = remote.get(id);
     if (!e) {
@@ -412,7 +472,7 @@ function onSnapshot(m) {
     const lastS = e.buf[e.buf.length - 1];
     if (lastS && Math.abs(lastS.x - x) + Math.abs(lastS.y - y) > 300) e.buf.length = 0; // teleport: don't slide
     e.buf.push({ t: m.st, x, y, fx, fy });
-    if (e.buf.length > 30) e.buf.shift();
+    if (e.buf.length > 8) e.buf.shift();
     e.hp = hp; e.allied = !!allied; e.dead = !!dead;
   }
 
@@ -424,6 +484,12 @@ function onSnapshot(m) {
       const k = ev[0], id = ev[1];
       if (k === EV_HIT) { hitAt.set(id, m.st); effects.push({ k, id, dmg: ev[2], t0: m.st }); }
       else if (k === EV_WIND) effects.push({ k, id, t0: m.st, which: ev[2], fx: ev[3], fy: ev[4], range: ev[5], angle: ev[6] });
+      else if (k === EV_WIND_CANCEL) {
+        for (let i = effects.length - 1; i >= 0; i--) {
+          const f = effects[i];
+          if (f.k === EV_WIND && f.id === id && (ev[2] === undefined || f.which === ev[2])) effects.splice(i, 1);
+        }
+      }
       else if (k === EV_SWING) effects.push({ k, id, t0: m.st, x: ev[2], y: ev[3], fx: ev[4], fy: ev[5], range: ev[6], angle: ev[7] });
       else if (k === EV_FIREBALL) effects.push({ k, id, t0: m.st, x: ev[2], y: ev[3], fx: ev[4], fy: ev[5], range: ev[6] });
       else if (k === EV_LIGHTNING) effects.push({ k, id: ev[2], caster: id, t0: m.st, x: ev[3], y: ev[4] });
@@ -431,7 +497,7 @@ function onSnapshot(m) {
       else if (k === EV_BLOCK) effects.push({ k, id, t0: m.st, x: ev[2], y: ev[3] });
       else if (k === EV_FLAME) effects.push({ k, id, t0: m.st, x: ev[2], y: ev[3], fx: ev[4], fy: ev[5], range: ev[6], angle: ev[7] });
       else if (k === EV_METEOR) effects.push({ k, id, t0: m.st, x: ev[2], y: ev[3], radius: ev[4], storm: !!ev[5] });
-      else if (k === EV_DASH) effects.push({ k, id, t0: m.st, x: ev[2], y: ev[3], fx: ev[4], fy: ev[5], distance: ev[6] });
+      else if (k === EV_DASH) effects.push({ k, id, t0: m.st, x: ev[2], y: ev[3], fx: ev[4], fy: ev[5], distance: ev[6], endX: Number.isFinite(ev[7]) ? ev[7] : ev[2] + ev[4] * ev[6], endY: Number.isFinite(ev[8]) ? ev[8] : ev[3] + ev[5] * ev[6] });
       else if (k === EV_SNARE || k === EV_STATIC) effects.push({ k, id, t0: m.st, x: ev[2], y: ev[3] });
       else if (k === EV_GALE) effects.push({ k, id, t0: m.st, x: ev[2], y: ev[3], radius: ev[4] });
         else if (k === EV_GRAVITY) effects.push({ k, id, t0: m.st, x: ev[2], y: ev[3], radius: ev[4] });
@@ -444,17 +510,10 @@ function onSnapshot(m) {
   }
 }
 
-// returns [x, y, facingX, facingY] of a remote player at render time `rt`
-function samplePos(e, rt) {
-  const b = e.buf, n = b.length;
-  if (n === 1 || rt <= b[0].t) return [b[0].x, b[0].y, b[0].fx, b[0].fy];
-  if (rt >= b[n - 1].t) return [b[n - 1].x, b[n - 1].y, b[n - 1].fx, b[n - 1].fy];
-  let i = n - 2;
-  while (i > 0 && b[i].t > rt) i--;
-  const a = b[i], c = b[i + 1];
-  const k = (rt - a.t) / (c.t - a.t);
-  return [a.x + (c.x - a.x) * k, a.y + (c.y - a.y) * k, a.fx, a.fy];
-}
+// Returns [x, y, facingX, facingY] of a remote player sampled between
+// authoritative timestamped snapshots. Dash displacement is therefore visible
+// to everyone from the same server-owned start/end positions.
+function samplePos(e, rt) { return samplePosition(e.buf, rt); }
 
 // ---- simulation loop --------------------------------------------------------
 function weaponCooldownMs(isSwing) {
@@ -473,7 +532,7 @@ function simStep() {
     const key = atk === ATK_E ? "e" : atk === ATK_Q ? "q" : atk === ABILITY_1 ? "a1" : atk === ABILITY_2 ? "a2" : "shift";
     if (t < cd[key] - 150) atk = 0;
   }
-  const aimChanged = Math.abs(aimX - me.fx) > 0.002 || Math.abs(aimY - me.fy) > 0.002;
+  const aimChanged = Math.abs(aimX - me.fx) > 0.008 || Math.abs(aimY - me.fy) > 0.008;
   if (!dx && !dy && !atk && !aimChanged) return;
   seq++;
   me.fx = aimX; me.fy = aimY;
@@ -523,7 +582,7 @@ function frame(now) {
 
 // ---- drawing ----------------------------------------------------------------
 function resize() {
-  const dpr = window.devicePixelRatio || 1;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
   canvas.width = Math.max(1, Math.floor(window.innerWidth * dpr));
   canvas.height = Math.max(1, Math.floor(window.innerHeight * dpr));
 }
@@ -533,37 +592,38 @@ function circle(x, y, r) { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ct
 function ellipse(x, y, rx, ry) { ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.fill(); }
 const solid = (tx, ty, t) => tx >= 0 && ty >= 0 && tx < MAP_W && ty < MAP_H && tiles[ty * MAP_W + tx] === t;
 
-function drawGround(tx, ty) {
+function drawGround(tx, ty, target = ctx) {
+  const g = target;
   const i = ty * MAP_W + tx, t = tiles[i], v = variant[i];
   const x = tx * TILE, y = ty * TILE, s = TILE + 1; // +1 hides hairline seams between tiles
   if (t === T.GRASS || t === T.TREE || t === T.ROCK) {
-    ctx.fillStyle = GRASS[t === T.GRASS ? v : 0];
-    ctx.fillRect(x, y, s, s);
+    g.fillStyle = GRASS[t === T.GRASS ? v : 0];
+    g.fillRect(x, y, s, s);
   } else if (t === T.ARENA_FLOOR) {
-    ctx.fillStyle = (tx + ty + v) % 3 === 0 ? "#46505c" : (tx + ty + v) % 3 === 1 ? "#3c4652" : "#414b57";
-    ctx.fillRect(x, y, s, s);
-    ctx.fillStyle = "rgba(10,15,23,.18)";
-    if ((tx + ty) % 2 === 0) ctx.fillRect(x + 2, y + 2, TILE - 4, 2);
-    if ((tx * 3 + ty) % 5 === 0) { ctx.strokeStyle = "rgba(12,18,28,.25)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x + 7, y + 8); ctx.lineTo(x + 13, y + 14); ctx.lineTo(x + 11, y + 22); ctx.stroke(); }
+    g.fillStyle = (tx + ty + v) % 3 === 0 ? "#46505c" : (tx + ty + v) % 3 === 1 ? "#3c4652" : "#414b57";
+    g.fillRect(x, y, s, s);
+    g.fillStyle = "rgba(10,15,23,.18)";
+    if ((tx + ty) % 2 === 0) g.fillRect(x + 2, y + 2, TILE - 4, 2);
+    if ((tx * 3 + ty) % 5 === 0) { g.strokeStyle = "rgba(12,18,28,.25)"; g.lineWidth = 1; g.beginPath(); g.moveTo(x + 7, y + 8); g.lineTo(x + 13, y + 14); g.lineTo(x + 11, y + 22); g.stroke(); }
   } else if (t === T.ARENA_RING || t === T.ARENA_PILLAR) {
-    ctx.fillStyle = "#252e39"; ctx.fillRect(x, y, s, s);
-    ctx.fillStyle = "rgba(198,214,230,.12)"; ctx.fillRect(x + 2, y + 2, TILE - 4, 3);
-    ctx.fillStyle = "rgba(0,0,0,.25)"; ctx.fillRect(x + 2, y + TILE - 5, TILE - 4, 3);
+    g.fillStyle = "#252e39"; g.fillRect(x, y, s, s);
+    g.fillStyle = "rgba(198,214,230,.12)"; g.fillRect(x + 2, y + 2, TILE - 4, 3);
+    g.fillStyle = "rgba(0,0,0,.25)"; g.fillRect(x + 2, y + TILE - 5, TILE - 4, 3);
   } else if (t === T.PATH) {
-    ctx.fillStyle = PATH[(tx + ty) & 1];
-    ctx.fillRect(x, y, s, s);
+    g.fillStyle = PATH[(tx + ty) & 1];
+    g.fillRect(x, y, s, s);
   } else if (t === T.ROAD) {
-    ctx.fillStyle = ROAD[v];
-    ctx.fillRect(x, y, s, s);
+    g.fillStyle = ROAD[v];
+    g.fillRect(x, y, s, s);
   } else if (t === T.BUILDING) {
-    ctx.fillStyle = ROOF[v];
-    ctx.fillRect(x, y, s, s);
-    ctx.fillStyle = "rgba(0,0,0,.35)";
-    if (!solid(tx, ty - 1, T.BUILDING)) ctx.fillRect(x, y, TILE, 3);
-    if (!solid(tx - 1, ty, T.BUILDING)) ctx.fillRect(x, y, 3, TILE);
-    if (!solid(tx + 1, ty, T.BUILDING)) ctx.fillRect(x + TILE - 3, y, 3, TILE);
-    if (!solid(tx, ty + 1, T.BUILDING)) { ctx.fillStyle = "rgba(0,0,0,.45)"; ctx.fillRect(x, y + TILE - 8, TILE, 8); }
-    else if ((tx + ty) % 2 === 0) { ctx.fillStyle = "rgba(255,255,255,.07)"; ctx.fillRect(x, y, TILE, TILE); }
+    g.fillStyle = ROOF[v];
+    g.fillRect(x, y, s, s);
+    g.fillStyle = "rgba(0,0,0,.35)";
+    if (!solid(tx, ty - 1, T.BUILDING)) g.fillRect(x, y, TILE, 3);
+    if (!solid(tx - 1, ty, T.BUILDING)) g.fillRect(x, y, 3, TILE);
+    if (!solid(tx + 1, ty, T.BUILDING)) g.fillRect(x + TILE - 3, y, 3, TILE);
+    if (!solid(tx, ty + 1, T.BUILDING)) { g.fillStyle = "rgba(0,0,0,.45)"; g.fillRect(x, y + TILE - 8, TILE, 8); }
+    else if ((tx + ty) % 2 === 0) { g.fillStyle = "rgba(255,255,255,.07)"; g.fillRect(x, y, TILE, TILE); }
   } else if (t === T.SHOP || t === T.SHOP_DOOR || t === T.POWER_HUB || t === T.POWER_DOOR || t === T.TRADE_HUB || t === T.TRADE_DOOR) {
     const power = t === T.POWER_HUB || t === T.POWER_DOOR;
     const trading = t === T.TRADE_HUB || t === T.TRADE_DOOR;
@@ -572,23 +632,23 @@ function drawGround(tx, ty) {
     const front = ty === building.y0 + building.h - 1;
     const wall = trading ? "#f0dfcc" : power ? "#c7e7e9" : "#eadfc0";
     const trim = trading ? "#b87943" : power ? "#287f98" : "#b5523b";
-    ctx.fillStyle = wall; ctx.fillRect(x, y, s, s);
-    ctx.fillStyle = "rgba(0,0,0,.12)"; if ((tx + ty) & 1) ctx.fillRect(x, y, TILE, TILE);
+    g.fillStyle = wall; g.fillRect(x, y, s, s);
+    g.fillStyle = "rgba(0,0,0,.12)"; if ((tx + ty) & 1) g.fillRect(x, y, TILE, TILE);
     if (front) {
-      ctx.fillStyle = trading ? ((tx & 1) ? "#86512d" : "#f7eadb") : power ? ((tx & 1) ? "#287f98" : "#e3fbff") : ((tx & 1) ? "#c43e3e" : "#fff4e0");
-      ctx.fillRect(x, y, s, 11);
+      g.fillStyle = trading ? ((tx & 1) ? "#86512d" : "#f7eadb") : power ? ((tx & 1) ? "#287f98" : "#e3fbff") : ((tx & 1) ? "#c43e3e" : "#fff4e0");
+      g.fillRect(x, y, s, 11);
       if (door) {
-        ctx.fillStyle = trading ? "#57351f" : power ? "#16495a" : "#5a3a1e"; ctx.fillRect(x + 3, y + 11, TILE - 6, TILE - 11);
-        ctx.fillStyle = trading ? "#f1c27d" : power ? "#5ed7e8" : "#e8b64a"; ctx.fillRect(x + (tx === building.doorTx ? TILE - 9 : 6), y + 20, 3, 3);
-      } else { ctx.fillStyle = trading ? "#d89d63" : power ? "#6dc6d7" : "#7fb7d6"; ctx.fillRect(x + 5, y + 15, TILE - 10, 10); }
-    } else if (ty === building.y0) { ctx.fillStyle = trim; ctx.fillRect(x, y, s, 6); }
+        g.fillStyle = trading ? "#57351f" : power ? "#16495a" : "#5a3a1e"; g.fillRect(x + 3, y + 11, TILE - 6, TILE - 11);
+        g.fillStyle = trading ? "#f1c27d" : power ? "#5ed7e8" : "#e8b64a"; g.fillRect(x + (tx === building.doorTx ? TILE - 9 : 6), y + 20, 3, 3);
+      } else { g.fillStyle = trading ? "#d89d63" : power ? "#6dc6d7" : "#7fb7d6"; g.fillRect(x + 5, y + 15, TILE - 10, 10); }
+    } else if (ty === building.y0) { g.fillStyle = trim; g.fillRect(x, y, s, 6); }
   } else if (t === T.FOUNTAIN) {
-    ctx.fillStyle = "#d2d2d8";
-    ctx.fillRect(x, y, s, s);
+    g.fillStyle = "#d2d2d8";
+    g.fillRect(x, y, s, s);
     const l = solid(tx - 1, ty, T.FOUNTAIN) ? x : x + 5, r = solid(tx + 1, ty, T.FOUNTAIN) ? x + TILE : x + TILE - 5;
     const u = solid(tx, ty - 1, T.FOUNTAIN) ? y : y + 5, d = solid(tx, ty + 1, T.FOUNTAIN) ? y + TILE : y + TILE - 5;
-    ctx.fillStyle = "#4aa3d8";
-    ctx.fillRect(l, u, r - l + 1, d - u + 1);
+    g.fillStyle = "#4aa3d8";
+    g.fillRect(l, u, r - l + 1, d - u + 1);
   }
 }
 
@@ -921,7 +981,7 @@ function drawEffects(st, rt, rx, ry) {
       ctx.restore();
     } else if (f.k === EV_DASH) {
       ctx.save(); ctx.globalAlpha = 1 - t; ctx.strokeStyle = "#ffb35c"; ctx.lineWidth = 8; ctx.lineCap = "round";
-      ctx.beginPath(); ctx.moveTo(f.x, f.y); ctx.lineTo(f.x - f.fx * f.distance, f.y - f.fy * f.distance); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(f.x, f.y); ctx.lineTo(f.endX, f.endY); ctx.stroke();
       ctx.strokeStyle = "#fff0a8"; ctx.lineWidth = 2; ctx.stroke(); ctx.restore();
     } else if (f.k === EV_SNARE || f.k === EV_STATIC) {
       const [px, py] = where(f.id, f.x, f.y);
@@ -1003,8 +1063,17 @@ function render(now, alpha) {
   const x0 = Math.max(0, Math.floor(left / TILE)), x1 = Math.min(MAP_W - 1, Math.floor((left + vw) / TILE));
   const y0 = Math.max(0, Math.floor(top / TILE)), y1 = Math.min(MAP_H - 1, Math.floor((top + vh) / TILE));
 
-  // pass 1: ground
-  for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) drawGround(tx, ty);
+  // pass 1: cached static ground. Decorative and depth-sorted objects remain
+  // dynamic, so the visual layering and gameplay are unchanged.
+  const chunkX0 = Math.floor(x0 / GROUND_CHUNK_TILES);
+  const chunkX1 = Math.floor(x1 / GROUND_CHUNK_TILES);
+  const chunkY0 = Math.floor(y0 / GROUND_CHUNK_TILES);
+  const chunkY1 = Math.floor(y1 / GROUND_CHUNK_TILES);
+  for (let cy = chunkY0; cy <= chunkY1; cy++) {
+    for (let cx = chunkX0; cx <= chunkX1; cx++) {
+      ctx.drawImage(getGroundChunk(cx, cy), cx * GROUND_CHUNK_PX, cy * GROUND_CHUNK_PX);
+    }
+  }
   drawEliteArenaDecorations(now, left, top, vw, vh);
 
   if (SHOP.x0 * TILE < left + vw + 100 && (SHOP.x0 + SHOP.w) * TILE > left - 100 && SHOP.y0 * TILE < top + vh + 60 && (SHOP.doorTy + 1) * TILE > top - 60) drawShopSign(now);
@@ -1047,11 +1116,12 @@ function render(now, alpha) {
     }
   };
   for (let ty = rowStart; ty <= rowEnd; ty++) {
-    for (let tx = Math.max(0, x0 - 1); tx <= Math.min(MAP_W - 1, x1 + 1); tx++) {
-      const i = ty * MAP_W + tx;
-      if (tiles[i] === T.TREE) drawTree(tx * TILE, ty * TILE, variant[i]);
-      else if (tiles[i] === T.ROCK) drawRock(tx * TILE, ty * TILE, variant[i]);
-      else if (tiles[i] === T.ARENA_PILLAR) drawArenaPillar(tx * TILE, ty * TILE, variant[i]);
+    for (const prop of worldPropsByRow[ty]) {
+      if (prop.tx < x0 - 1 || prop.tx > x1 + 1) continue;
+      const px = prop.tx * TILE, py = ty * TILE;
+      if (prop.type === T.TREE) drawTree(px, py, prop.variant);
+      else if (prop.type === T.ROCK) drawRock(px, py, prop.variant);
+      else if (prop.type === T.ARENA_PILLAR) drawArenaPillar(px, py, prop.variant);
     }
     const rowBottom = (ty + 1) * TILE;
     while (ei < ents.length && ents[ei].y < rowBottom) drawEnt(ents[ei++]);
