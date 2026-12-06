@@ -779,7 +779,7 @@ function handle(m) {
     }
     case "tokenTargets": tokenTargets = Array.isArray(m.players)?m.players:[]; if(tokenCaveOpen)renderTokenShop(); break;
     case "tokenResult": $("tokenMessage").textContent = m.message || (m.ok ? "Done." : "That ability failed."); break;
-    case "tokenCave": if (m.on) { me.x=m.x; me.y=m.y; tokenCaveOpen=false; openTokenCaveShop(); } else { if (Number.isFinite(m.x)) { me.x=m.x; me.y=m.y; } closeTokenCaveShop(); } break;
+    case "tokenCave": if (m.on) { me.x=m.x; me.y=m.y; closeKeeperDialogue(); closeTokenCaveShop(); } else { if (Number.isFinite(m.x)) { me.x=m.x; me.y=m.y; } closeKeeperDialogue(); closeTokenCaveShop(); } break;
     case "powerResult": if (tokenCaveOpen) { $("tokenMessage").textContent=m.message||""; } else if (powerShop.isOpen() || powerShop.isTraderOpen()) powerShop.showResult(!!m.ok, m.message); else { const toast = $("toast"); toast.textContent = m.message || (m.ok ? "Done." : "That action could not be completed."); toast.hidden = false; clearTimeout(handle.tt); handle.tt = setTimeout(() => { toast.hidden = true; }, 5200); } break;
     case "error": banner(m.m); break;
   }
@@ -1791,7 +1791,7 @@ function render(now, alpha) {
     mmCtx.fillStyle = "#fff";
     mmCtx.fillRect(rx / TILE - 2, ry / TILE - 2, 4, 4);
   }
-  const inAnyShop = shop.isOpen() || powerShop.isOpen() || powerShop.isTraderOpen() || social.isOpen() || tokenCaveOpen;
+  const inAnyShop = shop.isOpen() || powerShop.isOpen() || powerShop.isTraderOpen() || social.isOpen() || tokenCaveOpen || keeperDialogueOpen;
   const near = ready && !inAnyShop && nearShopDoor(me.x, me.y);
   if (near !== nearShown) { nearShown = near; $("enterPrompt").hidden = !near; }
   const nearPower = ready && !inAnyShop && nearPowerHubDoor(me.x, me.y);
@@ -1801,6 +1801,9 @@ function render(now, alpha) {
   const nearCave = ready && !inAnyShop && nearTokenCaveDoor(me.x, me.y);
   $("enterTokenCavePrompt").hidden = !nearCave;
   if(nearCave) $("enterTokenCaveBtn").querySelector("span").textContent = insideTokenCave(me.x,me.y) ? "Exit the Token Cave" : "Enter the Token Cave";
+  const keeperX = TOKEN_CAVE.centerX, keeperY = (TOKEN_CAVE.y0 + 2.5) * TILE;
+  const nearKeeper = ready && insideTokenCave(me.x, me.y) && Math.hypot(me.x - keeperX, me.y - keeperY) <= 135 && !inAnyShop && !keeperDialogueOpen;
+  $("talkKeeperPrompt").hidden = !nearKeeper;
   const nearTrader = ready && !inAnyShop && !!globalTrader && Date.now() < globalTrader.expiresAt && Math.hypot(me.x - globalTrader.x, me.y - globalTrader.y) <= 125;
   $("enterTraderPrompt").hidden = !nearTrader;
 }
@@ -1808,7 +1811,7 @@ let nearShown = false, nearPowerShown = false, nearTradeShown = false;
 const myName = () => user.displayName || String(user.email || "You").split("@")[0];
 
 // ---- Eldritch token cave ----------------------------------------------------------
-let tokenTab = "green", tokenCaveOpen = false, tokenBindCapture = null, tokenTargets = [], tokenTargetId = 0, tokenInventory = { tokens: { green: 0, purple: 0, red: 0 }, swords: {}, tokenAbilities: [], tokenBindings: {}, permanent: [], theOneUsedDay:"", theOneUntil:0 };
+let tokenTab = "green", tokenCaveOpen = false, keeperDialogueOpen = false, tokenBindCapture = null, tokenTargets = [], tokenTargetId = 0, tokenInventory = { tokens: { green: 0, purple: 0, red: 0 }, swords: {}, tokenAbilities: [], tokenBindings: {}, permanent: [], theOneUsedDay:"", theOneUntil:0 };
 const tokenItems = {
   green: [
     ["swordOfLife","Sword of Life","1 green token","Stab ordinary NPC enemies to recruit them as temporary followers. They follow you and attack nearby hostile players. Elite enemies, Eldritch bosses and Apostles are immune. Only one exists server-wide; the newest buyer takes it from its previous owner."],
@@ -1846,8 +1849,14 @@ function renderTokenShop() {
   body.querySelectorAll("[data-token-bind]").forEach(b=>b.addEventListener("click",()=>{tokenBindCapture=b.dataset.tokenBind;$("tokenMessage").textContent=`Press the key to bind ${b.dataset.tokenBind}. Escape cancels.`;}));
   $("tokenMessage").textContent = "";
 }
-function openTokenCaveShop() { tokenCaveOpen=true; $("tokenCaveShop").hidden=false; renderTokenShop(); send({t:"tokenShop",on:true}); }
+function openTokenCaveShop() { if (!insideTokenCave(me.x, me.y)) return; closeKeeperDialogue(); tokenCaveOpen=true; $("tokenCaveShop").hidden=false; renderTokenShop(); send({t:"tokenShop",on:true}); }
 function closeTokenCaveShop() { tokenCaveOpen=false; $("tokenCaveShop").hidden=true; send({t:"tokenShop",on:false}); }
+function openKeeperDialogue() { if (!insideTokenCave(me.x, me.y)) return; keeperDialogueOpen=true; $("keeperDialogue").hidden=false; }
+function closeKeeperDialogue() { keeperDialogueOpen=false; const el=$("keeperDialogue"); if(el) el.hidden=true; }
+$("talkKeeperBtn")?.addEventListener("click", openKeeperDialogue);
+$("keeperDialogueClose")?.addEventListener("click", closeKeeperDialogue);
+$("keeperDialogueDone")?.addEventListener("click", closeKeeperDialogue);
+$("keeperBrowseTokens")?.addEventListener("click", openTokenCaveShop);
 $("tokenTabs")?.addEventListener("click",e=>{const b=e.target.closest("[data-token-tab]");if(b){tokenTab=b.dataset.tokenTab;renderTokenShop();}});
 $("tokenCaveClose")?.addEventListener("click",closeTokenCaveShop);
 
@@ -1891,6 +1900,7 @@ window.addEventListener("keydown", (e) => {
     if (["KeyW","KeyA","KeyS","KeyD","KeyQ","KeyE","ShiftLeft","ShiftRight","Unidentified"].includes(e.code)) { $("tokenMessage").textContent="That key is reserved."; return; }
     e.preventDefault(); send({t:"power",action:"tokenBind",id:tokenBindCapture,code:e.code}); tokenBindCapture=null; return;
   }
+  if (keeperDialogueOpen) { if (e.code === "Escape") { closeKeeperDialogue(); return; } return; }
   if (tokenCaveOpen && e.code === "Escape") { closeTokenCaveShop(); return; }
   if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA")) return;
   for (const [id,code] of Object.entries(tokenInventory.tokenBindings||{})) if (code===e.code && tokenInventory.tokenAbilities?.includes(id)) {
@@ -1898,7 +1908,7 @@ window.addEventListener("keydown", (e) => {
   }
   if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA")) return;
   if (powerShop.actionForKey(e.code)) return; // a custom ability binding takes priority over the F door shortcut
-  if (e.code === "KeyF") { const fountain = CITIES.some(c => Math.hypot(me.x - (c.x + 16) * TILE, me.y - (c.y + 16) * TILE) <= 3.5 * TILE); const lair = ELITE_LAIRS.find(l => Math.hypot(me.x - (l.x + .5) * TILE, me.y - (l.y + .5) * TILE) <= 9.5 * TILE); if (fountain) send({ t: "fountain" }); else if (lair) send({ t: "eliteSummon", id: lair.id }); else if (globalTrader && Date.now() < globalTrader.expiresAt && Math.hypot(me.x - globalTrader.x, me.y - globalTrader.y) <= 125) enterGlobalTrader(); else if (nearTradeHubDoor(me.x, me.y)) enterTradingPlaza(); else if (nearPowerHubDoor(me.x, me.y)) enterPowerPlaza(); else if (nearTokenCaveDoor(me.x, me.y)) send({t:"tokenCave",on:true}); else if (insideTokenCave(me.x,me.y)) send({t:"tokenCave",on:true}); else enterShop(); }
+  if (e.code === "KeyF") { const keeperX=TOKEN_CAVE.centerX, keeperY=(TOKEN_CAVE.y0+2.5)*TILE; if (insideTokenCave(me.x,me.y) && Math.hypot(me.x-keeperX,me.y-keeperY)<=135) { openKeeperDialogue(); return; } const fountain = CITIES.some(c => Math.hypot(me.x - (c.x + 16) * TILE, me.y - (c.y + 16) * TILE) <= 3.5 * TILE); const lair = ELITE_LAIRS.find(l => Math.hypot(me.x - (l.x + .5) * TILE, me.y - (l.y + .5) * TILE) <= 9.5 * TILE); if (fountain) send({ t: "fountain" }); else if (lair) send({ t: "eliteSummon", id: lair.id }); else if (globalTrader && Date.now() < globalTrader.expiresAt && Math.hypot(me.x - globalTrader.x, me.y - globalTrader.y) <= 125) enterGlobalTrader(); else if (nearTradeHubDoor(me.x, me.y)) enterTradingPlaza(); else if (nearPowerHubDoor(me.x, me.y)) enterPowerPlaza(); else if (nearTokenCaveDoor(me.x, me.y)) send({t:"tokenCave",on:true}); else if (insideTokenCave(me.x,me.y)) send({t:"tokenCave",on:true}); else enterShop(); }
    else if (e.code === "Escape" && document.getElementById("globalTrader") && !document.getElementById("globalTrader").hidden) powerShop.closeTrader();
    else if (e.code === "Escape" && powerShop.isOpen()) powerShop.close();
   else if (e.code === "Escape" && shop.isOpen() && $("linkModal").hidden) shop.closeShop();

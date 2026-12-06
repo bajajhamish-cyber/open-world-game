@@ -67,6 +67,15 @@
   </div>
   <div id="enterTraderPrompt" hidden><button id="enterTraderBtn" type="button"><span>Visit the Global Trader</span><kbd>F</kbd></button></div>
   <div id="enterTokenCavePrompt" hidden><button id="enterTokenCaveBtn" type="button"><span>Enter the Token Cave</span><kbd>F</kbd></button></div>
+  <div id="talkKeeperPrompt" hidden><button id="talkKeeperBtn" type="button"><span>Talk to the Eldritch Keeper</span><kbd>F</kbd></button></div>
+  <section id="keeperDialogue" hidden role="dialog" aria-modal="true" aria-labelledby="keeperDialogueTitle">
+    <div class="shopRoom keeperRoom">
+      <header><div><h2 id="keeperDialogueTitle">✦ The Eldritch Keeper</h2><p class="muted">Keeper of the three token paths</p></div><button id="keeperDialogueClose" type="button">Close <kbd>Esc</kbd></button></header>
+      <p>“You have found the Eldritch Vault. No token is needed to speak with me, traveller. The Green, Purple and Red tokens unlock powerful wares, but knowledge is freely given.”</p>
+      <p class="muted">Green tokens favour blades and followers. Purple tokens command strange abilities. Red tokens grant extraordinary powers and influence. Earn tokens from the Eldritch challenges and the Elder Worldbreaker.</p>
+      <div class="keeperActions"><button id="keeperBrowseTokens" type="button">Browse token wares</button><button id="keeperDialogueDone" type="button">I’ll return later</button></div>
+    </div>
+  </section>
   <section id="tokenCaveShop" hidden role="dialog" aria-modal="true" aria-label="Token Cave Shop">
     <div class="shopRoom tokenRoom">
       <header><div><h2>✦ The Eldritch Vault</h2><p class="muted">A combat-enabled cave at the northern edge of the world</p></div><button id="tokenCaveClose" type="button">Close shop <kbd>Esc</kbd></button></header>
