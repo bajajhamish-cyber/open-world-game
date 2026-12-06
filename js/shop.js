@@ -198,7 +198,7 @@ function render() {
     const contribute = $("contributeBtn");
     const updateContributionCost = () => {
       const amount = Math.floor(Number(amountInput?.value) || 0);
-      const cost = amount * 2;
+      const cost = Math.ceil(amount * 2 * (1 + (shop.shopMarkupPct || 0) / 100));
       const preview = $("poolCostPreview");
       if (preview) preview.textContent = `Open World cost: ${cost.toLocaleString()} points`;
       if (contribute && shop.weekly) contribute.disabled = !shop.weekly.available || actionBusy || amount < shop.weekly.minContribution || amount > shop.weekly.poolTarget || cost > points;
@@ -243,19 +243,19 @@ function weeklyHtml() {
       <h3>🌐 Contribute to the community pool</h3>
       <div class="pool"><div class="poolBar"><i style="width:${pct}%"></i></div><span class="muted small">${w.pool.toLocaleString()} / ${w.poolTarget.toLocaleString()} pool points. When full, the Weekly Shop refreshes for everyone.</span></div>
       <div class="contributeRow"><label for="poolContributionAmount">Pool points to contribute</label><input id="poolContributionAmount" type="number" min="${w.minContribution}" max="${w.poolTarget}" step="1" value="${w.minContribution * 5}" ${contributionLocked || actionBusy ? "disabled" : ""}><button type="button" id="contributeBtn" class="primary" ${contributionLocked || actionBusy ? "disabled" : ""}>Contribute</button></div>
-      <p class="muted small" id="poolCostPreview">Open World cost: ${(w.minContribution * 10).toLocaleString()} points</p>
+      <p class="muted small" id="poolCostPreview">Open World cost: ${Math.ceil(w.minContribution * 5 * 2 * (1 + (w.shopMarkupPct || 0) / 100)).toLocaleString()} points</p>
       <p class="muted small">Minimum ${w.minContribution} pool points. The amount you enter is added to the shared pool; your Open World balance is charged <b>2×</b> that amount.</p>
       ${optionC ? `<p class="warn small">Community-pool contributions are paused by Option C because they modify Clap Catch's shared weekly pool.</p>` : ""}
     </section>
     ${shopMsg ? `<p class="buyMsg">${esc(shopMsg)}</p>` : ""}
-    <p class="muted small buyNote">Weekly accessory prices are 2× Clap Catch's normal prices. ${priceNote} ${CLAPCATCH_URL ? `<a href="${esc(CLAPCATCH_URL)}" target="_blank" rel="noopener">Open Clap Catch</a>` : ""}</p>`;
+    <p class="muted small buyNote">Weekly accessory prices start at 2× Clap Catch's normal prices${shop.shopMarkupPct ? `, plus the Dictator's ${shop.shopMarkupPct}% shop markup` : ""}. ${priceNote} ${CLAPCATCH_URL ? `<a href="${esc(CLAPCATCH_URL)}" target="_blank" rel="noopener">Open Clap Catch</a>` : ""}</p>`;
 }
 
 function packsHtml() {
   const optionC = shop.optionCEnabled !== false || shop.optionCStatusAvailable === false;
   const cards = (shop.packs || []).map((p) => `
     <div class="pack ${p.available ? "" : "packLocked"}">
-      <div class="packHead"><span class="packIcon">${esc(p.icon)}</span><div><b>${esc(p.name)}</b><div class="muted small">${p.cost.toLocaleString()} Open World points · 2× Clap Catch price${p.story ? " · Story unlock" : ""}</div></div></div>
+      <div class="packHead"><span class="packIcon">${esc(p.icon)}</span><div><b>${esc(p.name)}</b><div class="muted small">${p.cost.toLocaleString()} Open World points · 2× Clap Catch price${shop.shopMarkupPct ? ` + ${shop.shopMarkupPct}% Dictator markup` : ""}${p.story ? " · Story unlock" : ""}</div></div></div>
       <div class="packSkins">${p.skins.map((s) => `
         <div class="ps ${s.owned ? "owned" : ""}"><canvas width="84" height="84" data-skin="${esc(s.id)}"></canvas>
           <div class="small"><b>${esc(skinName(s.id))}</b></div>${tag(s.rarity)}<div class="muted small">${s.odds}% ${s.owned ? "· owned" : ""}</div></div>`).join("")}</div>
@@ -266,7 +266,7 @@ function packsHtml() {
           : `<p class="muted small">${esc(p.lockedReason || "Locked")}</p>`}
     </div>`).join("");
   const rollResult = lastRoll ? `<div class="skinRollResult"><b>🎉 ${esc(lastRoll.packName)} opened!</b><div class="resultPrize">${esc(skinName(lastRoll.prize))}</div>${tag(lastRoll.rarity)}<div class="muted small">${lastRoll.price.toLocaleString()} points spent · owned in both games</div></div>` : "";
-  return `<p class="muted small buyNote">Roll a specific Clap Catch skin pack using Open World points. The skin is added to both your Open World wardrobe and your Clap Catch account. The displayed odds match Clap Catch, including its Lucky Event boost when active. ${priceNote} ${CLAPCATCH_URL ? `<a href="${esc(CLAPCATCH_URL)}" target="_blank" rel="noopener">Open Clap Catch</a>` : ""}</p>
+  return `<p class="muted small buyNote">Roll a specific Clap Catch skin pack using Open World points. The skin is added to both your Open World wardrobe and your Clap Catch account. The displayed odds match Clap Catch, including its Lucky Event boost when active. ${shop.shopMarkupPct ? `Current Dictator shop markup: ${shop.shopMarkupPct}%. ` : ""}${priceNote} ${CLAPCATCH_URL ? `<a href="${esc(CLAPCATCH_URL)}" target="_blank" rel="noopener">Open Clap Catch</a>` : ""}</p>
     ${rollResult}${shopMsg && !lastRoll ? `<p class="buyMsg">${esc(shopMsg)}</p>` : ""}<div class="packs">${cards}</div>`;
 }
 

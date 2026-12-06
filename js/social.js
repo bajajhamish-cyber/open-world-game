@@ -81,7 +81,7 @@ function option(item) {
 }
 function itemList(inventory = state?.inventory) {
   if (!inventory) return [];
-  return [...(inventory.abilities || []), ...(inventory.skins || []), ...(inventory.accessories || [])];
+  return [...(inventory.abilities || []), ...(inventory.skins || []), ...(inventory.accessories || []), ...(inventory.tokens || []), ...(inventory.cubes || []), ...(inventory.keys || []), ...(inventory.tokenAbilities || []), ...(inventory.swords || [])];
 }
 function parseItem(v) {
   if (!v || v === "none") return null;
@@ -101,11 +101,23 @@ function adminRows() {
       <button type="button" class="primary" id="adminSpawnBoss" ${busy ? "disabled" : ""}>Spawn boss</button></div>
   </section>`;
 }
+function dictatorRows() {
+  if (!state?.isDictator && !state?.isAdmin) return "";
+  const s=state.dictatorSettings||{tradingEnabled:true,abilityPackMarkupPct:0,shopMarkupPct:0};
+  const editable=!!state.isDictator;
+  return `<section class="socialCard adminCard"><h3>👑 The Dictator</h3><p class="muted small">${editable?"You hold the Dictator title. Changes apply server-wide.":"Dictator server rules (read-only). Only the current Dictator can change them."}</p>
+    <label class="socialRow"><span><b>Player trading</b><small class="adminSub">Allow or disable all new trades and trade acceptance</small></span><input id="dictatorTrading" type="checkbox" ${s.tradingEnabled!==false?"checked":""} ${editable?"":"disabled"}></label>
+    <label class="socialRow"><span><b>Ability pack markup</b><small class="adminSub"><span id="dictatorPackValue">${s.abilityPackMarkupPct||0}</span>% · regular ability packs</small></span><input id="dictatorPackMarkup" type="range" min="0" max="100" value="${s.abilityPackMarkupPct||0}" ${editable?"":"disabled"}></label>
+    <label class="socialRow"><span><b>Shop markup</b><small class="adminSub"><span id="dictatorShopValue">${s.shopMarkupPct||0}</span>% · maximum 100%; cut matches markup up to 10%, then caps at 10% of base price</small></span><input id="dictatorShopMarkup" type="range" min="0" max="100" value="${s.shopMarkupPct||0}" ${editable?"":"disabled"}></label>
+    ${editable?`<button type="button" class="primary" id="dictatorSave" ${busy?"disabled":""}>Save Dictator rules</button>`:""}
+    ${state.isAdmin && state.dictatorSettings?.ownerUid ? `<button type="button" class="secondary smallBtn" id="adminRevokeDictator" ${busy?"disabled":""}>Revoke Dictator title (admin)</button>` : ""}
+    <p class="muted small">Your cut is paid at the end of each UTC day. Earnings already recorded remain payable even if you lose the title before payout. Your own purchases are exempt from your markups.</p></section>`;
+}
 function friendRows() {
   const friends = state?.friends || [];
   const incoming = state?.incomingFriends || [];
   const outgoing = state?.outgoingFriends || [];
-  return `${adminRows()}<div class="socialGrid">
+  return `${adminRows()}${dictatorRows()}<div class="socialGrid">
     <section class="socialCard"><h3>Add a friend</h3><p class="muted small">Enter their Open World username. They can accept or decline your request.</p>
       <form id="friendAddForm" class="socialInline"><input id="friendName" maxlength="16" autocomplete="off" autocapitalize="none" placeholder="Player username" required><button class="primary" ${busy ? "disabled" : ""}>Send request</button></form>
       <h3>Your friends <span class="muted small">(${friends.length})</span></h3>
@@ -145,8 +157,9 @@ function tradeRows() {
     return `<div class="socialTrade"><b>From ${esc(t.from)}</b><p>${itemTitle(t.give)} <span class="muted">for</span> ${itemTitle(t.want)}</p><div class="socialActions">${paused ? `<span class="muted small">Paused by Option C</span>` : ""}<button class="primary smallBtn" type="button" data-trade-answer="${esc(t.id)}" data-accept="1" ${busy || paused ? "disabled" : ""}>${paused ? "Accept unavailable" : "Accept trade"}</button><button class="secondary smallBtn" type="button" data-trade-answer="${esc(t.id)}" data-accept="0" ${busy ? "disabled" : ""}>Decline</button></div></div>`;
   }).join("") : `<p class="muted small">No incoming trade requests.</p>`;
   const outgoingHtml = outgoing.length ? outgoing.map(t => `<div class="socialTrade"><b>To ${esc(t.to)}</b><p>${itemTitle(t.give)} <span class="muted">for</span> ${itemTitle(t.want)}</p><div class="socialActions"><span class="muted small">${optionC && tradeIsCosmetic(t) ? "Paused by Option C · " : ""}Waiting for response</span><button class="secondary smallBtn" type="button" data-trade-cancel="${esc(t.id)}" ${busy ? "disabled" : ""}>Cancel</button></div></div>`).join("") : `<p class="muted small">No outgoing trade requests.</p>`;
-  const ownTradeItems = itemList().filter(item => !optionC || item.type === "ability");
-  const targetTradeItems = wantInventory ? itemList(wantInventory).filter(item => !optionC || item.type === "ability") : [];
+  const tradableWhileOptionC = item => item.type !== "skin" && item.type !== "accessory";
+  const ownTradeItems = itemList().filter(item => !optionC || tradableWhileOptionC(item));
+  const targetTradeItems = wantInventory ? itemList(wantInventory).filter(item => !optionC || tradableWhileOptionC(item)) : [];
   const wantOptions = targetTradeItems.map(option).join("");
   return `<section class="socialCard"><h3>Create a trade</h3>
     ${friends.length ? `<form id="tradeForm" class="socialTradeForm">
@@ -177,7 +190,7 @@ async function loadFriendInventory(username) {
 function render() {
   if (!open) return;
   const body = $("socialBody");
-  $("socialBalance").textContent = state ? `${state.inventory.abilities.length} abilities · ${state.inventory.skins.length} skins · ${state.inventory.accessories.length} accessories` : "Loading inventory…";
+  $("socialBalance").textContent = state ? `${state.inventory.abilities.length} abilities · ${state.inventory.skins.length} skins · ${state.inventory.accessories.length} accessories · ${(state.inventory.tokens||[]).length} tokens · ${(state.inventory.cubes||[]).length} cubes · ${(state.inventory.keys||[]).length} keys` : "Loading inventory…";
   document.querySelectorAll("#socialTabs [data-social-tab]").forEach(b => b.classList.toggle("on", b.dataset.socialTab === tab));
   body.innerHTML = !state ? `<p class="muted pad">${esc(note || "Loading…")}</p>` : tab === "friends" ? friendRows() : tradeRows();
   $("socialMessage").textContent = note;
@@ -187,6 +200,13 @@ function render() {
   if (adminToggle) adminToggle.onclick = () => act({ action: "adminSetCosmeticTrading", enabled: state.cosmeticTradingSettingEnabled === false }, state.cosmeticTradingSettingEnabled === false ? "Cross-game cosmetic trading enabled." : "Cross-game cosmetic trading disabled.");
   const adminBoss = $("adminSpawnBoss");
   if (adminBoss) adminBoss.onclick = () => act({ action: "adminSpawnBoss" }, "Shared boss spawned! Everyone can join the fight.");
+  const dictatorPack=$("dictatorPackMarkup"), dictatorShop=$("dictatorShopMarkup");
+  if(dictatorPack) dictatorPack.addEventListener("input",e=>$("dictatorPackValue").textContent=e.target.value);
+  if(dictatorShop) dictatorShop.addEventListener("input",e=>$("dictatorShopValue").textContent=e.target.value);
+  const dictatorSave=$("dictatorSave");
+  if(dictatorSave) dictatorSave.onclick=()=>act({action:"dictatorSettings",tradingEnabled:$("dictatorTrading").checked,abilityPackMarkupPct:Number($("dictatorPackMarkup").value),shopMarkupPct:Number($("dictatorShopMarkup").value)},"Dictator rules saved across the server.");
+  const revokeDictator=$("adminRevokeDictator");
+  if(revokeDictator) revokeDictator.onclick=()=>{if(window.confirm("Revoke the current Dictator title? Any earnings already recorded today will still be paid at the end of the day.")) act({action:"adminRevokeDictator"},"Dictator title revoked. Previously earned daily payout is preserved.");};
   const add = $("friendAddForm");
   if (add) add.addEventListener("submit", e => { e.preventDefault(); const username = $("friendName").value.trim(); act({ action: "friendSend", username }, "Friend request sent."); });
   const friendSelect = $("tradeFriend");

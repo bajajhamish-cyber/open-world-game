@@ -5,7 +5,7 @@
 // the copy in server/src/shared MUST stay identical.
 // ============================================================================
 
-export const WORLD_VERSION = 27; // top-damager cubes, escalating cube costs, Elder Seal
+export const WORLD_VERSION = 28; // Eldritch token shop and cave
 // ---- levels (from XP) ------------------------------------------------------------
 // Total XP needed to REACH a level: level 1 = 0, level 2 = 100, level 3 = 300, level 4 = 600, level 5 = 1000...
 // (each level needs 100 more XP than the one before: 4 kills, then 8, then 12...)
@@ -122,6 +122,12 @@ export function nearTradeHubDoor(x, y) {
   return Math.hypot(x - TRADE_HUB.doorX, y - TRADE_HUB.doorY) <= TRADE_HUB.range;
 }
 
+// Token cave: a distinct combat-enabled area at the northern edge of the map.
+export const TOKEN_CAVE = Object.freeze({ x0: 63, y0: 3, w: 14, h: 10, doorX: 70.5 * TILE, doorY: 12.5 * TILE,
+  centerX: 70 * TILE, centerY: 8 * TILE, radius: 7 * TILE, entryRange: 76 });
+export function nearTokenCaveDoor(x, y) { return Math.hypot(x - TOKEN_CAVE.doorX, y - TOKEN_CAVE.doorY) <= TOKEN_CAVE.entryRange; }
+export function insideTokenCave(x, y) { return x >= (TOKEN_CAVE.x0 + 1) * TILE && x <= (TOKEN_CAVE.x0 + TOKEN_CAVE.w - 1) * TILE && y >= (TOKEN_CAVE.y0 + 1) * TILE && y <= (TOKEN_CAVE.y0 + TOKEN_CAVE.h - 1) * TILE; }
+
 // ---- deterministic random helpers (no Math.random so both sides match) -----
 function hash2(x, y, seed) {
   let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(seed, 1274126177)) | 0;
@@ -213,6 +219,16 @@ export function generateWorld() {
       const door = ty === TRADE_HUB.doorTy && (tx === TRADE_HUB.doorTx || tx === TRADE_HUB.doorTx + 1);
       set(tx, ty, door ? T.TRADE_DOOR : T.TRADE_HUB);
     }
+  }
+
+  // 2e) Token Cave at the top of the map. It remains a normal combat area;
+  // only the shop interaction is an overlay, not a safe/invisible shop instance.
+  for (let py = 0; py < TOKEN_CAVE.h; py++) for (let px = 0; px < TOKEN_CAVE.w; px++) {
+    const tx = TOKEN_CAVE.x0 + px, ty = TOKEN_CAVE.y0 + py;
+    const edge = px === 0 || py === 0 || px === TOKEN_CAVE.w - 1 || py === TOKEN_CAVE.h - 1;
+    const door = py === TOKEN_CAVE.h - 1 && px >= 6 && px <= 7;
+    set(tx, ty, edge && !door ? T.ROCK : T.ARENA_FLOOR);
+    if (door) set(tx,ty,T.PATH);
   }
 
   // 3) wilderness: forests and rocky patches on open grass (never on cities/roads)
@@ -361,7 +377,7 @@ export function moveStep(world, p, dx, dy) {
   dy = dy > 0 ? 1 : dy < 0 ? -1 : 0;
   if (dx === 0 && dy === 0) return;
   const startX = p.x, startY = p.y;
-  const speedScale = p.isEnemy ? 1 : Math.max(0.85, Math.min(1.21, Number(p.speedScale) || 1));
+  const speedScale = p.isEnemy ? 1 : Math.max(0.85, Math.min(6, Number(p.speedScale) || 1));
   const d = (dx !== 0 && dy !== 0 ? DIST * DIAG : DIST) * speedScale;
   const nx = p.x + dx * d;
   if (!collides(world, nx, p.y)) p.x = nx;

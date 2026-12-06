@@ -1,6 +1,6 @@
 import {
   TILE, MAP_W, MAP_H, STEP, RADIUS, T, WORLD_VERSION, levelOf, xpForLevel, generateWorld, setEliteArenasEnabled, moveStep, SHOP, nearShopDoor, ELITE_LAIRS, CITIES, ELITE_ARENA_ENTER_RADIUS, ELITE_ARENA_LOCK_RADIUS,
-  E_ARC, E_RANGE, E_COOLDOWN_MS, E_ACTIVE_MS, Q_ANGLE, Q_RANGE, Q_COOLDOWN_MS, WINDUP_MS, POWER_HUB, nearPowerHubDoor, TRADE_HUB, nearTradeHubDoor,
+  E_ARC, E_RANGE, E_COOLDOWN_MS, E_ACTIVE_MS, Q_ANGLE, Q_RANGE, Q_COOLDOWN_MS, WINDUP_MS, POWER_HUB, nearPowerHubDoor, TRADE_HUB, nearTradeHubDoor, TOKEN_CAVE, nearTokenCaveDoor, insideTokenCave,
 } from "./shared/world.js";
 import { WS_URL, CC_EMAIL_DOMAIN } from "../config.js";
 import { samplePosition } from "./shared/interpolation.js";
@@ -127,7 +127,7 @@ let ready = false;
 let deathInfo = null;
 
 const me = { id: 0, x: 0, y: 0, px: 0, py: 0, hp: 20, maxHp: 20, fx: 0, fy: 1, dead: false, statePending: false, arenaLock: null };
-let globalTrader = null;
+let globalTrader = null, activeDomains = [], theOneIds = new Set(), shakeUntil = 0, tokenCaveMarker = true;
 let cubeDrops = []; // fx/fy = facing
 let seq = 0;
 let pending = []; // inputs sent but not yet acknowledged by the server
@@ -165,7 +165,7 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   if (powerShop.captureKey(e)) return;
-  if (!running || social.isOpen() || shop.isOpen() || powerShop.isOpen() || (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA"))) return;
+  if (!running || social.isOpen() || shop.isOpen() || powerShop.isOpen() || tokenCaveOpen || (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA"))) return;
   if (e.code.startsWith("Arrow")) e.preventDefault();
   if (e.code === "KeyE") { if (!e.repeat) wantAtk = ATK_E; }
   else if (e.code === "KeyQ") { if (!e.repeat) wantAtk = ATK_Q; }
@@ -556,17 +556,17 @@ const TOUR_STOPS = [
   },
   { // 15
     title: "The Elder Worldbreaker", at: () => CENTER_PX, w: 1500,
-    copy: "Collect <b>one of each</b> Elite Cube and the Elder Worldbreaker can be woken in the middle of the map. It has 60,000 HP, two phases and big area attacks, and everyone can fight it. The top damager earns an <b>Elder Seal</b> that maxes out one upgrade, and second place gets 2 random cubes.",
+    copy: "The Elder Worldbreaker has <b>60,000 HP</b>, two phases and powerful area attacks. It can be summoned at a town fountain with one of every Elite Cube, but the whole server can summon it only <b>twice per UTC day</b>. Everyone can join the fight. The player who deals the most damage earns <b>one token</b>—Green, Purple or Red, each with an equal 1-in-3 chance—plus <b>two independently rolled Elite Cubes</b>. The Elder Seal is no longer a boss reward, although previously earned Seals can still be redeemed in Power Plaza.",
     draw(now) {
       const [x, y] = CENTER_PX;
       tourPulseRing(x, y, 120, "#ffc34d", now, 6);
       nameCol = "#ffcf68"; drawPlayer(x, y, "Elder Worldbreaker", 48, 60000, 60000, false, 0, 1, 0, undefined, now, "megaBoss", false, 1); nameCol = "#fff";
-      tourLabel(x, y - 190, "APPEARS HERE", "#ffc34d", 34, "60,000 HP · two phases");
+      tourLabel(x, y - 190, "ELDER WORLDBREAKER", "#ffc34d", 31, "60,000 HP · two phases · 2 summons per UTC day");
     },
   },
   { // 15b
     title: "Waking it up", at: () => CENTER_PX, fit: true,
-    copy: "Stand at <b>any town fountain</b> with one of every Elite Cube and press <kbd>F</kbd>. The cubes are spent and the Elder Worldbreaker rises at the centre of the map.",
+    copy: "Bring <b>one of each of the five Elite Cubes</b> to any town fountain and press <kbd>F</kbd>. The cubes are spent and the Elder Worldbreaker rises in the centre of the map. The two-summon limit is shared by the entire server and resets each UTC day. You can join another player’s summon too—deal the most damage to win the token and two cubes.",
     draw(now) {
       const [cx, cy] = CENTER_PX;
       for (const c of CITIES) {
@@ -579,7 +579,56 @@ const TOUR_STOPS = [
       tourLabel(cx, cy - 9 * TILE, "ELDER WORLDBREAKER", "#ffc34d", 16, "", true);
     },
   },
-  { // 16
+  { // 17
+    title: "The Token Cave", at: () => wpx(TOKEN_CAVE.x0 + TOKEN_CAVE.w / 2, TOKEN_CAVE.y0 + TOKEN_CAVE.h / 2), w: 760,
+    copy: "The <b>Token Cave</b> is at the very top of the map and is marked CAVE on your minimap. Walk to its entrance and press <kbd>F</kbd> to enter the Eldritch Vault. It has <b>Green, Purple and Red</b> shop tabs. This is a shared, combat-enabled area—not a safe zone—so other players can still attack you while you browse. Close the shop to fight, then press <kbd>F</kbd> at the cave mouth to leave.",
+    draw(now) {
+      const [x, y] = wpx(TOKEN_CAVE.x0 + TOKEN_CAVE.w / 2, TOKEN_CAVE.y0 + TOKEN_CAVE.h / 2);
+      tourPulseRing(x, y, TOKEN_CAVE.w * TILE * 0.65, "#b8d6bd", now, 4);
+      tourLabel(x, y - TOKEN_CAVE.h * TILE * 0.7, "TOKEN CAVE", "#c7ebce", 26, "north edge of the map · press F");
+      tourArrow(TOKEN_CAVE.doorX, TOKEN_CAVE.doorY, now, "#c7ebce", 24);
+    },
+  },
+  { // 18
+    title: "Green tokens · the unique swords", at: () => wpx(TOKEN_CAVE.x0 + TOKEN_CAVE.w / 2, TOKEN_CAVE.y0 + TOKEN_CAVE.h / 2), w: 900,
+    copy: "Each sword costs <b>1 Green token</b>. <b>Sword of Life:</b> stab an ordinary NPC enemy to recruit it as a temporary follower. It follows you and attacks hostile players who come near; followers do not stay with you after you leave the game. Elites, Eldritch bosses and Apostles are immune. <b>Sword of Death:</b> your player kills make the victim wait <b>2× longer</b> to respawn and make instant respawn cost <b>10×</b>. Only one of each sword exists server-wide. Buying a sword another player owns takes it from them, and swords can also be traded.",
+    draw(now) {
+      const [x, y] = wpx(TOKEN_CAVE.x0 + TOKEN_CAVE.w / 2, TOKEN_CAVE.y0 + TOKEN_CAVE.h / 2);
+      tourPulseRing(x, y, 150, "#7bdc8a", now, 4);
+      tourLabel(x, y - 115, "GREEN TOKENS", "#8cf0a0", 25, "1 token per sword");
+      tourLabel(x - 95, y + 70, "LIFE", "#8cf0a0", 18, "recruit NPCs");
+      tourLabel(x + 95, y + 70, "DEATH", "#8cf0a0", 18, "2× wait · 10× cost");
+    },
+  },
+  { // 19
+    title: "Purple tokens · one-use abilities", at: () => wpx(TOKEN_CAVE.x0 + TOKEN_CAVE.w / 2, TOKEN_CAVE.y0 + TOKEN_CAVE.h / 2), w: 1200,
+    copy: "Each purchase gives one <b>single-use charge</b>; you can buy multiple charges. They are separate from your two standard ability slots. Rebind them here or in <b>Power Plaza → Loadout & Keys</b>. <b>Domain Expansion (2 Purple):</b> a wide 360° circle gives everyone inside 3 seconds to escape, then kills anyone still inside; 10-minute cooldown and it cannot kill elites, Eldritch bosses or Apostles. <b>Medusa’s Sword (1 Purple):</b> for 5 seconds, players you hit are petrified; their respawn wait is doubled and instant respawn costs 5×. <b>Power of the Elites (2 Purple):</b> all five elite allies fight for you for 30 seconds; 10-minute cooldown. <b>Full Counter (2 Purple):</b> select an active player to appear behind and kill them; their respawn wait and instant-respawn cost double, their active allies are killed, and each online friend has a 20% chance to be killed; 5-minute cooldown.",
+    draw(now) {
+      const [x, y] = wpx(TOKEN_CAVE.x0 + TOKEN_CAVE.w / 2, TOKEN_CAVE.y0 + TOKEN_CAVE.h / 2);
+      tourPulseRing(x, y, 175, "#bd91ff", now, 4);
+      tourLabel(x, y - 132, "PURPLE TOKENS", "#d7bcff", 25, "one-use charges · rebindable keys");
+      tourLabel(x, y + 92, "DOMAIN · MEDUSA · ELITES · FULL COUNTER", "#d7bcff", 14, "separate from the two standard ability slots");
+    },
+  },
+  { // 20
+    title: "Red tokens · permanent titles", at: () => wpx(TOKEN_CAVE.x0 + TOKEN_CAVE.w / 2, TOKEN_CAVE.y0 + TOKEN_CAVE.h / 2), w: 1050,
+    copy: "Each title is permanent and individually unique server-wide, but one player may own more than one different title. If someone buys a title you own, the newest buyer takes it from you. <b>God Complex (2 Red):</b> passive 2× speed, 2× attack power and 3× health; you cannot buy respawns or form alliances. <b>The Dictator (3 Red):</b> can enable/disable trading and raise regular ability-pack and shop prices by up to 100%. The Dictator receives up to 10% of the base purchase price, paid at the end of the UTC day. Change the rules in the Dictator panel under Admin Controls in Friends & Trading. <b>The One (4 Red):</b> once per UTC day for 5 minutes, gain huge/infinite-style health, 3× strength and 3× speed, double in size and trigger a map-wide transformation shockwave.",
+    draw(now) {
+      const [x, y] = wpx(TOKEN_CAVE.x0 + TOKEN_CAVE.w / 2, TOKEN_CAVE.y0 + TOKEN_CAVE.h / 2);
+      tourPulseRing(x, y, 175, "#f06b75", now, 4);
+      tourLabel(x, y - 132, "RED TOKENS", "#ff929a", 25, "permanent · globally unique titles");
+      tourLabel(x, y + 92, "GOD COMPLEX · DICTATOR · THE ONE", "#ffb5bb", 15, "latest buyer takes an existing title");
+    },
+  },
+  { // 21
+    title: "Trading your Eldritch rewards", at: () => hubMid(TRADE_HUB), w: 950,
+    copy: "Use the <b>Friends & Trading Plaza</b> in Stonebridge to trade <b>Green, Purple and Red tokens, Elite Cubes, Apostle Keys, one-use token-ability charges and the two swords</b>. Your normal abilities and supported cosmetics can be traded there too. Red permanent titles are not trade-menu items: another player takes one by purchasing that same title from the Token Cave. Remember that a sword or title marked as unique can only have one owner at a time.",
+    draw(now) {
+      tourPulseRing(TRADE_HUB.doorX, TRADE_HUB.doorY, 65, "#e6b47f", now, 4);
+      tourLabel(TRADE_HUB.doorX, TRADE_HUB.y0 * TILE - 75, "FRIENDS & TRADING", "#e6b47f", 23, "tokens · cubes · keys · swords · charges");
+    },
+  },
+  { // 22
     title: "You're ready", at: () => [me.x, me.y], w: 900, last: true,
     copy: "Fight enemies for points, hunt Apostles for keys, summon elites, then trade your cubes for power. You can replay this guide any time from the <b>📖 Guide</b> button at the top left. Good luck out there.",
     draw(now) { tourPulseRing(me.x, me.y, 34, "#ffffff", now, 3); tourLabel(me.x, me.y - 62, "GO!", "#ffffff", 26); },
@@ -610,7 +659,7 @@ function tourCamera(now, cssW, cssH) {
 function drawTour(now) { if (tour.active) { ctx.save(); try { TOUR_STOPS[tour.i].draw(now); } catch {} ctx.restore(); } }
 
 function showTutorial(force = false) {
-  if (!force) { try { if (localStorage.getItem("ow-tutorial-v2") === "done") return; } catch {} }
+  if (!force) { try { if (localStorage.getItem("ow-tutorial-v3") === "done") return; } catch {} }
   if (tour.active || !ready) return;
   const [ax, ay] = openGrassNear(70, 24);
   tour.demo = { trader: openGrassNear(90, 64), enemy: openGrassNear(60, 50), apostle: [ax, ay] };
@@ -630,7 +679,7 @@ function showTutorial(force = false) {
     tour.stopAt = performance.now();
   };
   const finish = () => {
-    try { localStorage.setItem("ow-tutorial-v2", "done"); } catch {}
+    try { localStorage.setItem("ow-tutorial-v3", "done"); } catch {}
     tour.active = false; tour.el = null; wrap.remove(); keys.clear(); last = performance.now();
   };
   tour.next = () => { if (tour.i === TOUR_STOPS.length - 1) finish(); else { tour.i++; render(); } };
@@ -671,7 +720,7 @@ function handle(m) {
     case "death":
       me.dead = true; me.statePending = false; me.hp = 0; me.arenaLock = null; deathInfo = m;
       pending = []; outbox = []; keys.clear(); wantAtk = 0;
-      shop.closeShop(); powerShop.close(); powerShop.closeTrader(); social.close();
+      shop.closeShop(); powerShop.close(); powerShop.closeTrader(); social.close(); closeTokenCaveShop();
       $("deathScreen").hidden = false; updateRespawnScreen();
       break;
     case "respawnResult":
@@ -705,7 +754,9 @@ function handle(m) {
       stats = { points: m.points, xp: m.xp, power: m.power || { upgrades: {}, unlocked: [], equipped: [null, null], bindings: ["KeyR", "KeyT"], shiftEquipped: null } };
       if (m.maxHp) me.maxHp = m.maxHp;
       me.speedScale = 1 + (stats.power?.upgrades?.speed || 0) * 0.035;
-      powerShop.setState({ ...stats.power, points: m.points, eliteKeys: stats.power?.eliteKeys, eliteCubes: stats.power?.eliteCubes, ascendantSeals: m.ascendantSeals ?? stats.power?.ascendantSeals });
+      powerShop.setState({ ...stats.power, points: m.points, eliteKeys: stats.power?.eliteKeys, eliteCubes: stats.power?.eliteCubes, ascendantSeals: m.ascendantSeals ?? stats.power?.ascendantSeals, tokens: m.tokens ?? stats.power?.tokens, packMarkupPct:m.packMarkupPct||0, shopMarkupPct:m.shopMarkupPct||0 });
+      tokenInventory = { tokens: stats.power?.tokens || m.tokens || {green:0,purple:0,red:0}, swords: stats.power?.swords || {}, tokenAbilities: stats.power?.tokenAbilities || [], tokenBindings: stats.power?.tokenBindings || {}, permanent: stats.power?.permanent || [], theOneUsedDay:stats.power?.theOneUsedDay||"", theOneUntil:stats.power?.theOneUntil||0 };
+      if (tokenCaveOpen) renderTokenShop();
       updateHud(); shop.setPoints(m.points);
       if (m.gain) {
         const L = levelOf(m.xp), t = $("toast");
@@ -714,7 +765,10 @@ function handle(m) {
       }
       break;
     }
-    case "powerResult": if (powerShop.isOpen() || powerShop.isTraderOpen()) powerShop.showResult(!!m.ok, m.message); else { const toast = $("toast"); toast.textContent = m.message || (m.ok ? "Done." : "That action could not be completed."); toast.hidden = false; clearTimeout(handle.tt); handle.tt = setTimeout(() => { toast.hidden = true; }, 5200); } break;
+    case "tokenTargets": tokenTargets = Array.isArray(m.players)?m.players:[]; if(tokenCaveOpen)renderTokenShop(); break;
+    case "tokenResult": $("tokenMessage").textContent = m.message || (m.ok ? "Done." : "That ability failed."); break;
+    case "tokenCave": if (m.on) { me.x=m.x; me.y=m.y; tokenCaveOpen=false; openTokenCaveShop(); } else { if (Number.isFinite(m.x)) { me.x=m.x; me.y=m.y; } closeTokenCaveShop(); } break;
+    case "powerResult": if (tokenCaveOpen) { $("tokenMessage").textContent=m.message||""; } else if (powerShop.isOpen() || powerShop.isTraderOpen()) powerShop.showResult(!!m.ok, m.message); else { const toast = $("toast"); toast.textContent = m.message || (m.ok ? "Done." : "That action could not be completed."); toast.hidden = false; clearTimeout(handle.tt); handle.tt = setTimeout(() => { toast.hidden = true; }, 5200); } break;
     case "error": banner(m.m); break;
   }
 }
@@ -725,7 +779,9 @@ function updateRespawnScreen() {
   $("respawnCountdown").textContent = String(remaining);
   const linked = !!deathInfo.linked;
   const points = Math.max(0, Number(deathInfo.ccPoints) || 0);
+  const fee = Math.max(100, Math.floor(Number(deathInfo.fee) || 100));
   const optionCBlocked = deathInfo.optionCEnabled !== false || deathInfo.optionCStatusAvailable === false;
+  const godBlocked = deathInfo.canQuickRespawn === false;
   const button = $("respawnPayBtn");
   if (optionCBlocked) {
     $("respawnBalance").textContent = deathInfo.optionCStatusAvailable === false
@@ -733,18 +789,19 @@ function updateRespawnScreen() {
       : "Option C is ON — paid Clap Catch-point respawn is paused.";
     button.disabled = true;
     button.textContent = "Paid respawn paused · Option C";
-    $("respawnMessage").textContent = "Wait 120 seconds for your free respawn. No Clap Catch points will be deducted.";
+    $("respawnMessage").textContent = `Wait ${remaining} seconds for your free respawn. No Clap Catch points will be deducted.`;
     if (remaining <= 0) $("respawnMessage").textContent = "Your free respawn is being processed…";
     return;
   }
   $("respawnBalance").textContent = linked ? `Linked Clap Catch balance: ${points} points` : "Link your Clap Catch account in the Clap Shop to use paid respawn.";
-  button.disabled = !linked || points < 100 || remaining <= 0 || deathInfo.persisted === false;
-  button.textContent = remaining <= 0 ? "Free respawn is ready…" : deathInfo.persisted === false ? "Payment temporarily unavailable" : linked && points >= 100 ? "Respawn now · 100 Clap Catch points" : linked ? "Need 100 Clap Catch points" : "Clap Catch account not linked";
+  button.disabled = godBlocked || !linked || points < fee || remaining <= 0 || deathInfo.persisted === false;
+  button.textContent = godBlocked ? "Paid respawn disabled by God Complex" : remaining <= 0 ? "Free respawn is ready…" : deathInfo.persisted === false ? "Payment temporarily unavailable" : linked && points >= fee ? `Respawn now · ${fee} Clap Catch points` : linked ? `Need ${fee} Clap Catch points` : "Clap Catch account not linked";
+  if (godBlocked) $("respawnMessage").textContent = "God Complex forbids paid respawns. You must wait for the free timer.";
   if (deathInfo.persisted === false) $("respawnMessage").textContent = "Your timer could not be saved. Paid respawn is unavailable; free respawn still works.";
   if (remaining <= 0) $("respawnMessage").textContent = "Your free respawn is being processed…";
 }
 $("respawnPayBtn").addEventListener("click", () => {
-  if (!deathInfo || !me.dead || deathInfo.optionCEnabled !== false || deathInfo.optionCStatusAvailable === false || !deathInfo.linked || Number(deathInfo.ccPoints) < 100) return;
+  if (!deathInfo || !me.dead || deathInfo.optionCEnabled !== false || deathInfo.optionCStatusAvailable === false || !deathInfo.linked || Number(deathInfo.ccPoints) < Math.max(100,Number(deathInfo.fee)||100)) return;
   const button = $("respawnPayBtn"); button.disabled = true; $("respawnMessage").textContent = "Verifying your Clap Catch balance…";
   send({ t: "respawnPay" });
 });
@@ -782,6 +839,10 @@ function onSnapshot(m) {
   clockOffset = clockOffset === null ? best : clockOffset + (best - clockOffset) * 0.1;
   online = m.n;
   globalTrader = Array.isArray(m.trader) ? { x: m.trader[0], y: m.trader[1], expiresAt: m.trader[2] } : null;
+  activeDomains = Array.isArray(m.domains) ? m.domains : [];
+  const nextOnes = new Set((m.theOnes || []).map(x=>x[0]));
+  if ([...nextOnes].some(id=>!theOneIds.has(id))) shakeUntil = performance.now() + 1000;
+  theOneIds = nextOnes;
   cubeDrops = Array.isArray(m.cubeDrops) ? m.cubeDrops : [];
   if (!globalTrader && powerShop.isTraderOpen()) powerShop.closeTrader();
 
@@ -879,6 +940,13 @@ function onSnapshot(m) {
       else if (k === 26 && ev[1] === me.id) { const toast = $("toast"); toast.textContent = `🗝 Apostle Key acquired: ${String(ev[2] || "elite").toUpperCase()}!`; toast.hidden = false; clearTimeout(handle.tt); handle.tt = setTimeout(() => { toast.hidden = true; }, 4200); }
       else if (k === 27) { const toast = $("toast"); toast.textContent = `⚔ ${String(ev[1] || "Elite").toUpperCase()} has been summoned! Everyone can join.`; toast.hidden = false; clearTimeout(handle.tt); handle.tt = setTimeout(() => { toast.hidden = true; }, 4200); }
       else if (k === 28) { const toast = $("toast"); toast.textContent = "☄ THE ELDER WORLDBREAKER HAS AWAKENED! Gather at the centre of the map!"; toast.hidden = false; clearTimeout(handle.tt); handle.tt = setTimeout(() => { toast.hidden = true; }, 6500); }
+      else if (k === 30) effects.push({k:30,id,t0:m.st,x:ev[2],y:ev[3],radius:ev[4],duration:ev[5]});
+      else if (k === 31) effects.push({k:31,id,t0:m.st,x:ev[2],y:ev[3],duration:ev[4]});
+      else if (k === 32) effects.push({k:32,id:ev[2],caster:id,t0:m.st,x:ev[3],y:ev[4]});
+      else if (k === 34) { shakeUntil=performance.now()+1000; effects.push({k:34,id,t0:m.st,x:ev[2],y:ev[3],duration:ev[4]}); }
+      else if (k === 35) effects.push({k:35,id,t0:m.st,x:ev[2],y:ev[3]});
+      else if (k === 36) { const toast=$("toast"); toast.textContent="🗡 The Sword of Life has bound an NPC to your service."; toast.hidden=false; clearTimeout(handle.tt); handle.tt=setTimeout(()=>toast.hidden=true,3200); }
+      else if (k === 37) effects.push({k:37,id:ev[2],caster:id,t0:m.st,x:ev[3],y:ev[4]});
       else effects.push({ k, id, t0: m.st, x: ev[2], y: ev[3], fx: ev[4], fy: ev[5], len: ev[6], range: ev[7] });
     }
   }
@@ -1193,8 +1261,12 @@ function drawTradeSign(now) {
 }
 
 function drawPlayer(x, y, name, hue, hp, maxHp, isMe, fx, fy, flash, look, now, kind = "player", spawnProtected = false, phase = 1) {
-  const eliteScale = kind === "elite" ? ({ Ravager: 1.48, Spellguard: 1.48, Veteran: 1.50, Windrunner: 1.38, Stonebreaker: 1.90 }[name] || 1.4) : 1;
-  const R = kind === "megaBoss" ? RADIUS * 3.2 : kind === "boss" ? RADIUS * 1.9 : kind === "elite" ? RADIUS * eliteScale : kind === "apostle" ? RADIUS * 1.28 : RADIUS;
+  const eliteAlly = kind === "minion" && / Ally$/.test(name);
+  const eliteBaseName = eliteAlly ? name.replace(/ Ally$/, "") : name;
+  const eliteScale = kind === "elite" || eliteAlly ? ({ Ravager: 1.48, Spellguard: 1.48, Veteran: 1.50, Windrunner: 1.38, Stonebreaker: 1.90 }[eliteBaseName] || 1.4) : 1;
+  const R = kind === "theOne" ? RADIUS * 2 : kind === "megaBoss" ? RADIUS * 3.2 : kind === "boss" ? RADIUS * 1.9 : kind === "elite" || eliteAlly ? RADIUS * eliteScale : kind === "apostle" ? RADIUS * 1.28 : RADIUS;
+  if (kind === "theOne") { ctx.save(); ctx.globalAlpha=.34+Math.sin((now||0)/100)*.1; ctx.fillStyle="#ffe98a"; circle(x,y,R*2.15); ctx.globalAlpha=.95; ctx.strokeStyle="#fff7c2"; ctx.lineWidth=3; ctx.beginPath(); ctx.arc(x,y,R*1.65,0,Math.PI*2); ctx.stroke(); ctx.restore(); }
+  else if(kind === "tokenShopkeeper"){ctx.save();ctx.globalAlpha=.28+Math.sin((now||0)/260)*.08;ctx.fillStyle="#8de0a5";circle(x,y,R+13);ctx.globalAlpha=.9;ctx.strokeStyle="#d8ffe0";ctx.lineWidth=2;ctx.beginPath();ctx.arc(x,y,R+11,0,Math.PI*2);ctx.stroke();ctx.restore();}
   if (spawnProtected && kind === "player") {
     ctx.save(); ctx.strokeStyle = "rgba(100,205,255,.95)"; ctx.fillStyle = "rgba(80,175,255,.10)";
     ctx.lineWidth = 2.5; ctx.setLineDash([6, 4]); ctx.beginPath(); ctx.arc(x, y, R + 13, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.restore();
@@ -1212,7 +1284,7 @@ function drawPlayer(x, y, name, hue, hp, maxHp, isMe, fx, fy, flash, look, now, 
     ctx.restore();
   }
   ctx.fillStyle = "rgba(0,0,0,.22)"; ctx.fillRect(x - R, y + R - 2, 2 * R, 6);
-  if (kind === "elite") drawEliteArt(x, y, name, R, fx, fy, now || 0);
+  if (kind === "elite" || eliteAlly) drawEliteArt(x, y, eliteBaseName, R, fx, fy, now || 0);
   else if (kind === "minion") {
     ctx.save(); ctx.translate(x, y);
     const pulse = 1 + Math.sin((now || 0) / 115) * 0.06;
@@ -1307,7 +1379,7 @@ function drawEffects(st, rt, rx, ry) {
       f.k === EV_GALE ? 550 : f.k === EV_GRAVITY ? 900 : f.k === EV_RIFT ? 620 : f.k === EV_PARRY ? (f.duration || 1000) :
       f.k === EV_SANCTUARY ? (f.duration || 3000) : f.k === EV_HEAL ? HIT_TEXT_MS :
       f.k === EV_ELITE_CAST ? (f.duration || 1000) : f.k === EV_ELITE_IMPACT ? 900 :
-      f.k === EV_ELITE_PHASE ? 1600 : f.k === EV_ELITE_SUMMON ? 1100 : f.k === EV_ELITE_DASH ? 560 : HIT_TEXT_MS;
+      f.k === EV_ELITE_PHASE ? 1600 : f.k === EV_ELITE_SUMMON ? 1100 : f.k === EV_ELITE_DASH ? 560 : f.k===30 ? (f.duration||3000) : f.k===31 ? (f.duration||30000) : f.k===32 ? 2600 : f.k===34 ? (f.duration||1000) : f.k===35 ? 5000 : f.k===37 ? 480 : HIT_TEXT_MS;
     if (age > life) continue;
     keep.push(f);
     if (age < 0) continue;
@@ -1506,6 +1578,27 @@ function drawEffects(st, rt, rx, ry) {
       ctx.strokeText(`-${f.dmg}`, px, ty); ctx.fillText(`-${f.dmg}`, px, ty);
     }
   }
+  // Token abilities: domain telegraph, elite summon aura, soul extraction and petrification.
+  for (const f of effects) {
+    const age=(f.caster===me.id||f.id===me.id?st:rt)-f.t0, t=Math.max(0,Math.min(1,age/(f.duration||2600)));
+    if (f.k===34) {
+      ctx.save(); ctx.globalAlpha=1-t; ctx.strokeStyle="#fff0a6"; ctx.shadowColor="#ffcf62"; ctx.shadowBlur=28; ctx.lineWidth=6; ctx.beginPath(); ctx.arc(f.x,f.y,24+260*t,0,Math.PI*2); ctx.stroke(); ctx.globalAlpha=(1-t)*.65; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(f.x,f.y,12+170*t,0,Math.PI*2); ctx.stroke(); ctx.restore();
+    } else if (f.k===30 || f.k===31) {
+      ctx.save(); ctx.globalAlpha=f.k===30?(.2+.25*Math.sin(age/110)):.25; ctx.fillStyle=f.k===30?"#8c5cff":"#d8c6ff"; ctx.strokeStyle=f.k===30?"#e3d5ff":"#fff"; ctx.lineWidth=4;
+      ctx.beginPath(); ctx.arc(f.x,f.y,f.k===30?f.radius:130,0,Math.PI*2); ctx.fill(); ctx.stroke(); ctx.restore();
+    } else if (f.k===32) {
+      const victim=f.id===me.id?{name:myName(),hue:205,look:shop.myLook()}:remote.get(f.id);
+      ctx.save(); ctx.globalAlpha=1-t; const fade=ctx.createLinearGradient(f.x,f.y-35,f.x,f.y+28); fade.addColorStop(0,"rgba(3,6,14,.96)"); fade.addColorStop(.52,"rgba(8,13,25,.76)"); fade.addColorStop(1,"rgba(8,13,25,.08)");
+      ctx.fillStyle=fade; ctx.beginPath(); ctx.arc(f.x,f.y-19,10,0,Math.PI*2); ctx.fill(); ctx.fillRect(f.x-11,f.y-10,22,38);
+      if(victim){ctx.globalAlpha=.38*(1-t);drawPlayer(f.x,f.y-25-age*.055,victim.name||"Soul",victim.hue||200,10,10,false,0,1,0,victim.look,st,"player");}
+      ctx.globalAlpha=.45*(1-t); ctx.fillStyle="rgba(110,205,255,.45)"; ctx.strokeStyle="#d9f7ff"; ctx.lineWidth=1.5; ctx.beginPath(); ctx.ellipse(f.x,f.y-27-age*.055,12,18,0,0,Math.PI*2); ctx.fill(); ctx.stroke();
+      ctx.globalAlpha=.8*(1-t); ctx.fillStyle="#d9f7ff"; ctx.font="bold 12px Outfit"; ctx.textAlign="center"; ctx.fillText("SOUL EXTRACTED",f.x,f.y-60-age*.03); ctx.restore();
+    } else if (f.k===35) {
+      ctx.save(); ctx.globalAlpha=1-t*.55; ctx.fillStyle="#a9c9c5"; ctx.strokeStyle="#e5fff6"; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(f.x,f.y,17+Math.sin(age/80)*2,0,Math.PI*2); ctx.fill(); ctx.stroke(); ctx.restore();
+    } else if (f.k===37) {
+      ctx.save(); ctx.globalAlpha=1-t; ctx.strokeStyle="#a8eaff"; ctx.shadowColor="#78d9ff"; ctx.shadowBlur=18; ctx.lineWidth=5; ctx.beginPath(); ctx.moveTo(f.x-36,f.y+30); ctx.lineTo(f.x+36,f.y-30); ctx.moveTo(f.x-22,f.y+34); ctx.lineTo(f.x+42,f.y-20); ctx.stroke(); ctx.restore();
+    }
+  }
   effects = keep;
 }
 
@@ -1528,6 +1621,7 @@ function render(now, alpha) {
   if (vw >= worldW) cx = worldW / 2;
   if (vh >= worldH) cy = worldH / 2;
   if (tourCam) { cx = tourCam.x; cy = tourCam.y; } // the tutorial flies the camera freely
+  if (now < shakeUntil) { const strength=(shakeUntil-now)/1000*9; cx += (Math.random()-.5)*strength; cy += (Math.random()-.5)*strength; }
   const left = cx - vw / 2, top = cy - vh / 2;
   cameraView = { scale: s, left, top };
 
@@ -1550,6 +1644,7 @@ function render(now, alpha) {
       ctx.drawImage(getGroundChunk(cx, cy), cx * GROUND_CHUNK_PX, cy * GROUND_CHUNK_PX);
     }
   }
+  for (const d of activeDomains) { ctx.save(); ctx.fillStyle="rgba(105,70,190,.12)"; ctx.strokeStyle="rgba(190,155,255,.95)"; ctx.lineWidth=4; ctx.beginPath(); ctx.arc(d[0],d[1],d[2],0,Math.PI*2); ctx.fill(); ctx.stroke(); ctx.restore(); }
   drawEliteArenaDecorations(now, left, top, vw, vh);
 
   if (SHOP.x0 * TILE < left + vw + 100 && (SHOP.x0 + SHOP.w) * TILE > left - 100 && SHOP.y0 * TILE < top + vh + 60 && (SHOP.doorTy + 1) * TILE > top - 60) drawShopSign(now);
@@ -1584,13 +1679,14 @@ function render(now, alpha) {
   }
   ents.sort((a, b) => a.y - b.y);
   let ei = 0;
+  if (TOKEN_CAVE.x0*TILE < left+vw && (TOKEN_CAVE.x0+TOKEN_CAVE.w)*TILE > left && TOKEN_CAVE.y0*TILE < top+vh && (TOKEN_CAVE.y0+TOKEN_CAVE.h)*TILE > top) drawPlayer(TOKEN_CAVE.centerX,(TOKEN_CAVE.y0+2.5)*TILE,"Eldritch Keeper",135,100,100,false,0,1,0,undefined,now,"tokenShopkeeper");
   const rowStart = Math.max(0, y0 - 2), rowEnd = Math.min(MAP_H - 1, y1 + 2);
   const drawEnt = (en) => {
-    if (en.me) drawPlayer(en.x, en.y, (stats ? `Lv ${levelOf(stats.xp)} ` : "") + myName(), 205, me.hp, me.maxHp, true, me.fx, me.fy, flashOf(me.id, st), shop.myLook(), now, "player", (me.pvpSpawnProtectedMs > 0 || me.npcSpawnSafe));
+    if (en.me) drawPlayer(en.x, en.y, (stats ? `Lv ${levelOf(stats.xp)} ` : "") + myName(), 205, me.hp, me.maxHp, true, me.fx, me.fy, flashOf(me.id, st), shop.myLook(), now, theOneIds.has(me.id)?"theOne":"player", (me.pvpSpawnProtectedMs > 0 || me.npcSpawnSafe));
     else {
       const kind = en.e.kind || "normal";
       nameCol = kind === "boss" || kind === "megaBoss" ? "#ffcf68" : kind === "elite" || kind === "apostle" ? `hsl(${en.e.hue} 85% 78%)` : en.e.enemy ? "#ff8a78" : "#fff";
-      drawPlayer(en.x, en.y, (en.e.level ? `Lv ${en.e.level} ` : "") + en.e.name, en.e.hue, en.e.hp, en.e.maxHp, false, en.fx, en.fy, flashOf(en.id, rt), en.e.look, now, kind, !!en.e.spawnProtected, en.e.phase || 1);
+      drawPlayer(en.x, en.y, (en.e.level ? `Lv ${en.e.level} ` : "") + en.e.name, en.e.hue, en.e.hp, en.e.maxHp, false, en.fx, en.fy, flashOf(en.id, rt), en.e.look, now, theOneIds.has(en.id)?"theOne":kind, !!en.e.spawnProtected, en.e.phase || 1);
       if (en.e.allied && !en.e.enemy) {
         ctx.save(); ctx.strokeStyle = "rgba(103,238,212,.9)"; ctx.lineWidth = 2.5;
         ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.arc(en.x, en.y, RADIUS + 12, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
@@ -1657,6 +1753,8 @@ function render(now, alpha) {
     mmCtx.fillStyle = "#e6b47f"; mmCtx.strokeStyle = "#57351f"; mmCtx.lineWidth = 1.2;
     mmCtx.beginPath(); mmCtx.arc(px, py - 4, 3.6, 0, Math.PI * 2); mmCtx.moveTo(px - 2.6, py - 2); mmCtx.lineTo(px, py + 1.5); mmCtx.lineTo(px + 2.6, py - 2); mmCtx.fill(); mmCtx.stroke();
   }
+  for (const d of activeDomains) { mmCtx.save(); mmCtx.strokeStyle="rgba(180,135,255,.95)"; mmCtx.fillStyle="rgba(145,95,220,.18)"; mmCtx.lineWidth=1.5; mmCtx.beginPath(); mmCtx.arc(d[0]/TILE,d[1]/TILE,d[2]/TILE,0,Math.PI*2); mmCtx.fill(); mmCtx.stroke(); mmCtx.restore(); }
+  { mmCtx.fillStyle="#b9d7bf"; mmCtx.strokeStyle="#213c2a"; mmCtx.lineWidth=1.2; mmCtx.beginPath(); mmCtx.arc(70,8,3.2,0,Math.PI*2); mmCtx.fill(); mmCtx.stroke(); mmCtx.font="bold 8px Outfit"; mmCtx.fillStyle="#f0fff1"; mmCtx.fillText("CAVE",73,8); }
   for (const drop of cubeDrops) { mmCtx.fillStyle = "#9cecff"; mmCtx.fillRect(drop[1] / TILE - 1.5, drop[2] / TILE - 1.5, 3, 3); }
   if (globalTrader) {
     const tx = globalTrader.x / TILE, ty = globalTrader.y / TILE;
@@ -1679,18 +1777,65 @@ function render(now, alpha) {
     mmCtx.fillStyle = "#fff";
     mmCtx.fillRect(rx / TILE - 2, ry / TILE - 2, 4, 4);
   }
-  const inAnyShop = shop.isOpen() || powerShop.isOpen() || powerShop.isTraderOpen() || social.isOpen();
+  const inAnyShop = shop.isOpen() || powerShop.isOpen() || powerShop.isTraderOpen() || social.isOpen() || tokenCaveOpen;
   const near = ready && !inAnyShop && nearShopDoor(me.x, me.y);
   if (near !== nearShown) { nearShown = near; $("enterPrompt").hidden = !near; }
   const nearPower = ready && !inAnyShop && nearPowerHubDoor(me.x, me.y);
   if (nearPower !== nearPowerShown) { nearPowerShown = nearPower; $("enterPowerPrompt").hidden = !nearPower; }
   const nearTrade = ready && !inAnyShop && nearTradeHubDoor(me.x, me.y);
   if (nearTrade !== nearTradeShown) { nearTradeShown = nearTrade; $("enterTradingPrompt").hidden = !nearTrade; }
+  const nearCave = ready && !inAnyShop && nearTokenCaveDoor(me.x, me.y);
+  $("enterTokenCavePrompt").hidden = !nearCave;
+  if(nearCave) $("enterTokenCaveBtn").querySelector("span").textContent = insideTokenCave(me.x,me.y) ? "Exit the Token Cave" : "Enter the Token Cave";
   const nearTrader = ready && !inAnyShop && !!globalTrader && Date.now() < globalTrader.expiresAt && Math.hypot(me.x - globalTrader.x, me.y - globalTrader.y) <= 125;
   $("enterTraderPrompt").hidden = !nearTrader;
 }
 let nearShown = false, nearPowerShown = false, nearTradeShown = false;
 const myName = () => user.displayName || String(user.email || "You").split("@")[0];
+
+// ---- Eldritch token cave ----------------------------------------------------------
+let tokenTab = "green", tokenCaveOpen = false, tokenBindCapture = null, tokenTargets = [], tokenTargetId = 0, tokenInventory = { tokens: { green: 0, purple: 0, red: 0 }, swords: {}, tokenAbilities: [], tokenBindings: {}, permanent: [], theOneUsedDay:"", theOneUntil:0 };
+const tokenItems = {
+  green: [
+    ["swordOfLife","Sword of Life","1 green token","Stab ordinary NPC enemies to recruit them as temporary followers. They follow you and attack nearby hostile players. Elite enemies, Eldritch bosses and Apostles are immune. Only one exists server-wide; the newest buyer takes it from its previous owner."],
+    ["swordOfDeath","Sword of Death","1 green token","Player kills double the victim's respawn wait and make instant respawn cost 10×. Only one exists server-wide; the newest buyer takes it from its previous owner."],
+  ],
+  purple: [
+    ["domainExpansion","Domain Expansion","2 purple tokens","A visible 360° domain. Players and ordinary NPC enemies inside have 3 seconds to escape before being killed. 10-minute cooldown; does not affect elites, Eldritch bosses or Apostles."],
+    ["medusasSword","Medusa's Sword","1 purple token","For 5 seconds, every player you hit is petrified, with double respawn wait and 5× instant-respawn cost."],
+    ["powerOfElites","The Power of the Elites","2 purple tokens","Calls the five elites to your side for 30 seconds. 10-minute cooldown."],
+    ["fullCounter","Full Counter","2 purple tokens","Choose an active player, teleport behind them and trigger the soul-steal finisher. Doubles their respawn wait and cost, kills all active allies and has a 20% chance to kill each online friend. 5-minute cooldown."],
+  ],
+  red: [
+    ["godComplex","God Complex","2 red tokens","Passive: 2× speed, 2× attack power and 3× health. Only one can exist server-wide; the newest buyer takes it from its previous owner. You cannot buy respawns or form alliances. “Who need's a second chance at life when you won't die anyway.”"],
+    ["dictator","The Dictator","3 red tokens","Unique server ruler: controls trading, ability-pack prices and shop markups. The newest buyer takes the title from its previous owner. Receives up to 10% of each purchase's base price, paid at the end of each UTC day."],
+    ["theOne","The One","4 red tokens","Once per day for 5 minutes: infinite health, 3× strength, 3× speed, 4× range, double size and a server-wide transformation shockwave. The newest buyer takes the title from its previous owner."],
+  ],
+};
+function renderTokenShop() {
+  const body = $("tokenBody"); if (!body) return;
+  $("tokenBalance").textContent = `🟢 ${tokenInventory.tokens?.green||0}   ·   🟣 ${tokenInventory.tokens?.purple||0}   ·   🔴 ${tokenInventory.tokens?.red||0}`;
+  $("tokenTabs").querySelectorAll("[data-token-tab]").forEach(b=>b.classList.toggle("on",b.dataset.tokenTab===tokenTab));
+  const targetOptions = tokenTargets.map(a=>`<option value="${a.id}">${String(a.name||"Player").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;")} (#${a.id})</option>`).join("");
+  body.innerHTML = (tokenTab === "purple" ? `<label class="muted small">Full Counter target <select id="fullCounterTarget"><option value="">Select an active player</option>${targetOptions}</select></label>` : "") + tokenItems[tokenTab].map(([id,name,cost,desc])=>{
+    const active = ["domainExpansion","medusasSword","powerOfElites","fullCounter"].includes(id);
+    const owned = id === "swordOfLife" ? tokenInventory.swords?.life : id === "swordOfDeath" ? tokenInventory.swords?.death : ["godComplex","dictator","theOne"].includes(id) ? tokenInventory.permanent?.includes(id) : tokenInventory.tokenAbilities?.includes(id);
+    const price = Number(cost.match(/^([0-9]+)/)?.[1]||1), enough = (tokenInventory.tokens?.[tokenTab]||0)>=price;
+    const bind = tokenInventory.tokenBindings?.[id];
+    const oneUsed=tokenInventory.theOneUsedDay===new Date().toISOString().slice(0,10), oneActive=Number(tokenInventory.theOneUntil)>Date.now();
+    const ownedActions = active && owned ? `<div><button type="button" data-token-use="${id}">Use once</button> <button type="button" data-token-bind="${id}">Bind: ${bind ? bind.replace(/^Key/,"").replace(/^Digit/,"") : "Unbound"}</button><button type="button" data-token-buy="${id}" ${enough?"":"disabled"}>Buy another charge</button></div>` : id === "theOne" && owned ? `<button type="button" data-token-use="theOne" ${oneUsed||oneActive?"disabled":""}>${oneActive?"Active now":oneUsed?"Used today":"Activate (once/day)"}</button>` : "";
+    return `<article class="tokenItem"><div><b>${name}</b><p>${desc}</p><small>${cost}</small></div><div>${ownedActions || (owned?"Owned":`<button type="button" data-token-buy="${id}" ${enough?"":"disabled"}>${enough?"Purchase":"Not enough tokens"}</button>`)}</div></article>`;
+  }).join("");
+  const fullTarget=$("fullCounterTarget"); if(fullTarget) { fullTarget.value=String(tokenTargetId||""); fullTarget.addEventListener("change",()=>tokenTargetId=Number(fullTarget.value)||0); }
+  body.querySelectorAll("[data-token-buy]").forEach(b=>b.addEventListener("click",()=>send({t:"power",action:"tokenBuy",id:b.dataset.tokenBuy})));
+  body.querySelectorAll("[data-token-use]").forEach(b=>b.addEventListener("click",()=>{const id=b.dataset.tokenUse;const target=Number($("fullCounterTarget")?.value)||tokenTargetId;send({t:"tokenUse",id,targetId:target});}));
+  body.querySelectorAll("[data-token-bind]").forEach(b=>b.addEventListener("click",()=>{tokenBindCapture=b.dataset.tokenBind;$("tokenMessage").textContent=`Press the key to bind ${b.dataset.tokenBind}. Escape cancels.`;}));
+  $("tokenMessage").textContent = "";
+}
+function openTokenCaveShop() { tokenCaveOpen=true; $("tokenCaveShop").hidden=false; renderTokenShop(); send({t:"tokenShop",on:true}); }
+function closeTokenCaveShop() { tokenCaveOpen=false; $("tokenCaveShop").hidden=true; send({t:"tokenShop",on:false}); }
+$("tokenTabs")?.addEventListener("click",e=>{const b=e.target.closest("[data-token-tab]");if(b){tokenTab=b.dataset.tokenTab;renderTokenShop();}});
+$("tokenCaveClose")?.addEventListener("click",closeTokenCaveShop);
 
 // ---- the shop door ---------------------------------------------------------------
 function enterShop() {
@@ -1719,6 +1864,7 @@ function enterGlobalTrader() {
   powerShop.openTrader();
 }
 $("enterTraderBtn").addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); enterGlobalTrader(); });
+$("enterTokenCaveBtn").addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); send({t:"tokenCave",on:true}); });
 $("traderClose").addEventListener("click", () => powerShop.closeTrader());
 window.addEventListener("keydown", (e) => {
   if (tour.active) return;
@@ -1726,9 +1872,19 @@ window.addEventListener("keydown", (e) => {
   if (!running || me.dead || me.statePending) return;
   if (social.isOpen()) { if (e.code === "Escape") social.close(); return; }
   if (powerShop.isTraderOpen()) { if (e.code === "Escape") powerShop.closeTrader(); return; }
+  if (tokenBindCapture) {
+    if (e.code === "Escape") { tokenBindCapture=null; $("tokenMessage").textContent="Key binding cancelled."; return; }
+    if (["KeyW","KeyA","KeyS","KeyD","KeyQ","KeyE","ShiftLeft","ShiftRight","Unidentified"].includes(e.code)) { $("tokenMessage").textContent="That key is reserved."; return; }
+    e.preventDefault(); send({t:"power",action:"tokenBind",id:tokenBindCapture,code:e.code}); tokenBindCapture=null; return;
+  }
+  if (tokenCaveOpen && e.code === "Escape") { closeTokenCaveShop(); return; }
+  if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA")) return;
+  for (const [id,code] of Object.entries(tokenInventory.tokenBindings||{})) if (code===e.code && tokenInventory.tokenAbilities?.includes(id)) {
+    e.preventDefault(); const target=Number($("fullCounterTarget")?.value)||tokenTargetId; send({t:"tokenUse",id,targetId:target}); return;
+  }
   if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA")) return;
   if (powerShop.actionForKey(e.code)) return; // a custom ability binding takes priority over the F door shortcut
-  if (e.code === "KeyF") { const fountain = CITIES.some(c => Math.hypot(me.x - (c.x + 16) * TILE, me.y - (c.y + 16) * TILE) <= 3.5 * TILE); const lair = ELITE_LAIRS.find(l => Math.hypot(me.x - (l.x + .5) * TILE, me.y - (l.y + .5) * TILE) <= 9.5 * TILE); if (fountain) send({ t: "fountain" }); else if (lair) send({ t: "eliteSummon", id: lair.id }); else if (globalTrader && Date.now() < globalTrader.expiresAt && Math.hypot(me.x - globalTrader.x, me.y - globalTrader.y) <= 125) enterGlobalTrader(); else if (nearTradeHubDoor(me.x, me.y)) enterTradingPlaza(); else if (nearPowerHubDoor(me.x, me.y)) enterPowerPlaza(); else enterShop(); }
+  if (e.code === "KeyF") { const fountain = CITIES.some(c => Math.hypot(me.x - (c.x + 16) * TILE, me.y - (c.y + 16) * TILE) <= 3.5 * TILE); const lair = ELITE_LAIRS.find(l => Math.hypot(me.x - (l.x + .5) * TILE, me.y - (l.y + .5) * TILE) <= 9.5 * TILE); if (fountain) send({ t: "fountain" }); else if (lair) send({ t: "eliteSummon", id: lair.id }); else if (globalTrader && Date.now() < globalTrader.expiresAt && Math.hypot(me.x - globalTrader.x, me.y - globalTrader.y) <= 125) enterGlobalTrader(); else if (nearTradeHubDoor(me.x, me.y)) enterTradingPlaza(); else if (nearPowerHubDoor(me.x, me.y)) enterPowerPlaza(); else if (nearTokenCaveDoor(me.x, me.y)) send({t:"tokenCave",on:true}); else if (insideTokenCave(me.x,me.y)) send({t:"tokenCave",on:true}); else enterShop(); }
    else if (e.code === "Escape" && document.getElementById("globalTrader") && !document.getElementById("globalTrader").hidden) powerShop.closeTrader();
    else if (e.code === "Escape" && powerShop.isOpen()) powerShop.close();
   else if (e.code === "Escape" && shop.isOpen() && $("linkModal").hidden) shop.closeShop();

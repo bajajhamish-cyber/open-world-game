@@ -315,7 +315,7 @@ label.check { flex-direction: row; align-items: flex-start; gap: 8px; color: var
 @keyframes tourIn{from{transform:translateY(24px);opacity:0}to{transform:none;opacity:1}}
 .tourTop{display:flex;justify-content:space-between;font-size:11px;letter-spacing:.16em;color:#82d9ec;font-weight:900}
 .tourTitle{font-size:24px;margin:8px 0 6px}
-.tourCopy{font-size:15px;line-height:1.55;color:#d1dceb;margin:0;min-height:70px}
+.tourCopy{font-size:15px;line-height:1.55;color:#d1dceb;margin:0;min-height:70px;max-height:min(38vh,310px);overflow-y:auto;overscroll-behavior:contain;padding-right:4px}
 .tourCopy b{color:#fff}
 .tourCopy kbd{display:inline-block;min-width:22px;padding:1px 7px;border:1px solid #6b88a6;border-bottom-width:3px;border-radius:6px;background:#223b55;color:#fff;font:800 13px Outfit,system-ui,sans-serif;text-align:center}
 .tourBar{height:5px;border-radius:5px;background:rgba(255,255,255,.12);margin:14px 0}
@@ -327,3 +327,10 @@ label.check { flex-direction: row; align-items: flex-start; gap: 8px; color: var
 .tourActions .tourNext{background:#167d9a;border-color:#39b8d4}
 .tourActions .tourSkip{background:transparent;border-color:transparent;color:#9fb3c8;font-weight:700}
 @media (max-width:600px){.tourTitle{font-size:20px}.tourCopy{font-size:14px;min-height:0}.tourCard{padding:14px 16px 12px}}
+
+#tokenCaveShop { position:fixed; inset:0; z-index:12; overflow:auto; padding:14px; display:grid; place-items:start center; background:rgba(5,8,18,.82); backdrop-filter:blur(5px); }
+.tokenRoom { width:min(100%,980px); margin:auto; border:1px solid #5b8d70; box-shadow:0 16px 70px rgba(0,0,0,.55); }
+.tokenRoom h2 { color:#b8e8c1; }
+.tokenItem { display:flex; align-items:flex-start; justify-content:space-between; gap:14px; padding:14px; margin:10px 0; border:1px solid rgba(180,220,190,.2); border-radius:14px; background:rgba(255,255,255,.035); }
+.tokenItem p { margin:5px 0 0; color:var(--muted,#aab4c2); font-size:13px; }
+.tokenItem button { flex:none; }

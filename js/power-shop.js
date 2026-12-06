@@ -48,11 +48,11 @@ const RARITY_LABELS = { common: "Common", rare: "Rare", legendary: "Legendary", 
 const RARITY_WEIGHTS = { common: 85, rare: 14, legendary: 1 };
 const rarityTag = (rarity) => `<span class="rarityTag rarity-${rarity}">${RARITY_LABELS[rarity] || rarity}</span>`;
 
-let state = { points: 0, upgrades: { cooldown: 0, range: 0, damage: 0, health: 0, speed: 0 }, eliteKeys: {}, eliteCubes: {}, ascendantSeals: 0, unlocked: [], equipped: [null, null], bindings: ["KeyR", "KeyT"], shiftEquipped: null };
+let state = { points: 0, tokens: { green: 0, purple: 0, red: 0 }, upgrades: { cooldown: 0, range: 0, damage: 0, health: 0, speed: 0 }, eliteKeys: {}, eliteCubes: {}, ascendantSeals: 0, unlocked: [], equipped: [null, null], bindings: ["KeyR", "KeyT"], shiftEquipped: null, tokenAbilities: [], tokenBindings: {}, packMarkupPct:0, shopMarkupPct:0 };
 let actionHandler = () => {};
 let opened = false;
 let tab = "upgrades";
-let captureSlot = -1;
+let captureSlot = -1, captureTokenAbility = null;
 let note = "";
 let closeHandler = null;
 
@@ -89,7 +89,15 @@ export function setState(data) {
     },
     eliteKeys: data.eliteKeys || data.power?.eliteKeys || {}, eliteCubes: data.eliteCubes || data.power?.eliteCubes || {},
     ascendantSeals: Math.max(0, Number(data.ascendantSeals ?? data.power?.ascendantSeals) || 0),
+    tokens: {
+      green: Math.max(0, Number(data.tokens?.green ?? data.power?.tokens?.green) || 0),
+      purple: Math.max(0, Number(data.tokens?.purple ?? data.power?.tokens?.purple) || 0),
+      red: Math.max(0, Number(data.tokens?.red ?? data.power?.tokens?.red) || 0),
+    },
     unlocked: owned, equipped, bindings, shiftEquipped,
+    tokenAbilities: Array.isArray(data.tokenAbilities || data.power?.tokenAbilities) ? [...(data.tokenAbilities || data.power?.tokenAbilities)] : [],
+    tokenBindings: { ...(data.tokenBindings || data.power?.tokenBindings || {}) },
+    packMarkupPct: Math.max(0,Math.min(100,Number(data.packMarkupPct)||0)), shopMarkupPct:Math.max(0,Math.min(100,Number(data.shopMarkupPct)||0)),
   };
   if (opened) render();
   if (traderOpen) renderTrader();
@@ -101,7 +109,7 @@ function cardButton(label, attrs = "", cls = "") { return `<button type="button"
 
 function upgradesHtml() {
   const cards = Object.entries(UPGRADE_DEFS).map(([id, def]) => {
-    const level = state.upgrades[id], max = def.costs.length, cost = def.costs[level];
+    const level = state.upgrades[id], max = def.costs.length, baseCost = def.costs[level], cost = baseCost===undefined?undefined:Math.ceil(baseCost*(1+state.shopMarkupPct/100));
     const afford = cost !== undefined && state.points >= cost;
     const cubeType = level >= 3 ? UPGRADE_CUBE[id] : null;
     const cubeCost = cubeCostFor(level);
@@ -124,7 +132,8 @@ function packsHtml() {
   const renderPack = (packId, pack) => {
     const count = pack.abilities.filter((id) => state.unlocked.includes(id)).length;
     const soldOut = count === pack.abilities.length;
-    const afford = state.points >= pack.cost;
+    const cost = Math.ceil(pack.cost*(1+state.packMarkupPct/100));
+    const afford = state.points >= cost;
     const remaining = pack.abilities.filter((id) => !state.unlocked.includes(id)).map((id) => ABILITIES[id]);
     const totalWeight = remaining.reduce((sum, a) => sum + (RARITY_WEIGHTS[a.rarity] || 0), 0);
     const odds = ["common", "rare", "legendary"].map((rarity) => {
@@ -145,7 +154,7 @@ function packsHtml() {
       <div class="powerCardTop"><span class="powerIcon">${pack.icon}</span><div><b>${esc(pack.name)}</b><div class="muted small">${count}/3 abilities collected</div></div>${keyHint}</div>
       <ul class="packAbilityList">${items}</ul>
       <div class="packOdds">Current odds: <b>${esc(odds || "None")}</b></div>
-      ${soldOut ? `<div class="price">Pack completed · all 3 unlocked</div>` : cardButton(`Open pack · ${pack.cost} pts`, `data-pack="${packId}" ${afford ? "" : "disabled"}`, afford ? "primary" : "")}
+      ${soldOut ? `<div class="price">Pack completed · all 3 unlocked</div>` : cardButton(`Open pack · ${cost} pts`, `data-pack="${packId}" ${afford ? "" : "disabled"}`, afford ? "primary" : "")}
     </article>`;
   };
   const standardCards = Object.entries(PACKS).filter(([, pack]) => !pack.shiftOnly).map(([id, pack]) => renderPack(id, pack)).join("");
@@ -183,10 +192,14 @@ function loadoutHtml() {
     return `<div class="bindRow"><div><b>Slot ${i + 1}: ${a ? `${a.icon} ${esc(a.name)}` : "Empty"}</b><div class="muted small">Key: <kbd>${esc(keyName(state.bindings[i]))}</kbd></div></div>${cardButton(captureSlot === i ? "Press a key…" : "Change key", `data-bind="${i}"`, captureSlot === i ? "secondary" : "")}</div>`;
   }).join("");
   const shiftAbility = ABILITIES[state.shiftEquipped];
+  const tokenNames={domainExpansion:"Domain Expansion",medusasSword:"Medusa's Sword",powerOfElites:"The Power of the Elites",fullCounter:"Full Counter"};
+  const tokenRows=[...new Set(state.tokenAbilities)].map(id=>`<div class="bindRow"><div><b>${esc(tokenNames[id]||id)} · ${state.tokenAbilities.filter(x=>x===id).length} charge(s)</b><div class="muted small">Key: <kbd>${esc(keyName(state.tokenBindings[id]||"Unbound"))}</kbd> · Single-use token ability</div></div>${cardButton(captureTokenAbility===id?"Press a key…":"Change key",`data-token-bind="${id}"`,captureTokenAbility===id?"secondary":"")}</div>`).join("");
+  const tokenBindingPanel=tokenRows?`<h3 class="sec">Eldritch token ability bindings</h3><div class="bindList">${tokenRows}</div><p class="muted small">Token abilities are separate from the two standard ability slots and do not count toward the two-ability limit.</p>`:"";
   return `<h3 class="sec">Equip up to two standard abilities</h3><div class="powerCards">${cards}</div>
     <h3 class="sec shiftSectionTitle">Dedicated Shift ability</h3><div class="bindRow"><div><b>Shift slot: ${shiftAbility ? `${shiftAbility.icon} ${esc(shiftAbility.name)}` : "Empty"}</b><div class="muted small">Fixed key: <kbd>SHIFT</kbd> (left or right)</div></div>${shiftAbility ? cardButton("Unequip Shift", `data-equip-shift="${state.shiftEquipped}"`, "secondary") : `<span class="muted small">Choose one below</span>`}</div>
     <div class="powerCards shiftLoadoutCards">${shiftCards}</div>
     <h3 class="sec">Custom keyboard bindings</h3><div class="bindList">${slots}</div>
+    ${tokenBindingPanel}
     <p class="muted small powerIntro">WASD move and E/Q are reserved for weapons. Shift is reserved exclusively for your one equipped Shift ability. Your two standard abilities can use different custom keys. Quick Hands upgrades only affect E/Q weapon cooldowns.</p>`;
 }
 
@@ -196,7 +209,7 @@ function render() {
   if (!body || !tabs) return;
   tabs.querySelectorAll("[data-power-tab]").forEach((b) => b.classList.toggle("on", b.dataset.powerTab === tab));
   body.innerHTML = tab === "upgrades" ? upgradesHtml() : tab === "packs" ? packsHtml() : loadoutHtml();
-  $("powerBalance").textContent = `${state.points.toLocaleString()} points available`;
+  $("powerBalance").textContent = `${state.points.toLocaleString()} points · 🟢 ${state.tokens.green} · 🟣 ${state.tokens.purple} · 🔴 ${state.tokens.red}`;
   $("powerMessage").textContent = note;
   body.querySelectorAll("[data-upgrade]").forEach((b) => b.addEventListener("click", () => send("upgrade", { id: b.dataset.upgrade })));
   body.querySelectorAll("[data-seal]").forEach((b) => b.addEventListener("click", () => {
@@ -210,6 +223,7 @@ function render() {
   body.querySelectorAll("[data-bind]").forEach((b) => b.addEventListener("click", () => {
     captureSlot = Number(b.dataset.bind); note = `Press a key for ability slot ${captureSlot + 1}.`; render();
   }));
+  body.querySelectorAll("[data-token-bind]").forEach(b=>b.addEventListener("click",()=>{captureTokenAbility=b.dataset.tokenBind;note=`Press a key for ${captureTokenAbility}.`;render();}));
 }
 
 const TRADER_PACKS = {
@@ -224,7 +238,8 @@ function renderTrader() {
   body.innerHTML = `<p class="muted small powerIntro">Three exclusive packs. Each contains a 0.05% Mythical drop chance. The trader disappears after one minute.</p><div class="powerCards">${Object.entries(TRADER_PACKS).map(([id,p]) => {
     const owned = p.abilities.filter(a => state.unlocked.includes(a)).length;
     const available = p.abilities.some(a => !state.unlocked.includes(a));
-    return `<article class="powerCard packPower"><div class="powerCardTop"><span class="powerIcon">${p.icon}</span><div><b>${p.name}</b><div class="muted small">${owned}/4 abilities collected</div></div></div><ul class="packAbilityList">${p.abilities.map(id => { const a=ABILITIES[id]; return `<li class="packAbility ${state.unlocked.includes(id)?"owned":""}"><span class="packAbilityIcon">${a.icon}</span><span class="packAbilityName"><b>${esc(a.name)}</b><small>${esc(a.desc)} · ${rarityTag(a.rarity)}</small></span></li>`; }).join("")}</ul><div class="packOdds">Base odds: Common <b>84.95%</b> · Rare <b>14%</b> · Legendary <b>1%</b> · Mythical <b>0.05%</b></div>${cardButton(available ? "Buy pack · 10,000 pts" : "Pack completed", `data-trader-pack="${id}" ${available && state.points >= 10000 ? "" : "disabled"}`, available && state.points >= 10000 ? "primary" : "")}</article>`;
+    const cost = Math.ceil(10000*(1+state.shopMarkupPct/100));
+    return `<article class="powerCard packPower"><div class="powerCardTop"><span class="powerIcon">${p.icon}</span><div><b>${p.name}</b><div class="muted small">${owned}/4 abilities collected</div></div></div><ul class="packAbilityList">${p.abilities.map(id => { const a=ABILITIES[id]; return `<li class="packAbility ${state.unlocked.includes(id)?"owned":""}"><span class="packAbilityIcon">${a.icon}</span><span class="packAbilityName"><b>${esc(a.name)}</b><small>${esc(a.desc)} · ${rarityTag(a.rarity)}</small></span></li>`; }).join("")}</ul><div class="packOdds">Base odds: Common <b>84.95%</b> · Rare <b>14%</b> · Legendary <b>1%</b> · Mythical <b>0.05%</b></div>${cardButton(available ? `Buy pack · ${cost.toLocaleString()} pts` : "Pack completed", `data-trader-pack="${id}" ${available && state.points >= cost ? "" : "disabled"}`, available && state.points >= cost ? "primary" : "")}</article>`;
   }).join("")}</div>`;
   body.querySelectorAll("[data-trader-pack]").forEach(b => b.addEventListener("click", () => send("traderPack", { id: b.dataset.traderPack })));
 }
@@ -258,7 +273,13 @@ export function selectTab(next) { tab = ["upgrades", "packs", "loadout"].include
 
 const RESERVED = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE", "ShiftLeft", "ShiftRight"]);
 export function captureKey(e) {
-  if (!opened || captureSlot < 0) return false;
+  if (!opened) return false;
+  if (captureTokenAbility) {
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (RESERVED.has(e.code) || e.code === "ShiftLeft" || e.code === "ShiftRight" || !e.code || e.code === "Unidentified") { note="WASD, E/Q and Shift are reserved. Choose another key."; render(); return true; }
+    const id=captureTokenAbility; captureTokenAbility=null; state.tokenBindings[id]=e.code; note=`${id} is now bound to ${keyName(e.code)}.`; send("tokenBind",{id,code:e.code}); render(); return true;
+  }
+  if (captureSlot < 0) return false;
   e.preventDefault(); e.stopImmediatePropagation();
   if (RESERVED.has(e.code) || e.code === "ShiftLeft" || e.code === "ShiftRight" || !e.code || e.code === "Unidentified") {
     note = "WASD, E/Q and Shift are reserved for movement, weapons and the Shift ability. Choose another key.";
