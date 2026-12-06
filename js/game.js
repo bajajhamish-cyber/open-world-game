@@ -1980,14 +1980,24 @@ function playBobCutscene() {
   closeBobDialogue();
   el.hidden=false; el.classList.remove("play"); void el.offsetWidth; el.classList.add("play");
   const caption=$("bobCutsceneCaption");
-  const lines=["You strike Bob.","Bob looks down at the wound...","Then he looks at you.","His kid steps outside, happy to see his dad...","...","Bob's Kid is now here."];
-  let i=0; caption.textContent=lines[0];
-  const step=()=>{ i++; if(i>=lines.length){ el.hidden=true; el.classList.remove("play"); return; } caption.textContent=lines[i]; setTimeout(step, i===3?1500:1150); };
-  setTimeout(step,1150);
+  const lines=[
+    "The sound of the strike fades.",
+    "Bob lowers his eyes. His hand trembles as he sees the wound.",
+    "The sword is still in your hand. Neither of you moves.",
+    "Bob looks up at you — not with anger, but disbelief.",
+    "A small voice calls from the house. Bob turns toward it.",
+    "His child steps outside. The moment stretches, painfully quiet.",
+    "Some things cannot be taken back."
+  ];
+  let i=0, timer=null; caption.textContent=lines[0];
+  const finish=()=>{ if(timer) clearTimeout(timer); el.hidden=true; el.classList.remove("play"); };
+  const step=()=>{ i++; if(i>=lines.length){ finish(); return; } caption.textContent=lines[i]; timer=setTimeout(step, [0,1,2,3,4,5,6][i]===4?2100:1650); };
+  timer=setTimeout(step,1900);
+  el._finishBobCutscene=finish;
 }
 $("bobDialogueClose")?.addEventListener("click",closeBobDialogue);
 $("talkBobBtn")?.addEventListener("click",openBobDialogue);
-$("bobCutsceneSkip")?.addEventListener("click",()=>{ const el=$("bobCutscene"); if(el) el.hidden=true; });
+$("bobCutsceneSkip")?.addEventListener("click",()=>{ const el=$("bobCutscene"); if(el?._finishBobCutscene) el._finishBobCutscene(); else if(el) el.hidden=true; });
 $("talkKeeperBtn")?.addEventListener("click", openKeeperDialogue);
 $("keeperDialogueClose")?.addEventListener("click", closeKeeperDialogue);
 $("keeperDialogueDone")?.addEventListener("click", closeKeeperDialogue);
