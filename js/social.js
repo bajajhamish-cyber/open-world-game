@@ -111,7 +111,7 @@ function dictatorRows() {
     <label class="socialRow"><span><b>Shop markup</b><small class="adminSub"><span id="dictatorShopValue">${s.shopMarkupPct||0}</span>% · maximum 100%; cut matches markup up to 10%, then caps at 10% of base price</small></span><input id="dictatorShopMarkup" type="range" min="0" max="100" value="${s.shopMarkupPct||0}" ${editable?"":"disabled"}></label>
     ${editable?`<button type="button" class="primary" id="dictatorSave" ${busy?"disabled":""}>Save Dictator rules</button>`:""}
     ${state.isAdmin && state.dictatorSettings?.ownerUid ? `<button type="button" class="secondary smallBtn" id="adminRevokeDictator" ${busy?"disabled":""}>Revoke Dictator title (admin)</button>` : ""}
-    <p class="muted small">Your cut is paid at the end of each UTC day. Earnings already recorded remain payable even if you lose the title before payout. Your own purchases are exempt from your markups.</p></section>`;
+    <p class="muted small">Your cut is paid at midnight Canberra time (ACT). Earnings already recorded remain payable even if you lose the title before payout. Your own purchases are exempt from your markups.</p></section>`;
 }
 function friendRows() {
   const friends = state?.friends || [];
@@ -206,7 +206,7 @@ function render() {
   const dictatorSave=$("dictatorSave");
   if(dictatorSave) dictatorSave.onclick=()=>act({action:"dictatorSettings",tradingEnabled:$("dictatorTrading").checked,abilityPackMarkupPct:Number($("dictatorPackMarkup").value),shopMarkupPct:Number($("dictatorShopMarkup").value)},"Dictator rules saved across the server.");
   const revokeDictator=$("adminRevokeDictator");
-  if(revokeDictator) revokeDictator.onclick=()=>{if(window.confirm("Revoke the current Dictator title? Any earnings already recorded today will still be paid at the end of the day.")) act({action:"adminRevokeDictator"},"Dictator title revoked. Previously earned daily payout is preserved.");};
+  if(revokeDictator) revokeDictator.onclick=()=>{if(window.confirm("Revoke the current Dictator title? Any earnings already recorded today will still be paid at midnight Canberra time (ACT).")) act({action:"adminRevokeDictator"},"Dictator title revoked. Previously earned daily payout is preserved.");};
   const add = $("friendAddForm");
   if (add) add.addEventListener("submit", e => { e.preventDefault(); const username = $("friendName").value.trim(); act({ action: "friendSend", username }, "Friend request sent."); });
   const friendSelect = $("tradeFriend");

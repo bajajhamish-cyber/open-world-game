@@ -21,8 +21,16 @@ import * as social from "./social.js";
 
 const INTERP_MS = 150; // three 20 Hz snapshots of interpolation buffer for smoother remote NPC/player movement
 const LOCAL_SNAP_DISTANCE = 180; // every dash is <=136 units; blend dash corrections instead of snapping
-const SEND_MS = 50;
+const SEND_MS = 100; // batch two 20 Hz movement samples per WebSocket message
+const PING_INTERVAL_MS = 25_000; // keep the WebSocket active without frequent billable ping messages
 const $ = (id) => document.getElementById(id);
+const actDateFormatter = new Intl.DateTimeFormat("en-AU", {
+  timeZone: "Australia/Sydney", year: "numeric", month: "2-digit", day: "2-digit",
+});
+function actDayKey(timestamp = Date.now()) {
+  const parts = Object.fromEntries(actDateFormatter.formatToParts(new Date(timestamp)).map(({ type, value }) => [type, value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
 
 const world = generateWorld();
 const tiles = world.tiles;
@@ -158,7 +166,7 @@ const hitAt = new Map();         // player id -> server time of the latest hit (
 const keys = new Set();
 const touch = { id: null, ox: 0, oy: 0, dx: 0, dy: 0 };
 window.addEventListener("keydown", (e) => {
-  if (tour.active) { // the tutorial owns the keyboard while it is open
+  if (tour.active && !tour.suspended) { // the tutorial owns the keyboard while it is open
     if (e.code === "ArrowRight" || e.code === "Enter" || e.code === "Space") { e.preventDefault(); if (!e.repeat) tour.next(); }
     else if (e.code === "ArrowLeft") { e.preventDefault(); tour.back(); }
     else if (e.code === "Escape") tour.finish();
@@ -311,8 +319,8 @@ function send(obj) {
 let stats = null;
 // ---- guided tour (first-time tutorial) ----------------------------------------
 // The tutorial takes over the camera and flies around the real map, pointing at the places
-// and things it talks about. Nothing here talks to the server: your character just stands
-// still (and NPCs ignore players who haven't moved yet) while the tour plays.
+// and things it talks about. The server freezes and protects your character while
+// the tour plays so NPCs and other players cannot kill you mid-guide.
 const wpx = (tx, ty) => [(tx + 0.5) * TILE, (ty + 0.5) * TILE];
 const hubMid = (h) => [(h.x0 + h.w / 2) * TILE, (h.y0 + h.h / 2) * TILE];
 const WORLD_PX_W = MAP_W * TILE, WORLD_PX_H = MAP_H * TILE;
@@ -335,7 +343,7 @@ function openGrassNear(tx, ty) {
   return wpx(tx, ty);
 }
 
-const tour = { active: false, i: 0, cx: 0, cy: 0, ls: 0, boost: 1, lastNow: 0, stopAt: 0, el: null, inited: false, demo: null };
+const tour = { active: false, suspended: false, i: 0, cx: 0, cy: 0, ls: 0, boost: 1, lastNow: 0, stopAt: 0, el: null, inited: false, demo: null };
 
 // world-space drawing helpers for the tour -----------------------------------
 function tourPulseRing(x, y, r, color, now, w = 4) {
@@ -556,17 +564,17 @@ const TOUR_STOPS = [
   },
   { // 15
     title: "The Elder Worldbreaker", at: () => CENTER_PX, w: 1500,
-    copy: "The Elder Worldbreaker has <b>60,000 HP</b>, two phases and powerful area attacks. It can be summoned at a town fountain with one of every Elite Cube, but the whole server can summon it only <b>twice per UTC day</b>. Everyone can join the fight. The player who deals the most damage earns <b>one token</b>—Green, Purple or Red, each with an equal 1-in-3 chance—plus <b>two independently rolled Elite Cubes</b>. The Elder Seal is no longer a boss reward, although previously earned Seals can still be redeemed in Power Plaza.",
+    copy: "The Elder Worldbreaker has <b>60,000 HP</b>, two phases and powerful area attacks. It can be summoned at a town fountain with one of every Elite Cube, but the whole server can summon it only <b>twice per ACT day</b>. Everyone can join the fight. The player who deals the most damage earns <b>one token</b>—Green, Purple or Red, each with an equal 1-in-3 chance—plus <b>two independently rolled Elite Cubes</b>. The Elder Seal is no longer a boss reward, although previously earned Seals can still be redeemed in Power Plaza.",
     draw(now) {
       const [x, y] = CENTER_PX;
       tourPulseRing(x, y, 120, "#ffc34d", now, 6);
       nameCol = "#ffcf68"; drawPlayer(x, y, "Elder Worldbreaker", 48, 60000, 60000, false, 0, 1, 0, undefined, now, "megaBoss", false, 1); nameCol = "#fff";
-      tourLabel(x, y - 190, "ELDER WORLDBREAKER", "#ffc34d", 31, "60,000 HP · two phases · 2 summons per UTC day");
+      tourLabel(x, y - 190, "ELDER WORLDBREAKER", "#ffc34d", 31, "60,000 HP · two phases · 2 summons per ACT day");
     },
   },
   { // 15b
     title: "Waking it up", at: () => CENTER_PX, fit: true,
-    copy: "Bring <b>one of each of the five Elite Cubes</b> to any town fountain and press <kbd>F</kbd>. The cubes are spent and the Elder Worldbreaker rises in the centre of the map. The two-summon limit is shared by the entire server and resets each UTC day. You can join another player’s summon too—deal the most damage to win the token and two cubes.",
+    copy: "Bring <b>one of each of the five Elite Cubes</b> to any town fountain and press <kbd>F</kbd>. The cubes are spent and the Elder Worldbreaker rises in the centre of the map. The two-summon limit is shared by the entire server and resets at midnight Canberra time (ACT). You can join another player’s summon too—deal the most damage to win the token and two cubes.",
     draw(now) {
       const [cx, cy] = CENTER_PX;
       for (const c of CITIES) {
@@ -612,7 +620,7 @@ const TOUR_STOPS = [
   },
   { // 20
     title: "Red tokens · permanent titles", at: () => wpx(TOKEN_CAVE.x0 + TOKEN_CAVE.w / 2, TOKEN_CAVE.y0 + TOKEN_CAVE.h / 2), w: 1050,
-    copy: "Each title is permanent and individually unique server-wide, but one player may own more than one different title. If someone buys a title you own, the newest buyer takes it from you. <b>God Complex (2 Red):</b> passive 2× speed, 2× attack power and 3× health; you cannot buy respawns or form alliances. <b>The Dictator (3 Red):</b> can enable/disable trading and raise regular ability-pack and shop prices by up to 100%. The Dictator receives up to 10% of the base purchase price, paid at the end of the UTC day. Change the rules in the Dictator panel under Admin Controls in Friends & Trading. <b>The One (4 Red):</b> once per UTC day for 5 minutes, gain huge/infinite-style health, 3× strength and 3× speed, double in size and trigger a map-wide transformation shockwave.",
+    copy: "Each title is permanent and individually unique server-wide, but one player may own more than one different title. If someone buys a title you own, the newest buyer takes it from you. <b>God Complex (2 Red):</b> passive 2× speed, 2× attack power and 3× health; you cannot buy respawns or form alliances. <b>The Dictator (3 Red):</b> can enable/disable trading and raise regular ability-pack and shop prices by up to 100%. The Dictator receives up to 10% of the base purchase price, paid at midnight Canberra time (ACT). Change the rules in the Dictator panel under Admin Controls in Friends & Trading. <b>The One (4 Red):</b> once per ACT day for 5 minutes, gain huge/infinite-style health, 3× strength and 3× speed, double in size and trigger a map-wide transformation shockwave.",
     draw(now) {
       const [x, y] = wpx(TOKEN_CAVE.x0 + TOKEN_CAVE.w / 2, TOKEN_CAVE.y0 + TOKEN_CAVE.h / 2);
       tourPulseRing(x, y, 175, "#f06b75", now, 4);
@@ -664,7 +672,8 @@ function showTutorial(force = false) {
   const [ax, ay] = openGrassNear(70, 24);
   tour.demo = { trader: openGrassNear(90, 64), enemy: openGrassNear(60, 50), apostle: [ax, ay] };
   keys.clear(); wantAtk = 0;
-  tour.i = 0; tour.inited = false; tour.boost = 1; tour.active = true;
+  tour.i = 0; tour.inited = false; tour.boost = 1; tour.active = true; tour.suspended = false;
+  send({ t: "tutorial", on: true });
   const wrap = document.createElement("section"); wrap.id = "gameTutorial"; wrap.className = "tourDock"; tour.el = wrap;
   wrap.innerHTML = `<div class="tourCard"><div class="tourTop"><span class="tourEyebrow">OPEN WORLD FIELD GUIDE</span><span class="tourCount"></span></div><h2 class="tourTitle"></h2><p class="tourCopy"></p><div class="tourBar"><i></i></div><div class="tourActions"><button type="button" class="tourSkip">Skip tour</button><span><button type="button" class="tourBack">Back</button><button type="button" class="tourNext">Next</button></span></div></div>`;
   document.body.appendChild(wrap);
@@ -680,7 +689,8 @@ function showTutorial(force = false) {
   };
   const finish = () => {
     try { localStorage.setItem("ow-tutorial-v3", "done"); } catch {}
-    tour.active = false; tour.el = null; wrap.remove(); keys.clear(); last = performance.now();
+    send({ t: "tutorial", on: false });
+    tour.active = false; tour.suspended = false; tour.el = null; wrap.remove(); keys.clear(); last = performance.now();
   };
   tour.next = () => { if (tour.i === TOUR_STOPS.length - 1) finish(); else { tour.i++; render(); } };
   tour.back = () => { if (tour.i > 0) { tour.i--; render(); } };
@@ -718,6 +728,7 @@ function handle(m) {
       me.npcSpawnSafe = !!m.npcSpawnSafe;
       me.statePending = false; me.dead = false; break;
     case "death":
+      if (tour.active && tour.el) { tour.suspended = true; tour.el.style.display = "none"; }
       me.dead = true; me.statePending = false; me.hp = 0; me.arenaLock = null; deathInfo = m;
       pending = []; outbox = []; keys.clear(); wantAtk = 0;
       shop.closeShop(); powerShop.close(); powerShop.closeTrader(); social.close(); closeTokenCaveShop();
@@ -730,6 +741,7 @@ function handle(m) {
       if (!m.ok) updateRespawnScreen();
       break;
     case "respawned":
+      if (tour.active && tour.el) { tour.suspended = false; tour.el.style.display = ""; tour.stopAt = performance.now(); }
       me.dead = false; me.statePending = false; me.x = me.px = m.x; me.y = me.py = m.y; me.hp = m.hp; me.maxHp = m.maxHp; me.arenaLock = null;
       me.pvpSpawnProtectedMs = Math.max(0, Number(m.pvpProtectMs) || 10_000); me.npcSpawnSafe = m.npcSpawnSafe !== false;
       deathInfo = null; $("deathScreen").hidden = true; pending = []; outbox = []; keys.clear(); resetCombat();
@@ -997,6 +1009,8 @@ function simStep() {
     else if (atk === ABILITY_2) { atkSeq.a2 = seq; cd.a2 = t + powerShop.cooldownMs(1); }
     else { atkSeq.shift = seq; cd.shift = t + powerShop.shiftCooldownMs(); }
     outbox.push([seq, dx, dy, atk, aimX, aimY]);
+    // Never make combat wait for the movement batch window.
+    flush();
   } else outbox.push([seq, dx, dy, 0, aimX, aimY]);
 }
 
@@ -1808,8 +1822,8 @@ const tokenItems = {
   ],
   red: [
     ["godComplex","God Complex","2 red tokens","Passive: 2× speed, 2× attack power and 3× health. Only one can exist server-wide; the newest buyer takes it from its previous owner. You cannot buy respawns or form alliances. “Who need's a second chance at life when you won't die anyway.”"],
-    ["dictator","The Dictator","3 red tokens","Unique server ruler: controls trading, ability-pack prices and shop markups. The newest buyer takes the title from its previous owner. Receives up to 10% of each purchase's base price, paid at the end of each UTC day."],
-    ["theOne","The One","4 red tokens","Once per day for 5 minutes: infinite health, 3× strength, 3× speed, 4× range, double size and a server-wide transformation shockwave. The newest buyer takes the title from its previous owner."],
+    ["dictator","The Dictator","3 red tokens","Unique server ruler: controls trading, ability-pack prices and shop markups. The newest buyer takes the title from its previous owner. Receives up to 10% of each purchase's base price, paid at midnight Canberra time (ACT)."],
+    ["theOne","The One","4 red tokens","Once per ACT day for 5 minutes: infinite health, 3× strength, 3× speed, 4× range, double size and a server-wide transformation shockwave. The newest buyer takes the title from its previous owner."],
   ],
 };
 function renderTokenShop() {
@@ -1822,7 +1836,7 @@ function renderTokenShop() {
     const owned = id === "swordOfLife" ? tokenInventory.swords?.life : id === "swordOfDeath" ? tokenInventory.swords?.death : ["godComplex","dictator","theOne"].includes(id) ? tokenInventory.permanent?.includes(id) : tokenInventory.tokenAbilities?.includes(id);
     const price = Number(cost.match(/^([0-9]+)/)?.[1]||1), enough = (tokenInventory.tokens?.[tokenTab]||0)>=price;
     const bind = tokenInventory.tokenBindings?.[id];
-    const oneUsed=tokenInventory.theOneUsedDay===new Date().toISOString().slice(0,10), oneActive=Number(tokenInventory.theOneUntil)>Date.now();
+    const oneUsed=tokenInventory.theOneUsedDay===actDayKey() || tokenInventory.theOneUsedDay===new Date().toISOString().slice(0,10), oneActive=Number(tokenInventory.theOneUntil)>Date.now();
     const ownedActions = active && owned ? `<div><button type="button" data-token-use="${id}">Use once</button> <button type="button" data-token-bind="${id}">Bind: ${bind ? bind.replace(/^Key/,"").replace(/^Digit/,"") : "Unbound"}</button><button type="button" data-token-buy="${id}" ${enough?"":"disabled"}>Buy another charge</button></div>` : id === "theOne" && owned ? `<button type="button" data-token-use="theOne" ${oneUsed||oneActive?"disabled":""}>${oneActive?"Active now":oneUsed?"Used today":"Activate (once/day)"}</button>` : "";
     return `<article class="tokenItem"><div><b>${name}</b><p>${desc}</p><small>${cost}</small></div><div>${ownedActions || (owned?"Owned":`<button type="button" data-token-buy="${id}" ${enough?"":"disabled"}>${enough?"Purchase":"Not enough tokens"}</button>`)}</div></article>`;
   }).join("");
@@ -1944,11 +1958,11 @@ export function startGame(u) {
   connect();
   rafId = requestAnimationFrame(frame);
   hudTimer = setInterval(updateHud, 500);
-  pingTimer = setInterval(() => { if (ready) send({ t: "ping", c: performance.now() }); }, 8000);
+  pingTimer = setInterval(() => { if (ready) send({ t: "ping", c: performance.now() }); }, PING_INTERVAL_MS);
 }
 
 export function stopGame() {
-  if (tour.active) { tour.active = false; if (tour.el) tour.el.remove(); tour.el = null; } // closing the game closes the tutorial without marking it done
+  if (tour.active) { tour.active = false; tour.suspended = false; if (tour.el) tour.el.remove(); tour.el = null; } // closing the game closes the tutorial without marking it done
   stats = null;
   powerShop.setState({ points: 0, upgrades: {}, unlocked: [], equipped: [null, null], bindings: ["KeyR", "KeyT"], shiftEquipped: null });
   running = false;
