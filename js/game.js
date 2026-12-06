@@ -5,6 +5,7 @@ import {
 import { WS_URL, CC_EMAIL_DOMAIN } from "../config.js";
 import { samplePosition } from "./shared/interpolation.js";
 import { drawLook } from "./cc-acc.js";
+import { startBobCutscene, drawBobNamePlate } from "./bob-cutscene.js";
 import * as shop from "./shop.js";
 import * as powerShop from "./power-shop.js";
 import * as social from "./social.js";
@@ -249,7 +250,7 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   if (powerShop.captureKey(e)) return;
-  if (!running || social.isOpen() || shop.isOpen() || powerShop.isOpen() || tokenCaveOpen || bobDialogueOpen || (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA"))) return;
+  if (!running || social.isOpen() || shop.isOpen() || powerShop.isOpen() || tokenCaveOpen || bobDialogueOpen || bobCutsceneOpen || (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA"))) return;
   if (e.code.startsWith("Arrow")) e.preventDefault();
   if (e.code === "KeyE") { if (!e.repeat) wantAtk = ATK_E; }
   else if (e.code === "KeyQ") { if (!e.repeat) wantAtk = ATK_Q; }
@@ -1429,7 +1430,7 @@ function drawPlayer(x, y, name, hue, hp, maxHp, isMe, fx, fy, flash, look, now, 
   const eliteAlly = kind === "minion" && / Ally$/.test(name);
   const eliteBaseName = eliteAlly ? name.replace(/ Ally$/, "") : name;
   const eliteScale = kind === "elite" || eliteAlly ? ({ Ravager: 1.48, Spellguard: 1.48, Veteran: 1.50, Windrunner: 1.38, Stonebreaker: 1.90 }[eliteBaseName] || 1.4) : 1;
-  const R = kind === "theOne" ? RADIUS * 2 : kind === "megaBoss" ? RADIUS * 3.2 : kind === "boss" ? RADIUS * 1.9 : kind === "elite" || eliteAlly ? RADIUS * eliteScale : kind === "apostle" ? RADIUS * 1.28 : RADIUS;
+  const R = kind === "theOne" ? RADIUS * 2 : kind === "megaBoss" ? RADIUS * 3.2 : kind === "boss" ? RADIUS * 1.9 : kind === "elite" || eliteAlly ? RADIUS * eliteScale : kind === "apostle" ? RADIUS * 1.28 : kind === "bobKid" ? RADIUS * 0.8 : RADIUS;
   if (kind === "theOne") { ctx.save(); ctx.globalAlpha=.34+Math.sin((now||0)/100)*.1; ctx.fillStyle="#ffe98a"; circle(x,y,R*2.15); ctx.globalAlpha=.95; ctx.strokeStyle="#fff7c2"; ctx.lineWidth=3; ctx.beginPath(); ctx.arc(x,y,R*1.65,0,Math.PI*2); ctx.stroke(); ctx.restore(); }
   else if(kind === "tokenShopkeeper"){ctx.save();ctx.globalAlpha=.28+Math.sin((now||0)/260)*.08;ctx.fillStyle="#8de0a5";circle(x,y,R+13);ctx.globalAlpha=.9;ctx.strokeStyle="#d8ffe0";ctx.lineWidth=2;ctx.beginPath();ctx.arc(x,y,R+11,0,Math.PI*2);ctx.stroke();ctx.restore();}
   if (spawnProtected && kind === "player") {
@@ -1476,6 +1477,12 @@ function drawPlayer(x, y, name, hue, hp, maxHp, isMe, fx, fy, flash, look, now, 
   ctx.fillStyle = "#14202a";
   for (const side of [-1, 1]) {
     ctx.fillRect(x + ux * 5 - uy * 4.5 * side - 1.8, y + uy * 5 + ux * 4.5 * side - 1.8, 3.6, 3.6);
+  }
+
+  // Bob and Bob's Kid are friendly NPCs: no health bar, just a clear name plate above their heads
+  if (kind === "bob" || kind === "bobKid") {
+    drawBobNamePlate(ctx, kind === "bobKid" ? "Bob\u2019s Kid" : "Bob", x, y - R - 12, kind === "bobKid" ? "#8fd0ee" : "#f0c58b", now || 0, kind === "bobKid" ? 14 : 13);
+    return;
   }
 
   // health bar above the head
@@ -1858,7 +1865,7 @@ function render(now, alpha) {
     else {
       const kind = en.e.kind || "normal";
       nameCol = kind === "boss" || kind === "megaBoss" ? "#ffcf68" : kind === "elite" || kind === "apostle" ? `hsl(${en.e.hue} 85% 78%)` : en.e.enemy ? "#ff8a78" : "#fff";
-      const bobY = kind === "bob" ? Math.abs(Math.sin(now / 185)) * 5 : 0;
+      const bobY = kind === "bob" ? ((now / 1000) % 2.2 < 0.9 ? Math.abs(Math.sin(((now / 1000) % 2.2) / 0.45 * Math.PI)) * 6 : 0) : 0;
       drawPlayer(en.x, en.y - bobY, (en.e.level ? `Lv ${en.e.level} ` : "") + en.e.name, en.e.hue, en.e.hp, en.e.maxHp, false, en.fx, en.fy, flashOf(en.id, rt), en.e.look, now, theOneIds.has(en.id)?"theOne":kind, !!en.e.spawnProtected, en.e.phase || 1);
       if (en.e.allied && !en.e.enemy) {
         ctx.save(); ctx.strokeStyle = "rgba(103,238,212,.9)"; ctx.lineWidth = 2.5;
@@ -1975,16 +1982,16 @@ function openBobDialogue() {
   el.hidden=false;
 }
 function closeBobDialogue() { bobDialogueOpen=false; const el=$("bobDialogue"); if(el) el.hidden=true; }
+let bobCutsceneOpen = false;
 function playBobCutscene() {
   const el=$("bobCutscene"); if(!el) return;
   closeBobDialogue();
-  el.hidden=false; el.classList.remove("play"); void el.offsetWidth; el.classList.add("play");
-  // Five deliberate camera framings: establishing shot, player-side, wound close-up,
-  // over-the-shoulder view of the house, then the child emerging through the door.
-  let timer=null;
-  const finish=()=>{ if(timer) clearTimeout(timer); el.hidden=true; el.classList.remove("play"); };
+  if (el._finishBobCutscene) el._finishBobCutscene(); // restart cleanly if one is somehow still running
+  el.hidden=false; bobCutsceneOpen=true;
+  let run=null;
+  const finish=()=>{ bobCutsceneOpen=false; el.hidden=true; el._finishBobCutscene=null; if(run) run.stop(); };
   el._finishBobCutscene=finish;
-  timer=setTimeout(finish,14000);
+  run=startBobCutscene({ canvas:$("bobCutsceneCanvas"), captionEl:$("bobCaption"), look:shop.myLook(), onDone:finish });
 }
 
 $("bobDialogueClose")?.addEventListener("click",closeBobDialogue);
@@ -2039,6 +2046,7 @@ window.addEventListener("keydown", (e) => {
   }
   if (keeperDialogueOpen) { if (e.code === "Escape") { closeKeeperDialogue(); return; } return; }
   if (tokenCaveOpen && e.code === "Escape") { closeTokenCaveShop(); return; }
+  if (bobCutsceneOpen && e.code === "Escape") { $("bobCutscene")?._finishBobCutscene?.(); return; }
   if (bobDialogueOpen && e.code === "Escape") { closeBobDialogue(); return; }
   if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA")) return;
   for (const [id,code] of Object.entries(tokenInventory.tokenBindings||{})) if (code===e.code && tokenInventory.tokenAbilities?.includes(id)) {
