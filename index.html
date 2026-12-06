@@ -23,7 +23,8 @@
     <span id="who"></span>
     <button id="logout" type="button">Log out</button>
   </div>
-  <canvas id="minimap" width="220" height="140" hidden></canvas>
+  <canvas id="minimap" width="160" height="160" hidden aria-label="Overworld minimap"></canvas>
+  <canvas id="caveMinimap" width="160" height="160" hidden aria-label="Eldritch Caverns minimap"></canvas>
   <div id="mmLegend" hidden><i></i>Clap Shop <i class="powerDot"></i>Power Plaza <i class="socialDot"></i>Friends & Trading <i class="traderDot"></i>Global Trader <i class="eliteDot"></i>Elite Lairs</div>
   <div id="abilities" hidden>
     <div class="ab ready" id="abE" role="button" aria-label="Swing attack (key E)"><b>E</b><span>Swing</span></div>
@@ -66,7 +67,7 @@
     <button id="enterTradingBtn" type="button"><span>Enter Friends & Trading Plaza</span><kbd>F</kbd></button>
   </div>
   <div id="enterTraderPrompt" hidden><button id="enterTraderBtn" type="button"><span>Visit the Global Trader</span><kbd>F</kbd></button></div>
-  <div id="enterTokenCavePrompt" hidden><button id="enterTokenCaveBtn" type="button"><span>Enter the Token Cave</span><kbd>F</kbd></button></div>
+  <div id="enterTokenCavePrompt" hidden><button id="enterTokenCaveBtn" type="button"><span>Enter the Eldritch Caverns</span><kbd>F</kbd></button></div>
   <div id="talkKeeperPrompt" hidden><button id="talkKeeperBtn" type="button"><span>Talk to the Eldritch Keeper</span><kbd>F</kbd></button></div>
   <div id="talkBobPrompt" hidden><button id="talkBobBtn" type="button"><span>Talk to Bob</span><kbd>F</kbd></button></div>
   <section id="bobDialogue" hidden role="dialog" aria-modal="true" aria-labelledby="bobDialogueTitle">
@@ -91,7 +92,7 @@
       <div class="keeperActions"><button id="keeperBrowseTokens" type="button">Browse token wares</button><button id="keeperDialogueDone" type="button">I’ll return later</button></div>
     </div>
   </section>
-  <section id="tokenCaveShop" hidden role="dialog" aria-modal="true" aria-label="Token Cave Shop">
+  <section id="tokenCaveShop" hidden role="dialog" aria-modal="true" aria-label="Eldritch Caverns Token Wares">
     <div class="shopRoom tokenRoom">
       <header><div><h2>✦ The Eldritch Vault</h2><p class="muted">Explore the Eldritch Caverns · enemies, paths and the Keeper sanctuary</p></div><button id="tokenCaveClose" type="button">Close shop <kbd>Esc</kbd></button></header>
       <div id="tokenBalance" class="powerBalance"></div>

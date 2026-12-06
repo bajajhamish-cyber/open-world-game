@@ -26,7 +26,7 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
   border-radius: 6px; padding: 4px 9px; cursor: pointer; }
 #account button:hover { border-color: var(--lantern); }
 
-#minimap { position: fixed; right: 10px; bottom: max(10px, env(safe-area-inset-bottom)); width: 176px; height: 112px;
+#minimap, #caveMinimap { position: fixed; right: 10px; bottom: max(10px, env(safe-area-inset-bottom)); width: 160px; height: 160px;
   border: 2px solid var(--line); border-radius: 8px; image-rendering: pixelated; background: #0b1519; }
 #abilities { position: fixed; right: 10px; bottom: calc(max(10px, env(safe-area-inset-bottom)) + 160px); display: flex; gap: 8px; }
 .ab { position: relative; width: 62px; height: 62px; border-radius: 6px; overflow: hidden; cursor: pointer; user-select: none; -webkit-user-select: none;
@@ -183,7 +183,7 @@ label.check { flex-direction: row; align-items: flex-start; gap: 8px; color: var
   .ab { width: 52px; height: 56px; }
   .ab b { font-size: 19px; }
   .ab span { font-size: 10px; }
-  #minimap { width: 150px; height: 96px; }
+  #minimap, #caveMinimap { width: 132px; height: 132px; }
   .shopRoom { padding: 12px; }
   .contributeRow { grid-template-columns: 1fr 1fr; }
   .contributeRow label { grid-column: 1 / -1; }
@@ -212,6 +212,9 @@ label.check { flex-direction: row; align-items: flex-start; gap: 8px; color: var
 #enterTradingPrompt { position: fixed; left: 50%; bottom: calc(max(10px, env(safe-area-inset-bottom)) + 70px); transform: translateX(-50%); z-index: 5; }
 #mmLegend .socialDot { background: #e6b47f; margin-left: 5px; }
 #mmLegend .eliteDot { background: #ef665f; margin-left: 5px; box-shadow: 0 0 5px rgba(239,102,95,.8); }
+#mmLegend .caveExitDot { background: #8ce5a1; margin-left: 5px; }
+#mmLegend .caveKeeperDot { background: #c49aff; margin-left: 5px; }
+#mmLegend .caveBossDot { background: #ff6578; margin-left: 5px; }
 #tradingShop { position: fixed; inset: 0; z-index: 12; overflow: auto; padding: 14px; display: grid; place-items: start center; background: rgba(3, 9, 12, .82); }
 #tradingShop[hidden] { display: none; }
 .socialRoom { width: min(100%, 900px); min-height: 320px; border-color: #8d623e; box-shadow: 0 16px 70px rgba(0,0,0,.48); }

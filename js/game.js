@@ -65,6 +65,8 @@ const canvas = $("game");
 const ctx = canvas.getContext("2d");
 const mmCanvas = $("minimap");
 const mmCtx = mmCanvas.getContext("2d");
+const caveMmCanvas = $("caveMinimap");
+const caveMmCtx = caveMmCanvas.getContext("2d");
 
 const GRASS = ["#4f9d4f", "#52a152", "#4b974b", "#559f50"];
 const PATH = ["#c4bdb0", "#b9b2a5"];
@@ -111,19 +113,92 @@ function getGroundChunk(cx, cy) {
   return chunk;
 }
 
-// Minimap background, drawn once
-const mmBase = document.createElement("canvas");
-mmBase.width = MAP_W;
-mmBase.height = MAP_H;
-{
-  const c = mmBase.getContext("2d");
-  const img = c.createImageData(MAP_W, MAP_H);
-  const col = [[79,157,79],[196,189,176],[169,136,95],[36,96,44],[125,127,133],[170,80,60],[74,163,216],[238,222,186],[196,62,62],[100,194,210],[42,130,158],[203,153,107],[123,77,48],[70,78,88],[38,43,54],[102,91,82],[61,65,73],[25,29,37]];
-  for (let i = 0; i < tiles.length; i++) {
-    const [r, g, b] = col[tiles[i]];
-    img.data[i * 4] = r; img.data[i * 4 + 1] = g; img.data[i * 4 + 2] = b; img.data[i * 4 + 3] = 255;
+// Two distinct minimap backings. Only the map the player is currently in is
+// shown. Surface map: 140x140 tiles at 1 px/tile. Caverns: 70x80 tiles at
+// 2 px/tile. Both are padded into a square 160x160 canvas without stretching.
+const MM_SIZE = 160;
+const MM_PALETTE = [
+  [79,157,79],[196,189,176],[169,136,95],[36,96,44],[125,127,133],[170,80,60],
+  [74,163,216],[238,222,186],[196,62,62],[100,194,210],[42,130,158],[203,153,107],
+  [123,77,48],[70,78,88],[38,43,54],[102,91,82],[61,65,73],[25,29,37],
+];
+function makeMinimapBase(bounds, scale, offsetX, offsetY) {
+  const canvas = document.createElement("canvas");
+  canvas.width = MM_SIZE; canvas.height = MM_SIZE;
+  const c = canvas.getContext("2d");
+  c.fillStyle = "#10151b"; c.fillRect(0, 0, MM_SIZE, MM_SIZE);
+  for (let ty = 0; ty < bounds.h; ty++) for (let tx = 0; tx < bounds.w; tx++) {
+    const tile = tiles[(bounds.y0 + ty) * MAP_W + bounds.x0 + tx];
+    const [r,g,b] = MM_PALETTE[tile] || MM_PALETTE[0];
+    c.fillStyle = `rgb(${r},${g},${b})`;
+    c.fillRect(offsetX + tx * scale, offsetY + ty * scale, scale, scale);
   }
-  c.putImageData(img, 0, 0);
+  return canvas;
+}
+const mmBase = makeMinimapBase({ x0: 0, y0: 0, w: MAIN_MAP_W, h: MAP_H }, 1, 10, 10);
+const caveMmBase = makeMinimapBase(CAVE_MAP, 2, 10, 0);
+
+function drawMinimaps({ inCaveMap, now, left, top, vw, vh, rx, ry, ents }) {
+  mmCanvas.hidden = inCaveMap;
+  caveMmCanvas.hidden = !inCaveMap;
+  const legend = $("mmLegend");
+  if (legend) legend.innerHTML = inCaveMap
+    ? '<i class="caveExitDot"></i>Exit <i class="caveKeeperDot"></i>Keeper <i class="caveBossDot"></i>Warden'
+    : '<i></i>Clap Shop <i class="powerDot"></i>Power Plaza <i class="socialDot"></i>Friends & Trading <i class="traderDot"></i>Global Trader <i class="eliteDot"></i>Elite Lairs <i class="caveExitDot"></i>Cave';
+
+  const drawDot = (c, x, y, color, radius = 2) => {
+    c.fillStyle = color; c.beginPath(); c.arc(x, y, radius, 0, Math.PI * 2); c.fill();
+  };
+  const drawPulse = (c, x, y, color, seed = 0) => {
+    const k = ((now + seed) % 1500) / 1500;
+    c.strokeStyle = color; c.lineWidth = 1.4; c.beginPath();
+    c.arc(x, y, 3 + k * 4, 0, Math.PI * 2); c.stroke();
+    drawDot(c, x, y, color, 2.3);
+  };
+  const title = (c, text, sub = "") => {
+    c.fillStyle = "rgba(8,13,18,.82)"; c.fillRect(10, 3, 140, 13);
+    c.font = "bold 8px Outfit,system-ui"; c.textAlign = "left";
+    c.fillStyle = "#f2f5f7"; c.fillText(text, 14, 12);
+    if (sub) { c.textAlign = "right"; c.fillStyle = "#c3ccd5"; c.fillText(sub, 146, 12); }
+  };
+
+  if (!inCaveMap) {
+    mmCtx.clearRect(0, 0, MM_SIZE, MM_SIZE);
+    mmCtx.drawImage(mmBase, 0, 0);
+    title(mmCtx, "OVERWORLD", "SURFACE MAP");
+    mmCtx.strokeStyle = "rgba(255,255,255,.78)"; mmCtx.lineWidth = 1;
+    mmCtx.strokeRect(10 + left / TILE, 10 + top / TILE, vw / TILE, vh / TILE);
+    for (const en of ents) if (!en.me) drawDot(mmCtx, 10 + en.x / TILE, 10 + en.y / TILE, en.e?.enemy ? "#ff5d5d" : "#8de4ff", 1.8);
+    const pin = (x,y,color,seed=0) => drawPulse(mmCtx, 10 + x / TILE, 10 + y / TILE, color, seed);
+    pin(SHOP.doorX, SHOP.doorY, "#f2b84b", 0);
+    pin(POWER_HUB.doorX, POWER_HUB.doorY, "#5ed7e8", 180);
+    pin(TRADE_HUB.doorX, TRADE_HUB.doorY, "#e6b47f", 360);
+    pin(TOKEN_CAVE.doorX, TOKEN_CAVE.doorY, "#c6e7d1", 540);
+    drawDot(mmCtx, 10 + BOB_NPC.x / TILE, 10 + BOB_NPC.y / TILE, "#f4d28c", 2.4);
+    for (const d of activeDomains) {
+      mmCtx.save(); mmCtx.strokeStyle = "rgba(180,135,255,.95)"; mmCtx.fillStyle = "rgba(145,95,220,.18)"; mmCtx.lineWidth = 1.2;
+      mmCtx.beginPath(); mmCtx.arc(10 + d[0] / TILE, 10 + d[1] / TILE, d[2] / TILE, 0, Math.PI * 2); mmCtx.fill(); mmCtx.stroke(); mmCtx.restore();
+    }
+    for (const drop of cubeDrops) drawDot(mmCtx, 10 + drop[1] / TILE, 10 + drop[2] / TILE, "#9cecff", 1.7);
+    if (globalTrader) drawPulse(mmCtx, 10 + globalTrader.x / TILE, 10 + globalTrader.y / TILE, "#ffd166", 720);
+    for (const lair of ELITE_LAIRS) drawDot(mmCtx, 10 + lair.x + .5, 10 + lair.y + .5, lair.accent, 2.2);
+    if (bossState) drawPulse(mmCtx, 10 + bossState.x / TILE, 10 + bossState.y / TILE, "#ff5b67", 900);
+    if (ready) drawDot(mmCtx, 10 + rx / TILE, 10 + ry / TILE, "#ffffff", 2.8);
+    return;
+  }
+
+  caveMmCtx.clearRect(0, 0, MM_SIZE, MM_SIZE);
+  caveMmCtx.drawImage(caveMmBase, 0, 0);
+  title(caveMmCtx, "ELDRITCH CAVERNS", "UNDERGROUND");
+  const caveX = (x) => 10 + (x / TILE - CAVE_MAP.x0) * 2;
+  const caveY = (y) => (y / TILE - CAVE_MAP.y0) * 2;
+  caveMmCtx.strokeStyle = "rgba(255,255,255,.78)"; caveMmCtx.lineWidth = 1;
+  caveMmCtx.strokeRect(caveX(left), caveY(top), (vw / TILE) * 2, (vh / TILE) * 2);
+  for (const en of ents) if (!en.me) drawDot(caveMmCtx, caveX(en.x), caveY(en.y), en.e?.enemy ? "#ff5d5d" : "#8de4ff", 2.1);
+  drawPulse(caveMmCtx, caveX(CAVE_MAP.exitX), caveY(CAVE_MAP.exitY), "#8ce5a1", 0);
+  drawPulse(caveMmCtx, caveX(CAVE_MAP.keeperX), caveY(CAVE_MAP.keeperY), "#c49aff", 360);
+  drawPulse(caveMmCtx, caveX(CAVE_MAP.bossX), caveY(CAVE_MAP.bossY), "#ff6578", 720);
+  if (ready) drawDot(caveMmCtx, caveX(rx), caveY(ry), "#ffffff", 3);
 }
 
 // ---- state ------------------------------------------------------------------
@@ -589,8 +664,8 @@ const TOUR_STOPS = [
     },
   },
   { // 17
-    title: "The Token Cave", at: () => wpx(TOKEN_CAVE.x0 + TOKEN_CAVE.w / 2, TOKEN_CAVE.y0 + TOKEN_CAVE.h / 2), w: 760,
-    copy: "The <b>Token Cave</b> is at the very top of the map and is marked CAVE on your minimap. Walk to its entrance and press <kbd>F</kbd> to enter the separate <b>Eldritch Caverns</b> map. Follow its branching paths to the Keeper sanctuary and the Cavern Warden boss arena. The Keeper's Green, Purple and Red wares are optional. This is a shared, combat-enabled area—not a safe zone—so other players can still attack you. Return to the west cave mouth and press <kbd>F</kbd> to leave.",
+    title: "The Eldritch Caverns entrance", at: () => wpx(TOKEN_CAVE.x0 + TOKEN_CAVE.w / 2, TOKEN_CAVE.y0 + TOKEN_CAVE.h / 2), w: 760,
+    copy: "The old Keeper/Vault site at the northern edge of the overworld is now a natural cave mouth, marked CAVE on your surface minimap. Walk into the opening and press <kbd>F</kbd> to enter the separate <b>Eldritch Caverns</b> map. Follow its branching paths to the Keeper sanctuary and the Cavern Warden boss arena. The Keeper's Green, Purple and Red wares are optional. This is a shared, combat-enabled area—not a safe zone—so other players can still attack you. Return to the marked west cave exit and press <kbd>F</kbd> to return to the exact overworld cave entrance.",
     draw(now) {
       const [x, y] = wpx(TOKEN_CAVE.x0 + TOKEN_CAVE.w / 2, TOKEN_CAVE.y0 + TOKEN_CAVE.h / 2);
       tourPulseRing(x, y, TOKEN_CAVE.w * TILE * 0.65, "#b8d6bd", now, 4);
@@ -631,7 +706,7 @@ const TOUR_STOPS = [
   },
   { // 21
     title: "Trading your Eldritch rewards", at: () => hubMid(TRADE_HUB), w: 950,
-    copy: "Use the <b>Friends & Trading Plaza</b> in Stonebridge to trade <b>Green, Purple and Red tokens, Elite Cubes, Apostle Keys, one-use token-ability charges and the two swords</b>. Your normal abilities and supported cosmetics can be traded there too. Red permanent titles are not trade-menu items: another player takes one by purchasing that same title from the Token Cave. Remember that a sword or title marked as unique can only have one owner at a time.",
+    copy: "Use the <b>Friends & Trading Plaza</b> in Stonebridge to trade <b>Green, Purple and Red tokens, Elite Cubes, Apostle Keys, one-use token-ability charges and the two swords</b>. Your normal abilities and supported cosmetics can be traded there too. Red permanent titles are not trade-menu items: another player takes one by purchasing that same title from the Eldritch Keeper in the Caverns. Remember that a sword or title marked as unique can only have one owner at a time.",
     draw(now) {
       tourPulseRing(TRADE_HUB.doorX, TRADE_HUB.doorY, 65, "#e6b47f", now, 4);
       tourLabel(TRADE_HUB.doorX, TRADE_HUB.y0 * TILE - 75, "FRIENDS & TRADING", "#e6b47f", 23, "tokens · cubes · keys · swords · charges");
@@ -780,7 +855,32 @@ function handle(m) {
     }
     case "tokenTargets": tokenTargets = Array.isArray(m.players)?m.players:[]; if(tokenCaveOpen)renderTokenShop(); break;
     case "tokenResult": $("tokenMessage").textContent = m.message || (m.ok ? "Done." : "That ability failed."); break;
-    case "tokenCave": if (m.on) { me.x=m.x; me.y=m.y; closeKeeperDialogue(); closeTokenCaveShop(); } else { if (Number.isFinite(m.x)) { me.x=m.x; me.y=m.y; } closeKeeperDialogue(); closeTokenCaveShop(); } break;
+    case "tokenCave": {
+      if (Number.isFinite(m.x) && Number.isFinite(m.y)) {
+        // A map transition is a teleport, not continuous movement across the
+        // world grid. Reset local interpolation and stale nearby entities so
+        // neither minimap nor camera briefly shows the previous map.
+        me.x = me.px = m.x;
+        me.y = me.py = m.y;
+        err.x = err.y = 0;
+        // Discard prediction buffers from the previous map, but keep the
+        // server-authoritative cooldown clocks intact across the transition.
+        pending = [];
+        outbox = [];
+        wantAtk = 0;
+        keys.clear();
+        touch.id = null; touch.dx = 0; touch.dy = 0;
+        remote.clear();
+        effects = [];
+        hitAt.clear();
+        activeDomains = [];
+        cubeDrops = [];
+        globalTrader = null;
+      }
+      closeKeeperDialogue();
+      closeTokenCaveShop();
+      break;
+    }
     case "powerResult": if (tokenCaveOpen) { $("tokenMessage").textContent=m.message||""; } else if (powerShop.isOpen() || powerShop.isTraderOpen()) powerShop.showResult(!!m.ok, m.message); else { const toast = $("toast"); toast.textContent = m.message || (m.ok ? "Done." : "That action could not be completed."); toast.hidden = false; clearTimeout(handle.tt); handle.tt = setTimeout(() => { toast.hidden = true; }, 5200); } break;
     case "error": banner(m.m); break;
   }
@@ -1292,6 +1392,39 @@ function drawTradeSign(now) {
   ctx.lineWidth = 2; ctx.strokeStyle = "#57351f"; ctx.stroke();
 }
 
+function drawEldritchCaveEntrance(now) {
+  const x = TOKEN_CAVE.doorX, y = TOKEN_CAVE.doorY + 2;
+  const pulse = 0.65 + Math.sin(now / 430) * 0.12;
+  ctx.save();
+  // Purple light spills out from the dark opening, with a heavy stone arch
+  // embedded in the cliff at the old Keeper location.
+  const glow = ctx.createRadialGradient(x, y - 24, 8, x, y - 24, 112);
+  glow.addColorStop(0, `rgba(150,91,214,${0.28 * pulse})`);
+  glow.addColorStop(1, "rgba(73,48,105,0)");
+  ctx.fillStyle = glow; ctx.beginPath(); ctx.ellipse(x, y - 18, 112, 84, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = "#0b0b12";
+  ctx.beginPath(); ctx.moveTo(x - 76, y + 3); ctx.lineTo(x - 64, y - 54);
+  ctx.quadraticCurveTo(x, y - 126, x + 64, y - 54); ctx.lineTo(x + 76, y + 3); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = "#777681"; ctx.lineWidth = 13; ctx.lineJoin = "round";
+  ctx.beginPath(); ctx.moveTo(x - 82, y + 5); ctx.lineTo(x - 70, y - 53);
+  ctx.quadraticCurveTo(x, y - 139, x + 70, y - 53); ctx.lineTo(x + 82, y + 5); ctx.stroke();
+  ctx.strokeStyle = "#292b36"; ctx.lineWidth = 6;
+  ctx.beginPath(); ctx.moveTo(x - 68, y + 3); ctx.lineTo(x - 58, y - 48);
+  ctx.quadraticCurveTo(x, y - 114, x + 58, y - 48); ctx.lineTo(x + 68, y + 3); ctx.stroke();
+  for (const side of [-1, 1]) {
+    ctx.fillStyle = side < 0 ? "#9a75c7" : "#7bc8b2";
+    ctx.shadowColor = ctx.fillStyle; ctx.shadowBlur = 15;
+    ctx.beginPath(); ctx.moveTo(x + side * 87, y - 12); ctx.lineTo(x + side * 101, y - 42); ctx.lineTo(x + side * 94, y + 1); ctx.closePath(); ctx.fill();
+  }
+  ctx.shadowBlur = 0;
+  ctx.textAlign = "center"; ctx.font = "bold 17px Outfit,system-ui";
+  ctx.fillStyle = "#e5d4ff"; ctx.shadowColor = "#7b4da5"; ctx.shadowBlur = 10;
+  ctx.fillText("ELDRITCH CAVERNS", x, y - 151);
+  ctx.shadowBlur = 0; ctx.font = "bold 10px Outfit,system-ui"; ctx.fillStyle = "#efe3ff";
+  ctx.fillText("A WORLD BENEATH THE SURFACE", x, y - 135);
+  ctx.restore();
+}
+
 function drawPlayer(x, y, name, hue, hp, maxHp, isMe, fx, fy, flash, look, now, kind = "player", spawnProtected = false, phase = 1) {
   const eliteAlly = kind === "minion" && / Ally$/.test(name);
   const eliteBaseName = eliteAlly ? name.replace(/ Ally$/, "") : name;
@@ -1642,16 +1775,18 @@ function render(now, alpha) {
   if (tourCam) s = tourCam.s;
   const S = s * dpr;
   const vw = cssW / s, vh = cssH / s;
-  const worldW = MAP_W * TILE, worldH = MAP_H * TILE;
+  const inCaveMap = insideTokenCave(me.x, me.y);
+  const mapBounds = inCaveMap ? CAVE_MAP : { x0: 0, y0: 0, w: MAIN_MAP_W + 10, h: MAP_H };
+  const mapLeft = mapBounds.x0 * TILE, mapTop = mapBounds.y0 * TILE;
+  const mapWidth = mapBounds.w * TILE, mapHeight = mapBounds.h * TILE;
+  const mapRight = mapLeft + mapWidth, mapBottom = mapTop + mapHeight;
 
   // my rendered position (smoothed)
   const rx = me.px + (me.x - me.px) * alpha + err.x;
   const ry = me.py + (me.y - me.py) * alpha + err.y;
 
-  let cx = Math.min(Math.max(rx, vw / 2), worldW - vw / 2);
-  let cy = Math.min(Math.max(ry, vh / 2), worldH - vh / 2);
-  if (vw >= worldW) cx = worldW / 2;
-  if (vh >= worldH) cy = worldH / 2;
+  let cx = vw >= mapWidth ? mapLeft + mapWidth / 2 : Math.min(Math.max(rx, mapLeft + vw / 2), mapRight - vw / 2);
+  let cy = vh >= mapHeight ? mapTop + mapHeight / 2 : Math.min(Math.max(ry, mapTop + vh / 2), mapBottom - vh / 2);
   if (tourCam) { cx = tourCam.x; cy = tourCam.y; } // the tutorial flies the camera freely
   if (now < shakeUntil) { const strength=(shakeUntil-now)/1000*9; cx += (Math.random()-.5)*strength; cy += (Math.random()-.5)*strength; }
   const left = cx - vw / 2, top = cy - vh / 2;
@@ -1661,9 +1796,13 @@ function render(now, alpha) {
   ctx.fillStyle = "#0b1519";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.setTransform(S, 0, 0, S, -Math.round(left * S), -Math.round(top * S));
+  // Clip rendering to the active world so the remote Caverns coordinates can
+  // never peek in at the edge of the surface camera (or vice versa).
+  ctx.save();
+  ctx.beginPath(); ctx.rect(mapLeft, mapTop, mapWidth, mapHeight); ctx.clip();
 
-  const x0 = Math.max(0, Math.floor(left / TILE)), x1 = Math.min(MAP_W - 1, Math.floor((left + vw) / TILE));
-  const y0 = Math.max(0, Math.floor(top / TILE)), y1 = Math.min(MAP_H - 1, Math.floor((top + vh) / TILE));
+  const x0 = Math.max(mapBounds.x0, Math.floor(left / TILE)), x1 = Math.min(mapBounds.x0 + mapBounds.w - 1, Math.floor((left + vw) / TILE));
+  const y0 = Math.max(mapBounds.y0, Math.floor(top / TILE)), y1 = Math.min(mapBounds.y0 + mapBounds.h - 1, Math.floor((top + vh) / TILE));
 
   // pass 1: cached static ground. Decorative and depth-sorted objects remain
   // dynamic, so the visual layering and gameplay are unchanged.
@@ -1711,8 +1850,9 @@ function render(now, alpha) {
   }
   ents.sort((a, b) => a.y - b.y);
   let ei = 0;
-  if (CAVE_MAP.keeperX < left+vw && CAVE_MAP.keeperX > left && CAVE_MAP.keeperY < top+vh && CAVE_MAP.keeperY > top) { drawPlayer(CAVE_MAP.keeperX,CAVE_MAP.keeperY-3,"Eldritch Keeper",135,100,100,false,0,1,0,undefined,now,"tokenShopkeeper"); ctx.save(); ctx.fillStyle="#c5f0cc"; ctx.font="bold 13px Outfit,system-ui"; ctx.textAlign="center"; ctx.fillText("KEEPER SANCTUARY",CAVE_MAP.keeperX,CAVE_MAP.keeperY-46); ctx.restore(); }
-  const rowStart = Math.max(0, y0 - 2), rowEnd = Math.min(MAP_H - 1, y1 + 2);
+  if (!inCaveMap && TOKEN_CAVE.centerX < left + vw && TOKEN_CAVE.centerX > left && TOKEN_CAVE.centerY < top + vh && TOKEN_CAVE.centerY > top) drawEldritchCaveEntrance(now);
+  if (inCaveMap && CAVE_MAP.keeperX < left+vw && CAVE_MAP.keeperX > left && CAVE_MAP.keeperY < top+vh && CAVE_MAP.keeperY > top) { drawPlayer(CAVE_MAP.keeperX,CAVE_MAP.keeperY-3,"Eldritch Keeper",135,100,100,false,0,1,0,undefined,now,"tokenShopkeeper"); ctx.save(); ctx.fillStyle="#c5f0cc"; ctx.font="bold 13px Outfit,system-ui"; ctx.textAlign="center"; ctx.fillText("KEEPER SANCTUARY",CAVE_MAP.keeperX,CAVE_MAP.keeperY-46); ctx.restore(); }
+  const rowStart = Math.max(mapBounds.y0, y0 - 2), rowEnd = Math.min(mapBounds.y0 + mapBounds.h - 1, y1 + 2);
   const drawEnt = (en) => {
     if (en.me) drawPlayer(en.x, en.y, (stats ? `Lv ${levelOf(stats.xp)} ` : "") + myName(), 205, me.hp, me.maxHp, true, me.fx, me.fy, flashOf(me.id, st), shop.myLook(), now, theOneIds.has(me.id)?"theOne":"player", (me.pvpSpawnProtectedMs > 0 || me.npcSpawnSafe));
     else {
@@ -1757,61 +1897,9 @@ function render(now, alpha) {
 
   drawTour(now);
 
-  // minimap
-  mmCtx.clearRect(0, 0, 140, 140);
-  mmCtx.drawImage(mmBase, 0, 0);
-  mmCtx.strokeStyle = "rgba(255,255,255,.7)";
-  mmCtx.lineWidth = 1;
-  mmCtx.strokeRect(left / TILE, top / TILE, vw / TILE, vh / TILE);
-  mmCtx.fillStyle = "#ff5d5d";
-  for (const en of ents) if (!en.me) mmCtx.fillRect(en.x / TILE - 1.5, en.y / TILE - 1.5, 3, 3);
-  { // the shop's pin: gold, with a pulsing ring so it's easy to find
-    const px = SHOP.x0 + SHOP.w / 2, py = SHOP.y0 - 1, k = (now % 1400) / 1400;
-    mmCtx.strokeStyle = `rgba(242,184,75,${1 - k})`; mmCtx.lineWidth = 1.5;
-    mmCtx.beginPath(); mmCtx.arc(px, py - 3, 4 + k * 8, 0, Math.PI * 2); mmCtx.stroke();
-    mmCtx.fillStyle = "#f2b84b"; mmCtx.strokeStyle = "#231a05"; mmCtx.lineWidth = 1.2;
-    mmCtx.beginPath(); mmCtx.arc(px, py - 4, 3.6, 0, Math.PI * 2); mmCtx.moveTo(px - 2.6, py - 2); mmCtx.lineTo(px, py + 1.5); mmCtx.lineTo(px + 2.6, py - 2); mmCtx.fill(); mmCtx.stroke();
-  }
-  { // the separate Power Plaza pin in Brightwater
-    const px = POWER_HUB.x0 + POWER_HUB.w / 2, py = POWER_HUB.y0 - 1, k = (now % 1500) / 1500;
-    mmCtx.strokeStyle = `rgba(94,215,232,${1 - k})`; mmCtx.lineWidth = 1.5;
-    mmCtx.beginPath(); mmCtx.arc(px, py - 3, 4 + k * 8, 0, Math.PI * 2); mmCtx.stroke();
-    mmCtx.fillStyle = "#5ed7e8"; mmCtx.strokeStyle = "#082d39"; mmCtx.lineWidth = 1.2;
-    mmCtx.beginPath(); mmCtx.arc(px, py - 4, 3.6, 0, Math.PI * 2); mmCtx.moveTo(px - 2.6, py - 2); mmCtx.lineTo(px, py + 1.5); mmCtx.lineTo(px + 2.6, py - 2); mmCtx.fill(); mmCtx.stroke();
-  }
-  { // Friends & Trading Plaza pin in Stonebridge
-    const px = TRADE_HUB.x0 + TRADE_HUB.w / 2, py = TRADE_HUB.y0 - 1, k = (now % 1600) / 1600;
-    mmCtx.strokeStyle = `rgba(230,180,127,${1 - k})`; mmCtx.lineWidth = 1.5;
-    mmCtx.beginPath(); mmCtx.arc(px, py - 3, 4 + k * 8, 0, Math.PI * 2); mmCtx.stroke();
-    mmCtx.fillStyle = "#e6b47f"; mmCtx.strokeStyle = "#57351f"; mmCtx.lineWidth = 1.2;
-    mmCtx.beginPath(); mmCtx.arc(px, py - 4, 3.6, 0, Math.PI * 2); mmCtx.moveTo(px - 2.6, py - 2); mmCtx.lineTo(px, py + 1.5); mmCtx.lineTo(px + 2.6, py - 2); mmCtx.fill(); mmCtx.stroke();
-  }
-  for (const d of activeDomains) { mmCtx.save(); mmCtx.strokeStyle="rgba(180,135,255,.95)"; mmCtx.fillStyle="rgba(145,95,220,.18)"; mmCtx.lineWidth=1.5; mmCtx.beginPath(); mmCtx.arc(d[0]/TILE,d[1]/TILE,d[2]/TILE,0,Math.PI*2); mmCtx.fill(); mmCtx.stroke(); mmCtx.restore(); }
-  { mmCtx.fillStyle="#b9d7bf"; mmCtx.strokeStyle="#213c2a"; mmCtx.lineWidth=1.2; mmCtx.beginPath(); mmCtx.arc(70,8,3.2,0,Math.PI*2); mmCtx.fill(); mmCtx.stroke(); mmCtx.font="bold 8px Outfit"; mmCtx.fillStyle="#f0fff1"; mmCtx.fillText("CAVE",73,8); }
-  { mmCtx.fillStyle="#a78bfa"; mmCtx.font="bold 6px Outfit"; mmCtx.fillText("ELDRITCH CAVERNS",CAVE_MAP.x0+25,CAVE_MAP.y0+4); }
-  { const bx=BOB_NPC.x/TILE, by=BOB_NPC.y/TILE; mmCtx.fillStyle="#f4d28c"; mmCtx.strokeStyle="#3c2c1b"; mmCtx.lineWidth=1; mmCtx.beginPath(); mmCtx.arc(bx,by,2.1,0,Math.PI*2); mmCtx.fill(); mmCtx.stroke(); mmCtx.font="bold 6px Outfit"; mmCtx.fillStyle="#fff0cf"; mmCtx.fillText(bobState==="kid"?"BOB'S KID":"BOB",bx+3,by-2); }
-  for (const drop of cubeDrops) { mmCtx.fillStyle = "#9cecff"; mmCtx.fillRect(drop[1] / TILE - 1.5, drop[2] / TILE - 1.5, 3, 3); }
-  if (globalTrader) {
-    const tx = globalTrader.x / TILE, ty = globalTrader.y / TILE;
-    const pulse = 1 + Math.sin(now / 130) * .25;
-    mmCtx.save(); mmCtx.fillStyle = "#ffd166"; mmCtx.strokeStyle = "#4a2c08"; mmCtx.lineWidth = 1.5;
-    mmCtx.beginPath(); mmCtx.arc(tx, ty, 3.2 * pulse, 0, Math.PI * 2); mmCtx.fill(); mmCtx.stroke(); mmCtx.restore();
-  }
-  for (const lair of ELITE_LAIRS) {
-    const lx = lair.x + 0.5, ly = lair.y + 0.5;
-    mmCtx.fillStyle = lair.accent; mmCtx.strokeStyle = "#111820"; mmCtx.lineWidth = 1;
-    mmCtx.beginPath(); mmCtx.arc(lx, ly, 2.7, 0, Math.PI * 2); mmCtx.fill(); mmCtx.stroke();
-  }
-  if (bossState) {
-    const bx = bossState.x / TILE, by = bossState.y / TILE;
-    const pulse = 1 + Math.sin(now / 180) * 0.2;
-    mmCtx.save(); mmCtx.fillStyle = "#ff5b67"; mmCtx.strokeStyle = "#ffe39b"; mmCtx.lineWidth = 1.5;
-    mmCtx.beginPath(); mmCtx.arc(bx, by, 4 * pulse, 0, Math.PI * 2); mmCtx.fill(); mmCtx.stroke(); mmCtx.restore();
-  }
-  if (ready) {
-    mmCtx.fillStyle = "#fff";
-    mmCtx.fillRect(rx / TILE - 2, ry / TILE - 2, 4, 4);
-  }
+  // Switch between independent surface and cavern minimaps.
+  ctx.restore(); // release the active-map world clip before drawing the UI minimap
+  drawMinimaps({ inCaveMap, now, left, top, vw, vh, rx, ry, ents });
   const inAnyShop = shop.isOpen() || powerShop.isOpen() || powerShop.isTraderOpen() || social.isOpen() || tokenCaveOpen || keeperDialogueOpen || bobDialogueOpen;
   const near = ready && !inAnyShop && nearShopDoor(me.x, me.y);
   if (near !== nearShown) { nearShown = near; $("enterPrompt").hidden = !near; }
@@ -1834,7 +1922,7 @@ function render(now, alpha) {
 let nearShown = false, nearPowerShown = false, nearTradeShown = false;
 const myName = () => user.displayName || String(user.email || "You").split("@")[0];
 
-// ---- Eldritch token cave ----------------------------------------------------------
+// ---- Eldritch Caverns and token wares ---------------------------------------------
 let tokenTab = "green", tokenCaveOpen = false, keeperDialogueOpen = false, tokenBindCapture = null, tokenTargets = [], tokenTargetId = 0, tokenInventory = { tokens: { green: 0, purple: 0, red: 0 }, swords: {}, tokenAbilities: [], tokenBindings: {}, permanent: [], theOneUsedDay:"", theOneUntil:0 };
 const tokenItems = {
   green: [

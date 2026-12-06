@@ -5,7 +5,7 @@
 // the copy in server/src/shared MUST stay identical.
 // ============================================================================
 
-export const WORLD_VERSION = 30; // ACT daily resets and protected tutorial
+export const WORLD_VERSION = 31; // separate Eldritch Caverns map and minimap
 // ---- levels (from XP) ------------------------------------------------------------
 // Total XP needed to REACH a level: level 1 = 0, level 2 = 100, level 3 = 300, level 4 = 600, level 5 = 1000...
 // (each level needs 100 more XP than the one before: 4 kills, then 8, then 12...)
@@ -123,12 +123,13 @@ export function nearTradeHubDoor(x, y) {
   return Math.hypot(x - TRADE_HUB.doorX, y - TRADE_HUB.doorY) <= TRADE_HUB.range;
 }
 
-// Token cave: a distinct combat-enabled area at the northern edge of the map.
+// The natural cave mouth replaces the old Eldritch Keeper/Vault location in the
+// overworld. Pressing F here teleports into the separate Caverns map.
 export const TOKEN_CAVE = Object.freeze({ x0: 63, y0: 3, w: 14, h: 10, doorX: 70.5 * TILE, doorY: 12.5 * TILE,
   centerX: 70 * TILE, centerY: 8 * TILE, radius: 7 * TILE, entryRange: 76 });
-// A physically separate underground map carved into an isolated region of the
-// same world grid. It shares the existing GameRoom/WebSocket and is far outside
-// overworld AOI, so players in the two regions do not receive each other's actors.
+// The Caverns are a separate map region inside the same Durable Object world
+// grid. Coordinates are intentionally isolated from the surface map and are
+// rendered with their own camera bounds and minimap.
 export const CAVE_MAP = Object.freeze({
   x0: 150, y0: 30, w: 70, h: 80,
   entranceX: 156.5 * TILE, entranceY: 70.5 * TILE,
@@ -142,7 +143,7 @@ export const CAVE_ENEMY_SPAWNS = Object.freeze([
   [190.5*TILE, 87.5*TILE], [199.5*TILE, 63.5*TILE],
 ]);
 export function nearTokenCaveDoor(x, y) { return Math.hypot(x - TOKEN_CAVE.doorX, y - TOKEN_CAVE.doorY) <= TOKEN_CAVE.entryRange; }
-export function insideTokenCave(x, y) { const inNew = x >= (CAVE_MAP.x0 + 1) * TILE && x <= (CAVE_MAP.x0 + CAVE_MAP.w - 1) * TILE && y >= (CAVE_MAP.y0 + 1) * TILE && y <= (CAVE_MAP.y0 + CAVE_MAP.h - 1) * TILE; const inLegacyVestibule = x >= (TOKEN_CAVE.x0 + 1) * TILE && x <= (TOKEN_CAVE.x0 + TOKEN_CAVE.w - 1) * TILE && y >= (TOKEN_CAVE.y0 + 1) * TILE && y <= (TOKEN_CAVE.y0 + TOKEN_CAVE.h - 1) * TILE; return inNew || inLegacyVestibule; }
+export function insideTokenCave(x, y) { return x >= (CAVE_MAP.x0 + 1) * TILE && x <= (CAVE_MAP.x0 + CAVE_MAP.w - 1) * TILE && y >= (CAVE_MAP.y0 + 1) * TILE && y <= (CAVE_MAP.y0 + CAVE_MAP.h - 1) * TILE; }
 export function nearTokenCaveExit(x, y) { return insideTokenCave(x,y) && Math.hypot(x-CAVE_MAP.exitX,y-CAVE_MAP.exitY) <= CAVE_MAP.exitRange; }
 
 // ---- deterministic random helpers (no Math.random so both sides match) -----
@@ -238,18 +239,22 @@ export function generateWorld() {
     }
   }
 
-  // 2e) Token Cave at the top of the map. It remains a normal combat area;
-  // only the shop interaction is an overlay, not a safe/invisible shop instance.
+  // 2e) Natural Eldritch cave mouth at the exact overworld location where the
+  // Keeper/Vault used to stand. This is an entrance landmark, not a second room.
+  // The player walks up to the open south-facing mouth and is teleported into
+  // the remote Caverns map by the existing GameRoom connection.
   for (let py = 0; py < TOKEN_CAVE.h; py++) for (let px = 0; px < TOKEN_CAVE.w; px++) {
     const tx = TOKEN_CAVE.x0 + px, ty = TOKEN_CAVE.y0 + py;
     const edge = px === 0 || py === 0 || px === TOKEN_CAVE.w - 1 || py === TOKEN_CAVE.h - 1;
-    const door = py === TOKEN_CAVE.h - 1 && px >= 6 && px <= 7;
-    set(tx, ty, edge && !door ? T.ROCK : T.ARENA_FLOOR);
-    if (door) set(tx,ty,T.PATH);
+    const mouth = py === TOKEN_CAVE.h - 1 && px >= 5 && px <= 8;
+    set(tx, ty, edge && !mouth ? T.CAVE_WALL : T.CAVE_FLOOR);
   }
+  // A short worn path leads from the overworld up to the mouth.
+  for (let ty = TOKEN_CAVE.y0 + TOKEN_CAVE.h; ty <= TOKEN_CAVE.y0 + TOKEN_CAVE.h + 3; ty++)
+    for (let tx = TOKEN_CAVE.x0 + 5; tx <= TOKEN_CAVE.x0 + 8; tx++) set(tx, ty, T.PATH);
 
-  // 2f) isolated Eldritch Caverns region. The ten-tile rock belt separates it
-  // from the overworld; the only entrance is the cave mouth at the west edge.
+  // 2f) isolated Eldritch Caverns map. The rock belt separates it from the
+  // surface coordinates; transitions happen at the old Keeper site, not by walking here.
   for (let y = 0; y < MAP_H; y++) for (let x = MAIN_MAP_W; x < MAP_W; x++) set(x, y, T.CAVE_WALL);
   const caveFloor = (x0,y0,x1,y1) => { for(let y=y0;y<=y1;y++) for(let x=x0;x<=x1;x++) set(x,y,T.CAVE_FLOOR); };
   // Main tunnel and broad central sanctuary.
