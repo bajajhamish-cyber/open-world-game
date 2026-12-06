@@ -74,16 +74,17 @@
     <div class="shopRoom bobDialogueRoom"><header><h2 id="bobDialogueTitle">Bob</h2><button id="bobDialogueClose" type="button">Close <kbd>Esc</kbd></button></header><p id="bobDialogueText">Hi!</p></div>
   </section>
   <section id="bobCutscene" hidden aria-label="Bob story cutscene">
-    <div class="bobScene">
-      <div class="bobHouse">⌂<span>HOME</span></div>
-      <div class="bobScenePlayer cubeFigure"><i></i><b></b><em class="bobSword"></em></div>
-      <div class="bobSceneBob cubeFigure"><i></i><b></b><em class="bobWound"></em></div>
-      <div class="bobSceneKid cubeFigure"><i></i><b></b></div>
-      <div class="bobSceneSlash"></div>
-      <div class="bobSceneShade"></div>
+    <div class="bobScene" aria-hidden="true">
+      <div class="bobWorld">
+        <div class="bobGround"></div>
+        <div class="bobHouse3d"><div class="bobHouseWall"></div><div class="bobDoor"><span></span></div><div class="bobHouseRoof"></div></div>
+        <div class="bobScenePlayer cubeFigure"><i></i><b></b></div>
+        <div class="bobSceneBob cubeFigure"><i></i><b></b><em class="bobWound"></em><em class="bobSwordThrough"><span></span></em></div>
+        <div class="bobSceneKid cubeFigure"><i></i><b></b><small>Bob's child</small></div>
+        <div class="bobSceneShade"></div>
+      </div>
     </div>
-    <p id="bobCutsceneCaption">You strike Bob.</p>
-    <button id="bobCutsceneSkip" type="button">Skip cutscene</button>
+    <button id="bobCutsceneSkip" type="button">Skip</button>
   </section>
   <section id="keeperDialogue" hidden role="dialog" aria-modal="true" aria-labelledby="keeperDialogueTitle">
     <div class="shopRoom keeperRoom">

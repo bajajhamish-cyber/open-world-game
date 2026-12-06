@@ -1979,22 +1979,14 @@ function playBobCutscene() {
   const el=$("bobCutscene"); if(!el) return;
   closeBobDialogue();
   el.hidden=false; el.classList.remove("play"); void el.offsetWidth; el.classList.add("play");
-  const caption=$("bobCutsceneCaption");
-  const lines=[
-    "The sound of the strike fades.",
-    "Bob lowers his eyes. His hand trembles as he sees the wound.",
-    "The sword is still in your hand. Neither of you moves.",
-    "Bob looks up at you — not with anger, but disbelief.",
-    "A small voice calls from the house. Bob turns toward it.",
-    "His child steps outside. The moment stretches, painfully quiet.",
-    "Some things cannot be taken back."
-  ];
-  let i=0, timer=null; caption.textContent=lines[0];
+  // Five deliberate camera framings: establishing shot, player-side, wound close-up,
+  // over-the-shoulder view of the house, then the child emerging through the door.
+  let timer=null;
   const finish=()=>{ if(timer) clearTimeout(timer); el.hidden=true; el.classList.remove("play"); };
-  const step=()=>{ i++; if(i>=lines.length){ finish(); return; } caption.textContent=lines[i]; timer=setTimeout(step, [0,1,2,3,4,5,6][i]===4?2100:1650); };
-  timer=setTimeout(step,1900);
   el._finishBobCutscene=finish;
+  timer=setTimeout(finish,14000);
 }
+
 $("bobDialogueClose")?.addEventListener("click",closeBobDialogue);
 $("talkBobBtn")?.addEventListener("click",openBobDialogue);
 $("bobCutsceneSkip")?.addEventListener("click",()=>{ const el=$("bobCutscene"); if(el?._finishBobCutscene) el._finishBobCutscene(); else if(el) el.hidden=true; });
