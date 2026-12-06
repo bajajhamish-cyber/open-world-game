@@ -5,7 +5,7 @@
 // the copy in server/src/shared MUST stay identical.
 // ============================================================================
 
-export const WORLD_VERSION = 29; // ACT daily resets and protected tutorial
+export const WORLD_VERSION = 30; // ACT daily resets and protected tutorial
 // ---- levels (from XP) ------------------------------------------------------------
 // Total XP needed to REACH a level: level 1 = 0, level 2 = 100, level 3 = 300, level 4 = 600, level 5 = 1000...
 // (each level needs 100 more XP than the one before: 4 kills, then 8, then 12...)
@@ -15,7 +15,8 @@ export function levelOf(xp) { let L = 1; while (xp >= xpForLevel(L + 1)) L++; re
 export const WORLD_SEED = 1337;
 
 export const TILE = 32; // pixels per tile
-export const MAP_W = 140; // tiles
+export const MAIN_MAP_W = 140; // original overworld width
+export const MAP_W = 220; // includes the isolated Eldritch Caverns region
 export const MAP_H = 140;
 
 export const STEP = 1 / 60; // one movement step = 1/60 s (client and server)
@@ -39,7 +40,7 @@ export const WINDUP_MS = 500;       // red warning flash before E or Q lands (da
 export const T = {
   GRASS: 0, PATH: 1, ROAD: 2, TREE: 3, ROCK: 4, BUILDING: 5, FOUNTAIN: 6,
   SHOP: 7, SHOP_DOOR: 8, POWER_HUB: 9, POWER_DOOR: 10, TRADE_HUB: 11, TRADE_DOOR: 12,
-  ARENA_FLOOR: 13, ARENA_RING: 14, ARENA_PILLAR: 15,
+  ARENA_FLOOR: 13, ARENA_RING: 14, ARENA_PILLAR: 15, CAVE_FLOOR: 16, CAVE_WALL: 17,
 };
 // Only obstacle/building tiles block movement; arena floors and rings are walkable.
 
@@ -125,8 +126,24 @@ export function nearTradeHubDoor(x, y) {
 // Token cave: a distinct combat-enabled area at the northern edge of the map.
 export const TOKEN_CAVE = Object.freeze({ x0: 63, y0: 3, w: 14, h: 10, doorX: 70.5 * TILE, doorY: 12.5 * TILE,
   centerX: 70 * TILE, centerY: 8 * TILE, radius: 7 * TILE, entryRange: 76 });
+// A physically separate underground map carved into an isolated region of the
+// same world grid. It shares the existing GameRoom/WebSocket and is far outside
+// overworld AOI, so players in the two regions do not receive each other's actors.
+export const CAVE_MAP = Object.freeze({
+  x0: 150, y0: 30, w: 70, h: 80,
+  entranceX: 156.5 * TILE, entranceY: 70.5 * TILE,
+  exitX: 151.5 * TILE, exitY: 70.5 * TILE, exitRange: 78,
+  keeperX: 180 * TILE, keeperY: 70 * TILE,
+  bossX: 207 * TILE, bossY: 70 * TILE,
+});
+export const BOB_NPC = Object.freeze({ x: (CITIES[0].x + 10.5) * TILE, y: (CITIES[0].y + 20.5) * TILE, houseX: (CITIES[0].x + 6.5) * TILE, houseY: (CITIES[0].y + 24.5) * TILE });
+export const CAVE_ENEMY_SPAWNS = Object.freeze([
+  [164.5*TILE, 53.5*TILE], [169.5*TILE, 87.5*TILE], [187.5*TILE, 53.5*TILE],
+  [190.5*TILE, 87.5*TILE], [199.5*TILE, 63.5*TILE],
+]);
 export function nearTokenCaveDoor(x, y) { return Math.hypot(x - TOKEN_CAVE.doorX, y - TOKEN_CAVE.doorY) <= TOKEN_CAVE.entryRange; }
-export function insideTokenCave(x, y) { return x >= (TOKEN_CAVE.x0 + 1) * TILE && x <= (TOKEN_CAVE.x0 + TOKEN_CAVE.w - 1) * TILE && y >= (TOKEN_CAVE.y0 + 1) * TILE && y <= (TOKEN_CAVE.y0 + TOKEN_CAVE.h - 1) * TILE; }
+export function insideTokenCave(x, y) { const inNew = x >= (CAVE_MAP.x0 + 1) * TILE && x <= (CAVE_MAP.x0 + CAVE_MAP.w - 1) * TILE && y >= (CAVE_MAP.y0 + 1) * TILE && y <= (CAVE_MAP.y0 + CAVE_MAP.h - 1) * TILE; const inLegacyVestibule = x >= (TOKEN_CAVE.x0 + 1) * TILE && x <= (TOKEN_CAVE.x0 + TOKEN_CAVE.w - 1) * TILE && y >= (TOKEN_CAVE.y0 + 1) * TILE && y <= (TOKEN_CAVE.y0 + TOKEN_CAVE.h - 1) * TILE; return inNew || inLegacyVestibule; }
+export function nearTokenCaveExit(x, y) { return insideTokenCave(x,y) && Math.hypot(x-CAVE_MAP.exitX,y-CAVE_MAP.exitY) <= CAVE_MAP.exitRange; }
 
 // ---- deterministic random helpers (no Math.random so both sides match) -----
 function hash2(x, y, seed) {
@@ -231,6 +248,25 @@ export function generateWorld() {
     if (door) set(tx,ty,T.PATH);
   }
 
+  // 2f) isolated Eldritch Caverns region. The ten-tile rock belt separates it
+  // from the overworld; the only entrance is the cave mouth at the west edge.
+  for (let y = 0; y < MAP_H; y++) for (let x = MAIN_MAP_W; x < MAP_W; x++) set(x, y, T.CAVE_WALL);
+  const caveFloor = (x0,y0,x1,y1) => { for(let y=y0;y<=y1;y++) for(let x=x0;x<=x1;x++) set(x,y,T.CAVE_FLOOR); };
+  // Main tunnel and broad central sanctuary.
+  caveFloor(150,68,178,72); caveFloor(168,61,190,79); caveFloor(178,64,188,76);
+  // Northern and southern branching paths with chambers.
+  caveFloor(164,49,168,68); caveFloor(164,49,193,53); caveFloor(190,43,212,59);
+  caveFloor(164,72,168,91); caveFloor(164,87,193,91); caveFloor(190,81,212,97);
+  // Large boss arena at the far end, connected by a narrow approach.
+  caveFloor(188,68,219,72); caveFloor(198,59,217,81);
+  // A few natural pillars and boulder clusters create cover without blocking routes.
+  for (const [x,y] of [[160,65],[160,76],[173,57],[173,83],[184,48],[184,93],[194,55],[194,85],[213,62],[213,78],[205,65],[205,75]]) set(x,y,T.CAVE_WALL);
+  // Open the entrance through the western wall and mark the interior threshold.
+  for(let y=69;y<=71;y++) set(150,y,T.CAVE_FLOOR);
+  set(151,70,T.CAVE_FLOOR); set(152,70,T.CAVE_FLOOR);
+  // The keeper sanctuary is kept open and safe to stand in, but remains PvP/combat enabled.
+  caveFloor(176,66,184,74);
+
   // 3) wilderness: forests and rocky patches on open grass (never on cities/roads)
   for (let y = 0; y < MAP_H; y++) {
     for (let x = 0; x < MAP_W; x++) {
@@ -307,7 +343,7 @@ export function setEliteArenasEnabled(world, enabled) {
     // The Elder arena is created only for the active boss encounter. Before
     // summoning, these central tiles remain ordinary terrain like the rest
     // of the map.
-    const cx = Math.floor(MAP_W / 2), cy = Math.floor(MAP_H / 2);
+    const cx = Math.floor(MAIN_MAP_W / 2), cy = Math.floor(MAP_H / 2);
     for (let dy = -18; dy <= 18; dy++) for (let dx = -18; dx <= 18; dx++) {
       const distance = Math.hypot(dx, dy), tx = cx + dx, ty = cy + dy;
       if (tx < 1 || ty < 1 || tx >= MAP_W - 1 || ty >= MAP_H - 1) continue;
@@ -329,7 +365,7 @@ export function setEliteArenasEnabled(world, enabled) {
 function solidAt(world, tx, ty) {
   if (tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H) return true; // map edge is a wall
   const tile = world.tiles[ty * MAP_W + tx];
-  return tile === T.TREE || tile === T.ROCK || tile === T.BUILDING || tile === T.FOUNTAIN ||
+  return tile === T.TREE || tile === T.ROCK || tile === T.CAVE_WALL || tile === T.BUILDING || tile === T.FOUNTAIN ||
     tile === T.SHOP || tile === T.SHOP_DOOR || tile === T.POWER_HUB || tile === T.POWER_DOOR ||
     tile === T.TRADE_HUB || tile === T.TRADE_DOOR || tile === T.ARENA_PILLAR;
 }

@@ -1,6 +1,6 @@
 import {
-  TILE, MAP_W, MAP_H, STEP, RADIUS, T, WORLD_VERSION, levelOf, xpForLevel, generateWorld, setEliteArenasEnabled, moveStep, SHOP, nearShopDoor, ELITE_LAIRS, CITIES, ELITE_ARENA_ENTER_RADIUS, ELITE_ARENA_LOCK_RADIUS,
-  E_ARC, E_RANGE, E_COOLDOWN_MS, E_ACTIVE_MS, Q_ANGLE, Q_RANGE, Q_COOLDOWN_MS, WINDUP_MS, POWER_HUB, nearPowerHubDoor, TRADE_HUB, nearTradeHubDoor, TOKEN_CAVE, nearTokenCaveDoor, insideTokenCave,
+  TILE, MAP_W, MAIN_MAP_W, MAP_H, STEP, RADIUS, T, WORLD_VERSION, levelOf, xpForLevel, generateWorld, setEliteArenasEnabled, moveStep, SHOP, nearShopDoor, ELITE_LAIRS, CITIES, ELITE_ARENA_ENTER_RADIUS, ELITE_ARENA_LOCK_RADIUS,
+  E_ARC, E_RANGE, E_COOLDOWN_MS, E_ACTIVE_MS, Q_ANGLE, Q_RANGE, Q_COOLDOWN_MS, WINDUP_MS, POWER_HUB, nearPowerHubDoor, TRADE_HUB, nearTradeHubDoor, TOKEN_CAVE, CAVE_MAP, BOB_NPC, nearTokenCaveDoor, nearTokenCaveExit, insideTokenCave,
 } from "./shared/world.js";
 import { WS_URL, CC_EMAIL_DOMAIN } from "../config.js";
 import { samplePosition } from "./shared/interpolation.js";
@@ -118,7 +118,7 @@ mmBase.height = MAP_H;
 {
   const c = mmBase.getContext("2d");
   const img = c.createImageData(MAP_W, MAP_H);
-  const col = [[79, 157, 79], [196, 189, 176], [169, 136, 95], [36, 96, 44], [125, 127, 133], [170, 80, 60], [74, 163, 216], [238, 222, 186], [196, 62, 62], [100, 194, 210], [42, 130, 158], [203, 153, 107], [123, 77, 48], [70, 78, 88], [38, 43, 54], [102, 91, 82]];
+  const col = [[79,157,79],[196,189,176],[169,136,95],[36,96,44],[125,127,133],[170,80,60],[74,163,216],[238,222,186],[196,62,62],[100,194,210],[42,130,158],[203,153,107],[123,77,48],[70,78,88],[38,43,54],[102,91,82],[61,65,73],[25,29,37]];
   for (let i = 0; i < tiles.length; i++) {
     const [r, g, b] = col[tiles[i]];
     img.data[i * 4] = r; img.data[i * 4 + 1] = g; img.data[i * 4 + 2] = b; img.data[i * 4 + 3] = 255;
@@ -136,6 +136,7 @@ let deathInfo = null;
 
 const me = { id: 0, x: 0, y: 0, px: 0, py: 0, hp: 20, maxHp: 20, fx: 0, fy: 1, dead: false, statePending: false, arenaLock: null };
 let globalTrader = null, activeDomains = [], theOneIds = new Set(), shakeUntil = 0, tokenCaveMarker = true;
+let bobState = "bob", bobCutsceneAt = 0;
 let cubeDrops = []; // fx/fy = facing
 let seq = 0;
 let pending = []; // inputs sent but not yet acknowledged by the server
@@ -173,7 +174,7 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   if (powerShop.captureKey(e)) return;
-  if (!running || social.isOpen() || shop.isOpen() || powerShop.isOpen() || tokenCaveOpen || (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA"))) return;
+  if (!running || social.isOpen() || shop.isOpen() || powerShop.isOpen() || tokenCaveOpen || bobDialogueOpen || (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA"))) return;
   if (e.code.startsWith("Arrow")) e.preventDefault();
   if (e.code === "KeyE") { if (!e.repeat) wantAtk = ATK_E; }
   else if (e.code === "KeyQ") { if (!e.repeat) wantAtk = ATK_Q; }
@@ -324,7 +325,7 @@ let stats = null;
 const wpx = (tx, ty) => [(tx + 0.5) * TILE, (ty + 0.5) * TILE];
 const hubMid = (h) => [(h.x0 + h.w / 2) * TILE, (h.y0 + h.h / 2) * TILE];
 const WORLD_PX_W = MAP_W * TILE, WORLD_PX_H = MAP_H * TILE;
-const CENTER_PX = [Math.floor(MAP_W / 2) * TILE, Math.floor(MAP_H / 2) * TILE];
+const CENTER_PX = [Math.floor(MAIN_MAP_W / 2) * TILE, Math.floor(MAP_H / 2) * TILE];
 const APOSTLE_CITY_MARGIN_TILES = 20; // keep in step with the server's Apostle spawn rule
 const lairById = (id) => ELITE_LAIRS.find((l) => l.id === id);
 const fountainPx = (c) => [(c.x + 15 + 0.5 + 1) * TILE, (c.y + 15 + 0.5 + 1) * TILE]; // centre of a city's plaza fountain
@@ -589,11 +590,11 @@ const TOUR_STOPS = [
   },
   { // 17
     title: "The Token Cave", at: () => wpx(TOKEN_CAVE.x0 + TOKEN_CAVE.w / 2, TOKEN_CAVE.y0 + TOKEN_CAVE.h / 2), w: 760,
-    copy: "The <b>Token Cave</b> is at the very top of the map and is marked CAVE on your minimap. Walk to its entrance and press <kbd>F</kbd> to enter the Eldritch Vault. It has <b>Green, Purple and Red</b> shop tabs. This is a shared, combat-enabled area—not a safe zone—so other players can still attack you while you browse. Close the shop to fight, then press <kbd>F</kbd> at the cave mouth to leave.",
+    copy: "The <b>Token Cave</b> is at the very top of the map and is marked CAVE on your minimap. Walk to its entrance and press <kbd>F</kbd> to enter the separate <b>Eldritch Caverns</b> map. Follow its branching paths to the Keeper sanctuary and the Cavern Warden boss arena. The Keeper's Green, Purple and Red wares are optional. This is a shared, combat-enabled area—not a safe zone—so other players can still attack you. Return to the west cave mouth and press <kbd>F</kbd> to leave.",
     draw(now) {
       const [x, y] = wpx(TOKEN_CAVE.x0 + TOKEN_CAVE.w / 2, TOKEN_CAVE.y0 + TOKEN_CAVE.h / 2);
       tourPulseRing(x, y, TOKEN_CAVE.w * TILE * 0.65, "#b8d6bd", now, 4);
-      tourLabel(x, y - TOKEN_CAVE.h * TILE * 0.7, "TOKEN CAVE", "#c7ebce", 26, "north edge of the map · press F");
+      tourLabel(x, y - TOKEN_CAVE.h * TILE * 0.7, "ELDRITCH CAVE ENTRANCE", "#c7ebce", 24, "north edge of the map · press F");
       tourArrow(TOKEN_CAVE.doorX, TOKEN_CAVE.doorY, now, "#c7ebce", 24);
     },
   },
@@ -850,6 +851,13 @@ function onSnapshot(m) {
   for (const s of clockSamples) if (s > best) best = s;
   clockOffset = clockOffset === null ? best : clockOffset + (best - clockOffset) * 0.1;
   online = m.n;
+  const nextBobState = m.bobState === "kid" ? "kid" : "bob";
+  if (nextBobState !== bobState) {
+    bobState = nextBobState;
+    if (bobState === "kid" && Math.hypot(me.x - BOB_NPC.x, me.y - BOB_NPC.y) < 1500 && Number(m.bobEventAt) > bobCutsceneAt && Date.now()-Number(m.bobEventAt)<15000) {
+      bobCutsceneAt = Number(m.bobEventAt) || Date.now(); playBobCutscene();
+    }
+  }
   globalTrader = Array.isArray(m.trader) ? { x: m.trader[0], y: m.trader[1], expiresAt: m.trader[2] } : null;
   activeDomains = Array.isArray(m.domains) ? m.domains : [];
   const nextOnes = new Set((m.theOnes || []).map(x=>x[0]));
@@ -1066,6 +1074,16 @@ function drawGround(tx, ty, target = ctx) {
     g.fillStyle = "#252e39"; g.fillRect(x, y, s, s);
     g.fillStyle = "rgba(198,214,230,.12)"; g.fillRect(x + 2, y + 2, TILE - 4, 3);
     g.fillStyle = "rgba(0,0,0,.25)"; g.fillRect(x + 2, y + TILE - 5, TILE - 4, 3);
+  } else if (t === T.CAVE_FLOOR) {
+    g.fillStyle = ((tx*7+ty*11+v)%5===0) ? "#45434a" : ((tx+ty)%3===0 ? "#38383f" : "#3f3e45");
+    g.fillRect(x,y,s,s);
+    if ((tx*13+ty*7)%9===0) { g.strokeStyle="rgba(10,8,16,.35)"; g.lineWidth=1.2; g.beginPath(); g.moveTo(x+7,y+5); g.lineTo(x+13,y+12); g.lineTo(x+10,y+20); g.stroke(); }
+    if ((tx+ty)%17===0) { g.fillStyle="rgba(113,83,148,.18)"; g.beginPath(); g.arc(x+16,y+16,5,0,Math.PI*2); g.fill(); }
+  } else if (t === T.CAVE_WALL) {
+    g.fillStyle = "#191b23"; g.fillRect(x,y,s,s);
+    g.fillStyle = "#292b34"; g.fillRect(x+2,y+2,TILE-4,TILE-4);
+    g.fillStyle = "rgba(170,145,195,.12)"; g.fillRect(x+4,y+4,TILE-8,3);
+    g.fillStyle = "rgba(0,0,0,.28)"; g.fillRect(x+3,y+TILE-7,TILE-6,4);
   } else if (t === T.PATH) {
     g.fillStyle = PATH[(tx + ty) & 1];
     g.fillRect(x, y, s, s);
@@ -1693,14 +1711,15 @@ function render(now, alpha) {
   }
   ents.sort((a, b) => a.y - b.y);
   let ei = 0;
-  if (TOKEN_CAVE.x0*TILE < left+vw && (TOKEN_CAVE.x0+TOKEN_CAVE.w)*TILE > left && TOKEN_CAVE.y0*TILE < top+vh && (TOKEN_CAVE.y0+TOKEN_CAVE.h)*TILE > top) drawPlayer(TOKEN_CAVE.centerX,(TOKEN_CAVE.y0+2.5)*TILE,"Eldritch Keeper",135,100,100,false,0,1,0,undefined,now,"tokenShopkeeper");
+  if (CAVE_MAP.keeperX < left+vw && CAVE_MAP.keeperX > left && CAVE_MAP.keeperY < top+vh && CAVE_MAP.keeperY > top) { drawPlayer(CAVE_MAP.keeperX,CAVE_MAP.keeperY-3,"Eldritch Keeper",135,100,100,false,0,1,0,undefined,now,"tokenShopkeeper"); ctx.save(); ctx.fillStyle="#c5f0cc"; ctx.font="bold 13px Outfit,system-ui"; ctx.textAlign="center"; ctx.fillText("KEEPER SANCTUARY",CAVE_MAP.keeperX,CAVE_MAP.keeperY-46); ctx.restore(); }
   const rowStart = Math.max(0, y0 - 2), rowEnd = Math.min(MAP_H - 1, y1 + 2);
   const drawEnt = (en) => {
     if (en.me) drawPlayer(en.x, en.y, (stats ? `Lv ${levelOf(stats.xp)} ` : "") + myName(), 205, me.hp, me.maxHp, true, me.fx, me.fy, flashOf(me.id, st), shop.myLook(), now, theOneIds.has(me.id)?"theOne":"player", (me.pvpSpawnProtectedMs > 0 || me.npcSpawnSafe));
     else {
       const kind = en.e.kind || "normal";
       nameCol = kind === "boss" || kind === "megaBoss" ? "#ffcf68" : kind === "elite" || kind === "apostle" ? `hsl(${en.e.hue} 85% 78%)` : en.e.enemy ? "#ff8a78" : "#fff";
-      drawPlayer(en.x, en.y, (en.e.level ? `Lv ${en.e.level} ` : "") + en.e.name, en.e.hue, en.e.hp, en.e.maxHp, false, en.fx, en.fy, flashOf(en.id, rt), en.e.look, now, theOneIds.has(en.id)?"theOne":kind, !!en.e.spawnProtected, en.e.phase || 1);
+      const bobY = kind === "bob" ? Math.abs(Math.sin(now / 185)) * 5 : 0;
+      drawPlayer(en.x, en.y - bobY, (en.e.level ? `Lv ${en.e.level} ` : "") + en.e.name, en.e.hue, en.e.hp, en.e.maxHp, false, en.fx, en.fy, flashOf(en.id, rt), en.e.look, now, theOneIds.has(en.id)?"theOne":kind, !!en.e.spawnProtected, en.e.phase || 1);
       if (en.e.allied && !en.e.enemy) {
         ctx.save(); ctx.strokeStyle = "rgba(103,238,212,.9)"; ctx.lineWidth = 2.5;
         ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.arc(en.x, en.y, RADIUS + 12, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
@@ -1769,6 +1788,8 @@ function render(now, alpha) {
   }
   for (const d of activeDomains) { mmCtx.save(); mmCtx.strokeStyle="rgba(180,135,255,.95)"; mmCtx.fillStyle="rgba(145,95,220,.18)"; mmCtx.lineWidth=1.5; mmCtx.beginPath(); mmCtx.arc(d[0]/TILE,d[1]/TILE,d[2]/TILE,0,Math.PI*2); mmCtx.fill(); mmCtx.stroke(); mmCtx.restore(); }
   { mmCtx.fillStyle="#b9d7bf"; mmCtx.strokeStyle="#213c2a"; mmCtx.lineWidth=1.2; mmCtx.beginPath(); mmCtx.arc(70,8,3.2,0,Math.PI*2); mmCtx.fill(); mmCtx.stroke(); mmCtx.font="bold 8px Outfit"; mmCtx.fillStyle="#f0fff1"; mmCtx.fillText("CAVE",73,8); }
+  { mmCtx.fillStyle="#a78bfa"; mmCtx.font="bold 6px Outfit"; mmCtx.fillText("ELDRITCH CAVERNS",CAVE_MAP.x0+25,CAVE_MAP.y0+4); }
+  { const bx=BOB_NPC.x/TILE, by=BOB_NPC.y/TILE; mmCtx.fillStyle="#f4d28c"; mmCtx.strokeStyle="#3c2c1b"; mmCtx.lineWidth=1; mmCtx.beginPath(); mmCtx.arc(bx,by,2.1,0,Math.PI*2); mmCtx.fill(); mmCtx.stroke(); mmCtx.font="bold 6px Outfit"; mmCtx.fillStyle="#fff0cf"; mmCtx.fillText(bobState==="kid"?"BOB'S KID":"BOB",bx+3,by-2); }
   for (const drop of cubeDrops) { mmCtx.fillStyle = "#9cecff"; mmCtx.fillRect(drop[1] / TILE - 1.5, drop[2] / TILE - 1.5, 3, 3); }
   if (globalTrader) {
     const tx = globalTrader.x / TILE, ty = globalTrader.y / TILE;
@@ -1791,19 +1812,22 @@ function render(now, alpha) {
     mmCtx.fillStyle = "#fff";
     mmCtx.fillRect(rx / TILE - 2, ry / TILE - 2, 4, 4);
   }
-  const inAnyShop = shop.isOpen() || powerShop.isOpen() || powerShop.isTraderOpen() || social.isOpen() || tokenCaveOpen || keeperDialogueOpen;
+  const inAnyShop = shop.isOpen() || powerShop.isOpen() || powerShop.isTraderOpen() || social.isOpen() || tokenCaveOpen || keeperDialogueOpen || bobDialogueOpen;
   const near = ready && !inAnyShop && nearShopDoor(me.x, me.y);
   if (near !== nearShown) { nearShown = near; $("enterPrompt").hidden = !near; }
   const nearPower = ready && !inAnyShop && nearPowerHubDoor(me.x, me.y);
   if (nearPower !== nearPowerShown) { nearPowerShown = nearPower; $("enterPowerPrompt").hidden = !nearPower; }
   const nearTrade = ready && !inAnyShop && nearTradeHubDoor(me.x, me.y);
   if (nearTrade !== nearTradeShown) { nearTradeShown = nearTrade; $("enterTradingPrompt").hidden = !nearTrade; }
-  const nearCave = ready && !inAnyShop && nearTokenCaveDoor(me.x, me.y);
+  const nearCave = ready && !inAnyShop && (nearTokenCaveDoor(me.x, me.y) || nearTokenCaveExit(me.x, me.y));
   $("enterTokenCavePrompt").hidden = !nearCave;
-  if(nearCave) $("enterTokenCaveBtn").querySelector("span").textContent = insideTokenCave(me.x,me.y) ? "Exit the Token Cave" : "Enter the Token Cave";
-  const keeperX = TOKEN_CAVE.centerX, keeperY = (TOKEN_CAVE.y0 + 2.5) * TILE;
+  if(nearCave) $("enterTokenCaveBtn").querySelector("span").textContent = insideTokenCave(me.x,me.y) ? "Exit the Eldritch Caverns" : "Enter the Eldritch Caverns";
+  const keeperX = CAVE_MAP.keeperX, keeperY = CAVE_MAP.keeperY;
   const nearKeeper = ready && insideTokenCave(me.x, me.y) && Math.hypot(me.x - keeperX, me.y - keeperY) <= 135 && !inAnyShop && !keeperDialogueOpen;
   $("talkKeeperPrompt").hidden = !nearKeeper;
+  const nearBob = ready && !inAnyShop && Math.hypot(me.x-BOB_NPC.x,me.y-BOB_NPC.y) <= 125;
+  $("talkBobPrompt").hidden = !nearBob;
+  if (nearBob) $("talkBobBtn").querySelector("span").textContent = bobState === "kid" ? "Talk to Bob's Kid" : "Talk to Bob";
   const nearTrader = ready && !inAnyShop && !!globalTrader && Date.now() < globalTrader.expiresAt && Math.hypot(me.x - globalTrader.x, me.y - globalTrader.y) <= 125;
   $("enterTraderPrompt").hidden = !nearTrader;
 }
@@ -1853,6 +1877,29 @@ function openTokenCaveShop() { if (!insideTokenCave(me.x, me.y)) return; closeKe
 function closeTokenCaveShop() { tokenCaveOpen=false; $("tokenCaveShop").hidden=true; send({t:"tokenShop",on:false}); }
 function openKeeperDialogue() { if (!insideTokenCave(me.x, me.y)) return; keeperDialogueOpen=true; $("keeperDialogue").hidden=false; }
 function closeKeeperDialogue() { keeperDialogueOpen=false; const el=$("keeperDialogue"); if(el) el.hidden=true; }
+let bobDialogueOpen = false;
+function openBobDialogue() {
+  if (Math.hypot(me.x-BOB_NPC.x,me.y-BOB_NPC.y)>135) return;
+  bobDialogueOpen = true;
+  const el=$("bobDialogue"); if (!el) return;
+  $("bobDialogueTitle").textContent = bobState === "kid" ? "Bob's Kid" : "Bob";
+  $("bobDialogueText").textContent = bobState === "kid" ? "..." : "Hi!";
+  el.hidden=false;
+}
+function closeBobDialogue() { bobDialogueOpen=false; const el=$("bobDialogue"); if(el) el.hidden=true; }
+function playBobCutscene() {
+  const el=$("bobCutscene"); if(!el) return;
+  closeBobDialogue();
+  el.hidden=false; el.classList.remove("play"); void el.offsetWidth; el.classList.add("play");
+  const caption=$("bobCutsceneCaption");
+  const lines=["You strike Bob.","Bob looks down at the wound...","Then he looks at you.","His kid steps outside, happy to see his dad...","...","Bob's Kid is now here."];
+  let i=0; caption.textContent=lines[0];
+  const step=()=>{ i++; if(i>=lines.length){ el.hidden=true; el.classList.remove("play"); return; } caption.textContent=lines[i]; setTimeout(step, i===3?1500:1150); };
+  setTimeout(step,1150);
+}
+$("bobDialogueClose")?.addEventListener("click",closeBobDialogue);
+$("talkBobBtn")?.addEventListener("click",openBobDialogue);
+$("bobCutsceneSkip")?.addEventListener("click",()=>{ const el=$("bobCutscene"); if(el) el.hidden=true; });
 $("talkKeeperBtn")?.addEventListener("click", openKeeperDialogue);
 $("keeperDialogueClose")?.addEventListener("click", closeKeeperDialogue);
 $("keeperDialogueDone")?.addEventListener("click", closeKeeperDialogue);
@@ -1902,13 +1949,14 @@ window.addEventListener("keydown", (e) => {
   }
   if (keeperDialogueOpen) { if (e.code === "Escape") { closeKeeperDialogue(); return; } return; }
   if (tokenCaveOpen && e.code === "Escape") { closeTokenCaveShop(); return; }
+  if (bobDialogueOpen && e.code === "Escape") { closeBobDialogue(); return; }
   if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA")) return;
   for (const [id,code] of Object.entries(tokenInventory.tokenBindings||{})) if (code===e.code && tokenInventory.tokenAbilities?.includes(id)) {
     e.preventDefault(); const target=Number($("fullCounterTarget")?.value)||tokenTargetId; send({t:"tokenUse",id,targetId:target}); return;
   }
   if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA")) return;
   if (powerShop.actionForKey(e.code)) return; // a custom ability binding takes priority over the F door shortcut
-  if (e.code === "KeyF") { const keeperX=TOKEN_CAVE.centerX, keeperY=(TOKEN_CAVE.y0+2.5)*TILE; if (insideTokenCave(me.x,me.y) && Math.hypot(me.x-keeperX,me.y-keeperY)<=135) { openKeeperDialogue(); return; } const fountain = CITIES.some(c => Math.hypot(me.x - (c.x + 16) * TILE, me.y - (c.y + 16) * TILE) <= 3.5 * TILE); const lair = ELITE_LAIRS.find(l => Math.hypot(me.x - (l.x + .5) * TILE, me.y - (l.y + .5) * TILE) <= 9.5 * TILE); if (fountain) send({ t: "fountain" }); else if (lair) send({ t: "eliteSummon", id: lair.id }); else if (globalTrader && Date.now() < globalTrader.expiresAt && Math.hypot(me.x - globalTrader.x, me.y - globalTrader.y) <= 125) enterGlobalTrader(); else if (nearTradeHubDoor(me.x, me.y)) enterTradingPlaza(); else if (nearPowerHubDoor(me.x, me.y)) enterPowerPlaza(); else if (nearTokenCaveDoor(me.x, me.y)) send({t:"tokenCave",on:true}); else if (insideTokenCave(me.x,me.y)) send({t:"tokenCave",on:true}); else enterShop(); }
+  if (e.code === "KeyF") { if (Math.hypot(me.x-BOB_NPC.x,me.y-BOB_NPC.y)<=125) { openBobDialogue(); return; } const keeperX=CAVE_MAP.keeperX, keeperY=CAVE_MAP.keeperY; if (insideTokenCave(me.x,me.y) && Math.hypot(me.x-keeperX,me.y-keeperY)<=135) { openKeeperDialogue(); return; } const fountain = CITIES.some(c => Math.hypot(me.x - (c.x + 16) * TILE, me.y - (c.y + 16) * TILE) <= 3.5 * TILE); const lair = ELITE_LAIRS.find(l => Math.hypot(me.x - (l.x + .5) * TILE, me.y - (l.y + .5) * TILE) <= 9.5 * TILE); if (fountain) send({ t: "fountain" }); else if (lair) send({ t: "eliteSummon", id: lair.id }); else if (globalTrader && Date.now() < globalTrader.expiresAt && Math.hypot(me.x - globalTrader.x, me.y - globalTrader.y) <= 125) enterGlobalTrader(); else if (nearTradeHubDoor(me.x, me.y)) enterTradingPlaza(); else if (nearPowerHubDoor(me.x, me.y)) enterPowerPlaza(); else if (nearTokenCaveDoor(me.x, me.y)) send({t:"tokenCave",on:true}); else if (insideTokenCave(me.x,me.y)) send({t:"tokenCave",on:true}); else enterShop(); }
    else if (e.code === "Escape" && document.getElementById("globalTrader") && !document.getElementById("globalTrader").hidden) powerShop.closeTrader();
    else if (e.code === "Escape" && powerShop.isOpen()) powerShop.close();
   else if (e.code === "Escape" && shop.isOpen() && $("linkModal").hidden) shop.closeShop();

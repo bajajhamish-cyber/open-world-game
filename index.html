@@ -23,7 +23,7 @@
     <span id="who"></span>
     <button id="logout" type="button">Log out</button>
   </div>
-  <canvas id="minimap" width="140" height="140" hidden></canvas>
+  <canvas id="minimap" width="220" height="140" hidden></canvas>
   <div id="mmLegend" hidden><i></i>Clap Shop <i class="powerDot"></i>Power Plaza <i class="socialDot"></i>Friends & Trading <i class="traderDot"></i>Global Trader <i class="eliteDot"></i>Elite Lairs</div>
   <div id="abilities" hidden>
     <div class="ab ready" id="abE" role="button" aria-label="Swing attack (key E)"><b>E</b><span>Swing</span></div>
@@ -68,6 +68,21 @@
   <div id="enterTraderPrompt" hidden><button id="enterTraderBtn" type="button"><span>Visit the Global Trader</span><kbd>F</kbd></button></div>
   <div id="enterTokenCavePrompt" hidden><button id="enterTokenCaveBtn" type="button"><span>Enter the Token Cave</span><kbd>F</kbd></button></div>
   <div id="talkKeeperPrompt" hidden><button id="talkKeeperBtn" type="button"><span>Talk to the Eldritch Keeper</span><kbd>F</kbd></button></div>
+  <div id="talkBobPrompt" hidden><button id="talkBobBtn" type="button"><span>Talk to Bob</span><kbd>F</kbd></button></div>
+  <section id="bobDialogue" hidden role="dialog" aria-modal="true" aria-labelledby="bobDialogueTitle">
+    <div class="shopRoom bobDialogueRoom"><header><h2 id="bobDialogueTitle">Bob</h2><button id="bobDialogueClose" type="button">Close <kbd>Esc</kbd></button></header><p id="bobDialogueText">Hi!</p></div>
+  </section>
+  <section id="bobCutscene" hidden aria-label="Bob story cutscene">
+    <div class="bobScene">
+      <div class="bobHouse">⌂<span>HOME</span></div>
+      <div class="bobScenePlayer"><i></i><b></b></div>
+      <div class="bobSceneBob"><i></i><b></b></div>
+      <div class="bobSceneKid"><i></i><b></b></div>
+      <div class="bobSceneSlash"></div>
+    </div>
+    <p id="bobCutsceneCaption">You strike Bob.</p>
+    <button id="bobCutsceneSkip" type="button">Skip cutscene</button>
+  </section>
   <section id="keeperDialogue" hidden role="dialog" aria-modal="true" aria-labelledby="keeperDialogueTitle">
     <div class="shopRoom keeperRoom">
       <header><div><h2 id="keeperDialogueTitle">✦ The Eldritch Keeper</h2><p class="muted">Keeper of the three token paths</p></div><button id="keeperDialogueClose" type="button">Close <kbd>Esc</kbd></button></header>
@@ -78,11 +93,11 @@
   </section>
   <section id="tokenCaveShop" hidden role="dialog" aria-modal="true" aria-label="Token Cave Shop">
     <div class="shopRoom tokenRoom">
-      <header><div><h2>✦ The Eldritch Vault</h2><p class="muted">A combat-enabled cave at the northern edge of the world</p></div><button id="tokenCaveClose" type="button">Close shop <kbd>Esc</kbd></button></header>
+      <header><div><h2>✦ The Eldritch Vault</h2><p class="muted">Explore the Eldritch Caverns · enemies, paths and the Keeper sanctuary</p></div><button id="tokenCaveClose" type="button">Close shop <kbd>Esc</kbd></button></header>
       <div id="tokenBalance" class="powerBalance"></div>
       <nav class="tabs" id="tokenTabs" role="tablist"><button type="button" data-token-tab="green" class="on">🟢 Green</button><button type="button" data-token-tab="purple">🟣 Purple</button><button type="button" data-token-tab="red">🔴 Red</button></nav>
       <div id="tokenBody"></div><p id="tokenMessage" class="powerMessage" role="status"></p>
-      <p class="muted small">You remain visible and vulnerable while browsing. Close the shop to fight inside the cave. Press F at the cave mouth to leave.</p>
+      <p class="muted small">You remain visible and vulnerable while browsing. Close the shop to fight inside the cave. Return to the west cave mouth and press F to leave.</p>
     </div>
   </section>
 
