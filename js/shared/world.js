@@ -142,6 +142,20 @@ export const CAVE_ENEMY_SPAWNS = Object.freeze([
   [164.5*TILE, 53.5*TILE], [169.5*TILE, 87.5*TILE], [187.5*TILE, 53.5*TILE],
   [190.5*TILE, 87.5*TILE], [199.5*TILE, 63.5*TILE],
 ]);
+// Keeper sanctuary: the open chamber around the Eldritch Keeper. Cave enemies
+// (Cave Stalkers and the Cavern Warden) can never step, dash or be pulled into it.
+export const KEEPER_SANCTUARY = Object.freeze({ x0: 176 * TILE, y0: 66 * TILE, x1: 185 * TILE, y1: 75 * TILE });
+export function insideKeeperSanctuary(x, y, pad = 0) {
+  return x > KEEPER_SANCTUARY.x0 - pad && x < KEEPER_SANCTUARY.x1 + pad && y > KEEPER_SANCTUARY.y0 - pad && y < KEEPER_SANCTUARY.y1 + pad;
+}
+const isCaveEnemy = (p) => p.isEnemy && (p.kind === "cave" || p.kind === "caveBoss");
+// True when this actor may not occupy (x, y). Moves that start already inside are
+// allowed so nothing can get trapped; they just can't enter from outside.
+function keepOut(p, x, y) {
+  return isCaveEnemy(p) && insideKeeperSanctuary(x, y, RADIUS) && !insideKeeperSanctuary(p.x, p.y, RADIUS);
+}
+// Player level needed for each feature (enforced by the server, mirrored in the client UI).
+export const UNLOCK_LEVELS = Object.freeze({ chat: 3, trading: 5, cave: 8 });
 export function nearTokenCaveDoor(x, y) { return Math.hypot(x - TOKEN_CAVE.doorX, y - TOKEN_CAVE.doorY) <= TOKEN_CAVE.entryRange; }
 export function insideTokenCave(x, y) { return x >= (CAVE_MAP.x0 + 1) * TILE && x <= (CAVE_MAP.x0 + CAVE_MAP.w - 1) * TILE && y >= (CAVE_MAP.y0 + 1) * TILE && y <= (CAVE_MAP.y0 + CAVE_MAP.h - 1) * TILE; }
 export function nearTokenCaveExit(x, y) { return insideTokenCave(x,y) && Math.hypot(x-CAVE_MAP.exitX,y-CAVE_MAP.exitY) <= CAVE_MAP.exitRange; }
@@ -421,9 +435,9 @@ export function moveStep(world, p, dx, dy) {
   const speedScale = p.isEnemy ? 1 : Math.max(0.85, Math.min(6, Number(p.speedScale) || 1));
   const d = (dx !== 0 && dy !== 0 ? DIST * DIAG : DIST) * speedScale;
   const nx = p.x + dx * d;
-  if (!collides(world, nx, p.y)) p.x = nx;
+  if (!collides(world, nx, p.y) && !keepOut(p, nx, p.y)) p.x = nx;
   const ny = p.y + dy * d;
-  if (!collides(world, p.x, ny)) p.y = ny;
+  if (!collides(world, p.x, ny) && !keepOut(p, p.x, ny)) p.y = ny;
   applyArenaConstraint(p, startX, startY);
 }
 
@@ -445,9 +459,9 @@ export function moveVectorDistance(world, p, dx, dy, distance) {
     const step = Math.min(DIST, remaining);
     const oldX = p.x, oldY = p.y;
     const nx = p.x + ux * step;
-    if (!collides(world, nx, p.y)) p.x = nx;
+    if (!collides(world, nx, p.y) && !keepOut(p, nx, p.y)) p.x = nx;
     const ny = p.y + uy * step;
-    if (!collides(world, p.x, ny)) p.y = ny;
+    if (!collides(world, p.x, ny) && !keepOut(p, p.x, ny)) p.y = ny;
     applyArenaConstraint(p, oldX, oldY);
     const moved = Math.hypot(p.x - oldX, p.y - oldY);
     if (moved < 1e-7) break; // a solid wall or arena boundary stopped the dash

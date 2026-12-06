@@ -1,6 +1,6 @@
 import {
   TILE, MAP_W, MAIN_MAP_W, MAP_H, STEP, RADIUS, T, WORLD_VERSION, levelOf, xpForLevel, generateWorld, setEliteArenasEnabled, moveStep, SHOP, nearShopDoor, ELITE_LAIRS, CITIES, ELITE_ARENA_ENTER_RADIUS, ELITE_ARENA_LOCK_RADIUS,
-  E_ARC, E_RANGE, E_COOLDOWN_MS, E_ACTIVE_MS, Q_ANGLE, Q_RANGE, Q_COOLDOWN_MS, WINDUP_MS, POWER_HUB, nearPowerHubDoor, TRADE_HUB, nearTradeHubDoor, TOKEN_CAVE, CAVE_MAP, BOB_NPC, nearTokenCaveDoor, nearTokenCaveExit, insideTokenCave,
+  E_ARC, E_RANGE, E_COOLDOWN_MS, E_ACTIVE_MS, Q_ANGLE, Q_RANGE, Q_COOLDOWN_MS, WINDUP_MS, POWER_HUB, nearPowerHubDoor, TRADE_HUB, nearTradeHubDoor, TOKEN_CAVE, CAVE_MAP, BOB_NPC, nearTokenCaveDoor, nearTokenCaveExit, insideTokenCave, UNLOCK_LEVELS,
 } from "./shared/world.js";
 import { WS_URL, CC_EMAIL_DOMAIN } from "../config.js";
 import { samplePosition } from "./shared/interpolation.js";
@@ -779,6 +779,83 @@ function showTutorial(force = false) {
 powerShop.setActionHandler((msg) => send(msg));
 powerShop.onClose(() => { send({ t: "powerShop", on: false }); keys.clear(); last = performance.now(); });
 social.on("close", () => { send({ t: "tradingShop", on: false }); keys.clear(); last = performance.now(); });
+
+
+// ---- level unlocks (the server enforces these too) ------------------------------------
+const myLevel = () => (stats ? levelOf(stats.xp) : 1);
+function showLockToast(text) {
+  const t = $("toast"); t.textContent = text; t.hidden = false; clearTimeout(handle.tt); handle.tt = setTimeout(() => { t.hidden = true; }, 3500);
+}
+function lockedText(what, need) { return `🔒 ${what} unlocks at level ${need}. You're level ${myLevel()}.`; }
+function featureOpen(key, what) { // true if unlocked, otherwise shows why not
+  if (myLevel() >= UNLOCK_LEVELS[key]) return true;
+  showLockToast(lockedText(what, UNLOCK_LEVELS[key])); return false;
+}
+function applyLocks() {
+  const trade = myLevel() >= UNLOCK_LEVELS.trading;
+  $("enterTradingBtn").querySelector("span").textContent = trade ? "Enter Friends & Trading Plaza" : `🔒 Friends & Trading Plaza (level ${UNLOCK_LEVELS.trading})`;
+  const chatOn = myLevel() >= UNLOCK_LEVELS.chat;
+  $("chatInput").disabled = !chatOn;
+  $("chatInput").placeholder = chatOn ? "Press Enter to chat" : `🔒 Level ${UNLOCK_LEVELS.chat} to send messages`;
+  chatRender();
+}
+
+// ---- world chat (server keeps only the last 5 messages) ---------------------------------
+const CHAT_KEEP = 5;
+let chatRows = [], chatUnread = 0, chatLastSent = 0;
+function chatRender() {
+  const box = $("chatLog");
+  box.textContent = "";
+  if (!chatRows.length) { const d = document.createElement("div"); d.className = "empty"; d.textContent = "No messages yet. Say hi!"; box.appendChild(d); return; }
+  for (const r of chatRows) {
+    const d = document.createElement("div"), b = document.createElement("b");
+    if (r.n === chatMyName) d.className = "mine";
+    b.textContent = r.n; d.append(b, ": " + r.m); // textContent only: messages can never inject HTML
+    box.appendChild(d);
+  }
+}
+let chatMyName = "";
+function chatSet(list, you) { if (typeof you === "string") chatMyName = you; chatRows = (Array.isArray(list) ? list : []).slice(-CHAT_KEEP); chatUnread = 0; chatBadge(); chatRender(); }
+function chatAdd(row, live) {
+  if (!row || typeof row.n !== "string" || typeof row.m !== "string") return;
+  chatRows.push({ n: row.n.slice(0, 16), m: row.m.slice(0, 120) });
+  if (chatRows.length > CHAT_KEEP) chatRows.shift();
+  if (live && $("chat").classList.contains("collapsed")) { chatUnread++; chatBadge(); }
+  chatRender();
+}
+function chatBadge() { const u = $("chatUnread"); u.hidden = !chatUnread; u.textContent = chatUnread; }
+$("chatToggle").addEventListener("click", () => {
+  const c = $("chat"), collapsed = c.classList.toggle("collapsed");
+  $("chatToggle").setAttribute("aria-expanded", String(!collapsed));
+  if (!collapsed) { chatUnread = 0; chatBadge(); }
+});
+$("chatInput").addEventListener("focus", () => keys.clear());
+$("chatInput").addEventListener("keydown", (e) => {
+  e.stopPropagation(); // typing must never move, attack or trigger abilities
+  if (e.code === "Escape") { e.target.blur(); }
+});
+$("chatInput").addEventListener("keyup", (e) => e.stopPropagation());
+$("chatForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const input = $("chatInput"), text = input.value.replace(/\s+/g, " ").trim();
+  if (!text) { input.blur(); return; } // empty Enter hands the keyboard back to the game
+  if (performance.now() - chatLastSent < 1500) return; // too fast: keep the text, try again
+  chatLastSent = performance.now();
+  send({ t: "chat", m: text.slice(0, 120) });
+  input.value = "";
+  input.blur();
+});
+window.addEventListener("keydown", (e) => { // Enter opens the chat box from the game
+  if (e.code !== "Enter" || e.repeat || !running || tour.active) return;
+  if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA")) return;
+  if (social.isOpen() || shop.isOpen() || powerShop.isOpen() || tokenCaveOpen || bobDialogueOpen || bobCutsceneOpen || keeperDialogueOpen) return;
+  e.preventDefault();
+  const c = $("chat"); if (c.hidden) return;
+  if (!featureOpen("chat", "World chat")) return;
+  if (c.classList.contains("collapsed")) $("chatToggle").click();
+  $("chatInput").focus();
+});
+applyLocks();
 let nameCol = "#fff";
 function handle(m) {
   switch (m.t) {
@@ -798,6 +875,9 @@ function handle(m) {
       setTimeout(() => showTutorial(false), 400);
       break;
     case "s": onSnapshot(m); break;
+    case "locked": showLockToast(`🔒 ${String(m.what || "That").slice(0, 40)} unlocks at level ${Number(m.need) || 0}. You're level ${myLevel()}.`); break;
+    case "chatLog": chatSet(m.log, m.you); break;
+    case "chat": chatAdd(m.row, true); break;
     case "aliveReady":
       if (Number.isFinite(m.x) && Number.isFinite(m.y)) me.x = me.px = m.x, me.y = me.py = m.y;
       me.arenaLock = m.arenaLock || null;
@@ -846,7 +926,7 @@ function handle(m) {
       powerShop.setState({ ...stats.power, points: m.points, eliteKeys: stats.power?.eliteKeys, eliteCubes: stats.power?.eliteCubes, ascendantSeals: m.ascendantSeals ?? stats.power?.ascendantSeals, tokens: m.tokens ?? stats.power?.tokens, packMarkupPct:m.packMarkupPct||0, shopMarkupPct:m.shopMarkupPct||0 });
       tokenInventory = { tokens: stats.power?.tokens || m.tokens || {green:0,purple:0,red:0}, swords: stats.power?.swords || {}, tokenAbilities: stats.power?.tokenAbilities || [], tokenBindings: stats.power?.tokenBindings || {}, permanent: stats.power?.permanent || [], theOneUsedDay:stats.power?.theOneUsedDay||"", theOneUntil:stats.power?.theOneUntil||0 };
       if (tokenCaveOpen) renderTokenShop();
-      updateHud(); shop.setPoints(m.points);
+      updateHud(); shop.setPoints(m.points); applyLocks();
       if (m.gain) {
         const L = levelOf(m.xp), t = $("toast");
         t.textContent = `+${m.gain[0]} pts · +${m.gain[1]} XP` + (was !== null && L > was ? ` · Level up! You're level ${L}` : "");
@@ -1916,7 +1996,7 @@ function render(now, alpha) {
   if (nearTrade !== nearTradeShown) { nearTradeShown = nearTrade; $("enterTradingPrompt").hidden = !nearTrade; }
   const nearCave = ready && !inAnyShop && (nearTokenCaveDoor(me.x, me.y) || nearTokenCaveExit(me.x, me.y));
   $("enterTokenCavePrompt").hidden = !nearCave;
-  if(nearCave) $("enterTokenCaveBtn").querySelector("span").textContent = insideTokenCave(me.x,me.y) ? "Exit the Eldritch Caverns" : "Enter the Eldritch Caverns";
+  if(nearCave) $("enterTokenCaveBtn").querySelector("span").textContent = insideTokenCave(me.x,me.y) ? "Exit the Eldritch Caverns" : myLevel() >= UNLOCK_LEVELS.cave ? "Enter the Eldritch Caverns" : `🔒 Eldritch Caverns (level ${UNLOCK_LEVELS.cave})`;
   const keeperX = CAVE_MAP.keeperX, keeperY = CAVE_MAP.keeperY;
   const nearKeeper = ready && insideTokenCave(me.x, me.y) && Math.hypot(me.x - keeperX, me.y - keeperY) <= 135 && !inAnyShop && !keeperDialogueOpen;
   $("talkKeeperPrompt").hidden = !nearKeeper;
@@ -2019,6 +2099,7 @@ function enterPowerPlaza() {
 }
 function enterTradingPlaza() {
   if (!ready || me.dead || me.statePending || shop.isOpen() || powerShop.isOpen() || social.isOpen() || !nearTradeHubDoor(me.x, me.y)) return;
+  if (!featureOpen("trading", "The Friends & Trading Plaza")) return;
   flush(); send({ t: "tradingShop", on: true });
   keys.clear(); touch.id = null; touch.dx = touch.dy = 0;
   social.openPlaza();
@@ -2031,7 +2112,7 @@ function enterGlobalTrader() {
   powerShop.openTrader();
 }
 $("enterTraderBtn").addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); enterGlobalTrader(); });
-$("enterTokenCaveBtn").addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); send({t:"tokenCave",on:true}); });
+$("enterTokenCaveBtn").addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); if (!insideTokenCave(me.x,me.y) && !featureOpen("cave", "The Eldritch Caverns")) return; send({t:"tokenCave",on:true}); });
 $("traderClose").addEventListener("click", () => powerShop.closeTrader());
 window.addEventListener("keydown", (e) => {
   if (tour.active) return;
@@ -2054,7 +2135,7 @@ window.addEventListener("keydown", (e) => {
   }
   if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA")) return;
   if (powerShop.actionForKey(e.code)) return; // a custom ability binding takes priority over the F door shortcut
-  if (e.code === "KeyF") { if (Math.hypot(me.x-BOB_NPC.x,me.y-BOB_NPC.y)<=125) { openBobDialogue(); return; } const keeperX=CAVE_MAP.keeperX, keeperY=CAVE_MAP.keeperY; if (insideTokenCave(me.x,me.y) && Math.hypot(me.x-keeperX,me.y-keeperY)<=135) { openKeeperDialogue(); return; } const fountain = CITIES.some(c => Math.hypot(me.x - (c.x + 16) * TILE, me.y - (c.y + 16) * TILE) <= 3.5 * TILE); const lair = ELITE_LAIRS.find(l => Math.hypot(me.x - (l.x + .5) * TILE, me.y - (l.y + .5) * TILE) <= 9.5 * TILE); if (fountain) send({ t: "fountain" }); else if (lair) send({ t: "eliteSummon", id: lair.id }); else if (globalTrader && Date.now() < globalTrader.expiresAt && Math.hypot(me.x - globalTrader.x, me.y - globalTrader.y) <= 125) enterGlobalTrader(); else if (nearTradeHubDoor(me.x, me.y)) enterTradingPlaza(); else if (nearPowerHubDoor(me.x, me.y)) enterPowerPlaza(); else if (nearTokenCaveDoor(me.x, me.y)) send({t:"tokenCave",on:true}); else if (insideTokenCave(me.x,me.y)) send({t:"tokenCave",on:true}); else enterShop(); }
+  if (e.code === "KeyF") { if (Math.hypot(me.x-BOB_NPC.x,me.y-BOB_NPC.y)<=125) { openBobDialogue(); return; } const keeperX=CAVE_MAP.keeperX, keeperY=CAVE_MAP.keeperY; if (insideTokenCave(me.x,me.y) && Math.hypot(me.x-keeperX,me.y-keeperY)<=135) { openKeeperDialogue(); return; } const fountain = CITIES.some(c => Math.hypot(me.x - (c.x + 16) * TILE, me.y - (c.y + 16) * TILE) <= 3.5 * TILE); const lair = ELITE_LAIRS.find(l => Math.hypot(me.x - (l.x + .5) * TILE, me.y - (l.y + .5) * TILE) <= 9.5 * TILE); if (fountain) send({ t: "fountain" }); else if (lair) send({ t: "eliteSummon", id: lair.id }); else if (globalTrader && Date.now() < globalTrader.expiresAt && Math.hypot(me.x - globalTrader.x, me.y - globalTrader.y) <= 125) enterGlobalTrader(); else if (nearTradeHubDoor(me.x, me.y)) enterTradingPlaza(); else if (nearPowerHubDoor(me.x, me.y)) enterPowerPlaza(); else if (nearTokenCaveDoor(me.x, me.y)) { if (featureOpen("cave", "The Eldritch Caverns")) send({t:"tokenCave",on:true}); } else if (insideTokenCave(me.x,me.y)) send({t:"tokenCave",on:true}); else enterShop(); }
    else if (e.code === "Escape" && document.getElementById("globalTrader") && !document.getElementById("globalTrader").hidden) powerShop.closeTrader();
    else if (e.code === "Escape" && powerShop.isOpen()) powerShop.close();
   else if (e.code === "Escape" && shop.isOpen() && $("linkModal").hidden) shop.closeShop();
@@ -2119,7 +2200,7 @@ export function startGame(u) {
 
 export function stopGame() {
   if (tour.active) { tour.active = false; tour.suspended = false; if (tour.el) tour.el.remove(); tour.el = null; } // closing the game closes the tutorial without marking it done
-  stats = null;
+  stats = null; if (typeof applyLocks === "function") applyLocks();
   powerShop.setState({ points: 0, upgrades: {}, unlocked: [], equipped: [null, null], bindings: ["KeyR", "KeyT"], shiftEquipped: null });
   running = false;
   ready = false;

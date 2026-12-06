@@ -68,7 +68,7 @@ async function enter(user, note) {
     if (!shop.getMe().linked) { try { localStorage.setItem(skipKey, "1"); } catch {} }
     if (current !== user.uid) return;
   }
-  for (const id of ["hud", "account", "minimap", "abilities", "help"]) $(id).hidden = false;
+  for (const id of ["hud", "chat", "account", "minimap", "abilities", "help"]) $(id).hidden = false;
   startGame(user);
   if (note) toast(note);
 }
@@ -79,7 +79,7 @@ function showLogin() {
   $("mmLegend").hidden = true;
   stopGame();
   $("login").hidden = false;
-  for (const id of ["hud", "account", "minimap", "abilities", "help", "banner"]) $(id).hidden = true;
+  for (const id of ["hud", "chat", "account", "minimap", "abilities", "help", "banner"]) $(id).hidden = true;
   $("password").value = "";
   setBusy(false);
 }

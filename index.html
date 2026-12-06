@@ -19,6 +19,15 @@
     <div class="chip" id="stats"></div>
     <button class="chip" id="guideBtn" type="button" title="Replay the field guide">📖 Guide</button>
   </div>
+  <div id="chat" hidden>
+    <button id="chatToggle" type="button" aria-expanded="true" title="Show or hide world chat">💬 World chat <span id="chatUnread" hidden></span></button>
+    <div id="chatBody">
+      <div id="chatLog" aria-live="polite"></div>
+      <form id="chatForm" autocomplete="off">
+        <input id="chatInput" type="text" maxlength="120" placeholder="Press Enter to chat" aria-label="World chat message" enterkeyhint="send">
+      </form>
+    </div>
+  </div>
   <div id="account" hidden>
     <span id="who"></span>
     <button id="logout" type="button">Log out</button>
