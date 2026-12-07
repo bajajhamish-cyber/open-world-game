@@ -69,7 +69,7 @@ async function act(args, success) {
   try {
     state = await api(args);
     if (["tradeAnswer", "tradeCancel"].includes(args.action)) { targetInventory = null; targetInventoryFor = ""; }
-    note = success || "Done.";
+    note = (args.action === "adminRemoveInventory" && state?.adminMessage) || success || "Done.";
   } catch (e) { note = e.message; }
   finally { busy = false; if (open) render(); }
 }
@@ -99,6 +99,21 @@ function adminRows() {
     </div>
     <div class="adminBossAction"><div><b>Shared world boss</b><p class="muted small">Spawn one powerful boss for everyone currently playing to fight together.</p></div>
       <button type="button" class="primary" id="adminSpawnBoss" ${busy ? "disabled" : ""}>Spawn boss</button></div>
+    <div class="adminInventoryRemove"><h4>Remove player inventory</h4>
+      <p class="muted small">This is an admin-only adjustment. It updates the player's saved inventory without sending them an admin alert. Use the exact item ID shown below.</p>
+      <form id="adminRemoveForm" class="socialInline adminRemoveForm">
+        <input id="adminRemoveUsername" maxlength="16" autocomplete="off" autocapitalize="none" placeholder="Player username" required>
+        <select id="adminRemoveKind" aria-label="Inventory type">
+          <option value="ability">Ability copy</option><option value="cube">Elite cube</option><option value="key">Apostle key</option>
+          <option value="token">Eldritch token</option><option value="tokenAbility">Token ability</option><option value="sword">Unique sword</option>
+          <option value="seal">Elder Seal</option><option value="skillPoints">Skill Points</option><option value="points">Open World points</option><option value="xp">XP</option>
+        </select>
+        <input id="adminRemoveId" maxlength="40" autocomplete="off" placeholder="Item ID (e.g. fireball, ravager)" aria-label="Item ID">
+        <input id="adminRemoveAmount" type="number" min="1" max="1000000" value="1" required aria-label="Amount">
+        <button class="secondary" ${busy ? "disabled" : ""}>Remove</button>
+      </form>
+      <p class="muted small">IDs: abilities fireball / cinderDash; cubes and keys ravager / spellguard / veteran / windrunner / stonebreaker; tokens green / purple / red; token abilities domainExpansion / medusasSword / powerOfElites / fullCounter; swords life / death. For seals, skill points, points and XP, leave Item ID blank. Ability duplicates are removed one copy at a time.</p>
+    </div>
   </section>`;
 }
 function dictatorRows() {
@@ -200,6 +215,16 @@ function render() {
   if (adminToggle) adminToggle.onclick = () => act({ action: "adminSetCosmeticTrading", enabled: state.cosmeticTradingSettingEnabled === false }, state.cosmeticTradingSettingEnabled === false ? "Cross-game cosmetic trading enabled." : "Cross-game cosmetic trading disabled.");
   const adminBoss = $("adminSpawnBoss");
   if (adminBoss) adminBoss.onclick = () => act({ action: "adminSpawnBoss" }, "Shared boss spawned! Everyone can join the fight.");
+  const adminRemove = $("adminRemoveForm");
+  if (adminRemove) adminRemove.addEventListener("submit", e => {
+    e.preventDefault();
+    const username = $("adminRemoveUsername").value.trim();
+    const kind = $("adminRemoveKind").value;
+    const id = $("adminRemoveId").value.trim();
+    const amount = Math.max(1, Math.min(1_000_000, Math.floor(Number($("adminRemoveAmount").value) || 1)));
+    if (["ability", "cube", "key", "token", "tokenAbility", "sword"].includes(kind) && !id) { note = "Enter the item ID to remove."; render(); return; }
+    act({ action: "adminRemoveInventory", username, kind, id, amount }, `Inventory updated for ${username}.`);
+  });
   const dictatorPack=$("dictatorPackMarkup"), dictatorShop=$("dictatorShopMarkup");
   if(dictatorPack) dictatorPack.addEventListener("input",e=>$("dictatorPackValue").textContent=e.target.value);
   if(dictatorShop) dictatorShop.addEventListener("input",e=>$("dictatorShopValue").textContent=e.target.value);

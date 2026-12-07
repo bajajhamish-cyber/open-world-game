@@ -3,23 +3,24 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 export const UPGRADE_DEFS = {
-  cooldown: { name: "Quick Hands", icon: "⏱️", desc: "Reduce the cooldown on both E and Q by 10% per level. Levels 4, 5 and 6 cost 1, 2 and 4 Windrunner Cubes.", costs: [25, 45, 70, 120, 180, 260] },
-  range: { name: "Long Reach", icon: "🎯", desc: "Increase the range of both E and Q by 10% per level. Levels 4, 5 and 6 cost 1, 2 and 4 Spellguard Cubes.", costs: [25, 45, 70, 120, 180, 260] },
-  damage: { name: "Power Strike", icon: "💥", desc: "Add 1 damage to both E and Q per level. Levels 4, 5 and 6 cost 1, 2 and 4 Ravager Cubes.", costs: [30, 50, 75, 130, 195, 280] },
-  health: { name: "Extra Health", icon: "❤️", desc: "Increase your maximum health by 4 per level. Levels 4, 5 and 6 cost 1, 2 and 4 Stonebreaker Cubes.", costs: [25, 45, 70, 120, 180, 260] },
-  speed: { name: "Player Speed", icon: "👟", desc: "A small 3.5% movement-speed increase per level. Levels 4, 5 and 6 cost 1, 2 and 4 Veteran Cubes.", costs: [35, 60, 90, 140, 210, 300] },
+  cooldown: { name: "Quick Hands", icon: "⏱️", desc: "Main levels add 1, 2, 4, 8, 16, then 32 effect units. Each unit reduces the E/Q cooldown by a safe diminishing amount. Levels 4–6 also need Windrunner Cubes.", costs: [25, 45, 70, 120, 180, 260] },
+  range: { name: "Long Reach", icon: "🎯", desc: "Main levels add 1, 2, 4, 8, 16, then 32 effect units. Each unit adds 10% weapon range. Levels 4–6 also need Spellguard Cubes.", costs: [25, 45, 70, 120, 180, 260] },
+  damage: { name: "Power Strike", icon: "💥", desc: "Main levels add 1, 2, 4, 8, 16, then 32 effect units. Each unit adds 1 damage to E and Q. Levels 4–6 also need Ravager Cubes.", costs: [30, 50, 75, 130, 195, 280] },
+  health: { name: "Extra Health", icon: "❤️", desc: "Main levels add 1, 2, 4, 8, 16, then 32 effect units. Each unit adds 5 maximum health. Levels 4–6 also need Stonebreaker Cubes.", costs: [25, 45, 70, 120, 180, 260] },
+  speed: { name: "Player Speed", icon: "👟", desc: "Main levels add 1, 2, 4, 8, 16, then 32 effect units. Each unit adds 3.5% movement speed. Levels 4–6 also need Veteran Cubes.", costs: [35, 60, 90, 140, 210, 300] },
+  respawn: { name: "Quick Recovery", icon: "⏳", desc: "Reduce your free respawn wait by 10 seconds per purchase (no skill-point levels). Starts at 120 seconds and stops at 20 seconds.", costs: [100, 200, 400, 800, 1600, 3200, 6400, 12800, 25600, 51200] },
 };
 
 export const ABILITIES = {
   cinderDash: { name: "Cinder Dash", pack: "Ember Pack", rarity: "common", icon: "💨", cooldown: 10000, desc: "Dash up to 136 game units in the direction you are facing. It deals no damage." },
   ashenSnare: { name: "Ashen Snare", pack: "Ember Pack", rarity: "rare", icon: "🕸️", cooldown: 18000, desc: "Root opponents within 170 game units for 1.4 seconds, stopping their movement but not their attacks." },
-  fireball: { name: "Fireball", pack: "Ember Pack", rarity: "legendary", icon: "🔥", cooldown: 28000, desc: "Your original idea: launch a fireball straight ahead. It travels up to 320 game units and deals 4 damage on impact." },
+  fireball: { name: "Fireball", pack: "Ember Pack", rarity: "legendary", icon: "🔥", cooldown: 28000, desc: "launch a fireball straight ahead. It travels up to 320 game units and deals 4 damage on impact." },
   staticPulse: { name: "Static Pulse", pack: "Storm Pack", rarity: "common", icon: "📡", cooldown: 12000, desc: "Interrupt opponents within 220 game units and silence them for 1.1 seconds, cancelling attacks that are winding up." },
   galePush: { name: "Gale Push", pack: "Storm Pack", rarity: "rare", icon: "🌪️", cooldown: 20000, desc: "Push opponents within 230 game units up to 112 game units away. It deals no direct damage." },
-  lightning: { name: "Lightning", pack: "Storm Pack", rarity: "legendary", icon: "⚡", cooldown: 30000, desc: "Your original idea: lightning strikes every opponent within 520 game units, dealing exactly 2 damage to each. It does not need a facing direction." },
+  lightning: { name: "Lightning", pack: "Storm Pack", rarity: "legendary", icon: "⚡", cooldown: 30000, desc: "lightning strikes every opponent within 520 game units, dealing exactly 2 damage to each. It does not need a facing direction." },
   parry: { name: "Parry", pack: "Aegis Pack", rarity: "common", icon: "✨", cooldown: 15000, desc: "Block the next incoming hit within 1 second. It blocks one hit only, then the parry charge is used." },
   sanctuary: { name: "Sanctuary", pack: "Aegis Pack", rarity: "rare", icon: "🌿", cooldown: 22000, desc: "Create a 145-unit healing circle for 3 seconds. Every second, each player inside (including opponents) recovers 2 health, up to their maximum." },
-  shield: { name: "Shield", pack: "Aegis Pack", rarity: "legendary", icon: "🛡️", cooldown: 35000, desc: "Your original idea: block all incoming attacks and ability hits for 1 second, including E swings, Q jabs, Fireballs and control effects. It blocks rather than returning damage." },
+  shield: { name: "Shield", pack: "Aegis Pack", rarity: "legendary", icon: "🛡️", cooldown: 35000, desc: "block all incoming attacks and ability hits for 1 second, including E swings, Q jabs, Fireballs and control effects. It blocks rather than returning damage." },
   lowDash: { name: "Low Dash", pack: "Momentum Pack", rarity: "common", icon: "💨", shiftOnly: true, cooldown: 10000, desc: "Dash 30 game units in the direction of your mouse. Bound exclusively to Shift. Cooldown: 10 seconds." },
   midDash: { name: "Mid Dash", pack: "Momentum Pack", rarity: "rare", icon: "🌬️", shiftOnly: true, cooldown: 10000, desc: "Dash 60 game units in the direction of your mouse. Bound exclusively to Shift. Cooldown: 10 seconds." },
   ultraDash: { name: "Ultra Dash", pack: "Momentum Pack", rarity: "legendary", icon: "⚡", shiftOnly: true, cooldown: 10000, desc: "Dash 100 game units in the direction of your mouse. Bound exclusively to Shift. Cooldown: 10 seconds." },
@@ -48,7 +49,7 @@ const RARITY_LABELS = { common: "Common", rare: "Rare", legendary: "Legendary", 
 const RARITY_WEIGHTS = { common: 85, rare: 14, legendary: 1 };
 const rarityTag = (rarity) => `<span class="rarityTag rarity-${rarity}">${RARITY_LABELS[rarity] || rarity}</span>`;
 
-let state = { points: 0, tokens: { green: 0, purple: 0, red: 0 }, upgrades: { cooldown: 0, range: 0, damage: 0, health: 0, speed: 0 }, eliteKeys: {}, eliteCubes: {}, ascendantSeals: 0, unlocked: [], equipped: [null, null], bindings: ["KeyR", "KeyT"], shiftEquipped: null, tokenAbilities: [], tokenBindings: {}, packMarkupPct:0, shopMarkupPct:0 };
+let state = { points: 0, skillPoints: 0, skillLevels: { cooldown: 0, range: 0, damage: 0, health: 0, speed: 0 }, tokens: { green: 0, purple: 0, red: 0 }, upgrades: { cooldown: 0, range: 0, damage: 0, health: 0, speed: 0, respawn: 0 }, eliteKeys: {}, eliteCubes: {}, ascendantSeals: 0, unlocked: [], equipped: [null, null], bindings: ["KeyR", "KeyT"], shiftEquipped: null, tokenAbilities: [], tokenBindings: {}, packMarkupPct:0, shopMarkupPct:0 };
 let actionHandler = () => {};
 let opened = false;
 let tab = "upgrades";
@@ -72,7 +73,7 @@ export function getState() { return state; }
 export function setState(data) {
   if (!data || typeof data !== "object") return;
   const u = data.upgrades || {};
-  const owned = Array.isArray(data.unlocked) ? [...new Set(data.unlocked.filter((id) => ABILITIES[id]))] : [];
+  const owned = Array.isArray(data.unlocked) ? data.unlocked.filter((id) => ABILITIES[id]).slice(0, 500) : [];
   const equipped = Array.isArray(data.equipped) ? data.equipped.slice(0, 2).map((id) => owned.includes(id) && !ABILITIES[id]?.shiftOnly ? id : null) : [null, null];
   const shiftEquipped = owned.includes(data.shiftEquipped) && ABILITIES[data.shiftEquipped]?.shiftOnly ? data.shiftEquipped : null;
   const bindings = Array.isArray(data.bindings) ? data.bindings.slice(0, 2).map((c) => typeof c === "string" ? c : "") : ["KeyR", "KeyT"];
@@ -86,7 +87,10 @@ export function setState(data) {
       damage: Math.max(0, Math.min(6, Number(u.damage) || 0)),
       health: Math.max(0, Math.min(6, Number(u.health) || 0)),
       speed: Math.max(0, Math.min(6, Number(u.speed) || 0)),
+      respawn: Math.max(0, Math.min(10, Number(u.respawn) || 0)),
     },
+    skillPoints: Math.max(0, Math.floor(Number(data.skillPoints ?? data.power?.skillPoints) || 0)),
+    skillLevels: Object.fromEntries(["cooldown", "range", "damage", "health", "speed"].map(id => [id, Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, Math.floor(Number((data.skillLevels || data.power?.skillLevels || {})[id]) || 0)))])),
     eliteKeys: data.eliteKeys || data.power?.eliteKeys || {}, eliteCubes: data.eliteCubes || data.power?.eliteCubes || {},
     ascendantSeals: Math.max(0, Number(data.ascendantSeals ?? data.power?.ascendantSeals) || 0),
     tokens: {
@@ -108,70 +112,91 @@ function send(action, data = {}) { actionHandler({ t: "power", action, ...data }
 function cardButton(label, attrs = "", cls = "") { return `<button type="button" class="${cls}" ${attrs}>${label}</button>`; }
 
 function upgradesHtml() {
+  const statUnits = (id) => (2 ** (state.upgrades[id] || 0)) - 1 + (state.skillLevels[id] || 0);
+  const effectText = (id, units) => {
+    if (id === "cooldown") return `${(100 * (1 - 1 / (1 + units * 0.1))).toFixed(1)}% shorter E/Q cooldown`;
+    if (id === "range") return `+${(units * 10).toLocaleString()}% E/Q range`;
+    if (id === "damage") return `+${units.toLocaleString()} E/Q damage`;
+    if (id === "health") return `+${(units * 5).toLocaleString()} max health`;
+    if (id === "speed") return `+${(units * 3.5).toFixed(1)}% movement speed`;
+    return `-${(state.upgrades.respawn || 0) * 10} seconds respawn wait`;
+  };
   const cards = Object.entries(UPGRADE_DEFS).map(([id, def]) => {
-    const level = state.upgrades[id], max = def.costs.length, baseCost = def.costs[level], cost = baseCost===undefined?undefined:Math.ceil(baseCost*(1+state.shopMarkupPct/100));
+    const level = state.upgrades[id] || 0, max = def.costs.length, baseCost = def.costs[level];
+    const cost = baseCost === undefined ? undefined : Math.ceil(baseCost * (1 + state.shopMarkupPct / 100));
     const afford = cost !== undefined && state.points >= cost;
-    const cubeType = level >= 3 ? UPGRADE_CUBE[id] : null;
-    const cubeCost = cubeCostFor(level);
+    const cubeType = id !== "respawn" && level >= 3 ? UPGRADE_CUBE[id] : null;
+    const cubeCost = id === "respawn" ? 0 : cubeCostFor(level);
     const haveCubes = Number(state.eliteCubes?.[cubeType] || 0);
     const needsCube = !!cubeType && haveCubes < cubeCost;
-    const sealBtn = state.ascendantSeals > 0 && level < max ? cardButton(`Use Elder Seal · max to level ${max}`, `data-seal="${id}"`, "primary") : "";
+    const units = id === "respawn" ? 0 : statUnits(id);
+    const skillLevel = state.skillLevels[id] || 0;
+    const skillCost = 2 ** skillLevel;
+    const canSkill = id !== "respawn" && Number.isSafeInteger(skillCost) && state.skillPoints >= skillCost;
+    const sealBtn = id !== "respawn" && state.ascendantSeals > 0 && level < max ? cardButton(`Use Elder Seal · max to level ${max}`, `data-seal="${id}"`, "primary") : "";
+    const skillBar = id === "respawn" ? "" : `<div class="skillUpgradePanel">
+      <div class="powerCardTop"><div><b>Skill level ${skillLevel.toLocaleString()}</b><div class="muted small">No fixed gameplay cap · next cost: ${skillCost.toLocaleString()} Skill Point${skillCost === 1 ? "" : "s"}</div></div><strong class="skillBalance">${state.skillPoints.toLocaleString()} SP</strong></div>
+      <div class="powerLevels skillLevels">${Array.from({length:10}, (_,i) => `<i class="${i < (skillLevel % 10) ? "filled" : ""}"></i>`).join("")}</div>
+      <div class="muted small">This bar cycles every 10 skill levels; it does not cap progression.</div>
+      ${cardButton(`Buy skill level · ${skillCost.toLocaleString()} SP`, `data-skill-upgrade="${id}" ${canSkill ? "" : "disabled"}`, canSkill ? "primary" : "")}
+    </div>`;
     return `<article class="powerCard ${level >= max ? "complete" : ""}">
       <div class="powerCardTop"><span class="powerIcon">${def.icon}</span><div><b>${esc(def.name)}</b><div class="muted small">Level ${level}/${max}</div></div></div>
       <p class="muted small">${esc(def.desc)}</p>
       <div class="powerLevels">${def.costs.map((_, i) => `<i class="${i < level ? "filled" : ""}"></i>`).join("")}</div>
-      ${level >= max ? `<div class="price">Fully upgraded</div>` : needsCube ? `<div class="price">Requires ${cubeCost} ${esc(cubeType)} Elite Cube${cubeCost === 1 ? "" : "s"} (you have ${haveCubes}) + ${cost} pts</div>` : cardButton(`Upgrade · ${cost} pts${cubeCost ? ` + ${cubeCost} ${esc(cubeType)} cube${cubeCost === 1 ? "" : "s"}` : ""}`, `data-upgrade="${id}" ${afford ? "" : "disabled"}`, afford ? "primary" : "")}${level >= max ? "" : sealBtn}
+      <div class="muted small">Total effect: <b>${esc(effectText(id, units))}</b></div>
+      ${level >= max ? `<div class="price">Fully upgraded</div>` : needsCube ? `<div class="price">Requires ${cubeCost} ${esc(cubeType)} Elite Cube${cubeCost === 1 ? "" : "s"} (you have ${haveCubes}) + ${cost} pts</div>` : cardButton(`Upgrade · ${cost} pts${cubeCost ? ` + ${cubeCost} ${esc(cubeType)} cube${cubeCost === 1 ? "" : "s"}` : ""}`, `data-upgrade="${id}" ${afford ? "" : "disabled"}`, afford ? "primary" : "")}${sealBtn}
+      ${skillBar}
     </article>`;
   }).join("");
   const names = ["ravager","spellguard","veteran","windrunner","stonebreaker"];
-  const inventory = `<section class="cubeInventory"><h3>Elite Cubes & Apostle Keys</h3><p class="muted small">Cubes unlock upgrade levels 4–6 (1, 2 and 4 cubes). Only the player who deals the most damage to an elite earns its cube. Keys summon the matching elite at its empty arena.</p><div class="cubeGrid"><div><b>Elder Seal</b><span>${Number(state.ascendantSeals || 0)} · maxes one upgrade</span></div>${names.map(k => `<div><b>${esc(k[0].toUpperCase()+k.slice(1))}</b><span>Cube: ${Number(state.eliteCubes[k]||0)} · Key: ${Number(state.eliteKeys[k]||0)}</span></div>`).join("")}</div></section>`;
-  return `<p class="muted small powerIntro">Permanent boosts bought with Open World points. The first three levels need points; levels 4, 5 and 6 also need 1, 2 and 4 matching Elite Cubes.</p>${inventory}<div class="powerCards">${cards}</div>`;
+  const inventory = `<section class="cubeInventory"><h3>Elite Cubes & Apostle Keys</h3><p class="muted small">Cubes unlock main upgrade levels 4–6 (1, 2 and 4 cubes). Only the player who deals the most damage to an elite earns its cube. Keys summon the matching elite at its empty arena.</p><div class="cubeGrid"><div><b>Skill Points</b><span>${state.skillPoints.toLocaleString()} · earned at 1 per level-up</span></div><div><b>Elder Seal</b><span>${Number(state.ascendantSeals || 0)} · maxes one main stat upgrade</span></div>${names.map(k => `<div><b>${esc(k[0].toUpperCase()+k.slice(1))}</b><span>Cube: ${Number(state.eliteCubes[k]||0)} · Key: ${Number(state.eliteKeys[k]||0)}</span></div>`).join("")}</div></section>`;
+  return `<p class="muted small powerIntro">Two upgrade tracks: the top level costs points (and matching cubes at levels 4–6) and doubles its effect each time: 1, 2, 4, 8, 16, 32. The skill level underneath costs Skill Points earned at one per level-up. Skill levels add +1 effect unit each, never double, and have no fixed gameplay cap. Each stat's next skill purchase costs double the previous price for that stat only. Skill Points are shared across stats. Quick Recovery only uses the top points track.</p>${inventory}<div class="powerCards">${cards}</div>`;
 }
 
 function packsHtml() {
   const renderPack = (packId, pack) => {
     const count = pack.abilities.filter((id) => state.unlocked.includes(id)).length;
-    const soldOut = count === pack.abilities.length;
     const cost = Math.ceil(pack.cost*(1+state.packMarkupPct/100));
     const afford = state.points >= cost;
-    const remaining = pack.abilities.filter((id) => !state.unlocked.includes(id)).map((id) => ABILITIES[id]);
-    const totalWeight = remaining.reduce((sum, a) => sum + (RARITY_WEIGHTS[a.rarity] || 0), 0);
+    const totalWeight = pack.abilities.reduce((sum, id) => sum + (RARITY_WEIGHTS[ABILITIES[id].rarity] || 0), 0);
     const odds = ["common", "rare", "legendary"].map((rarity) => {
-      const item = remaining.find((a) => a.rarity === rarity);
+      const item = pack.abilities.find((id) => ABILITIES[id].rarity === rarity);
       if (!item || !totalWeight) return "";
-      const pct = (RARITY_WEIGHTS[rarity] / totalWeight) * 100;
+      const pct = (RARITY_WEIGHTS[ABILITIES[item].rarity] / totalWeight) * 100;
       return `${RARITY_LABELS[rarity]} ${pct >= 10 ? pct.toFixed(0) : pct.toFixed(1)}%`;
     }).filter(Boolean).join(" · ");
     const items = pack.abilities.map((id) => {
-      const a = ABILITIES[id], owned = state.unlocked.includes(id);
-      return `<li class="packAbility ${owned ? "owned" : ""}">
-        <span class="packAbilityIcon">${a.icon}</span><span class="packAbilityName"><b>${esc(a.name)}</b><small>${owned ? "Unlocked" : esc(a.desc)} · Cooldown: ${(a.cooldown / 1000).toFixed(1).replace(/\.0$/, "")}s</small></span>
+      const a = ABILITIES[id], ownedCount = state.unlocked.filter(value => value === id).length;
+      return `<li class="packAbility ${ownedCount ? "owned" : ""}">
+        <span class="packAbilityIcon">${a.icon}</span><span class="packAbilityName"><b>${esc(a.name)}</b><small>${ownedCount ? `Owned ×${ownedCount}` : esc(a.desc)} · Cooldown: ${(a.cooldown / 1000).toFixed(1).replace(/\.0$/, "")}s</small></span>
         ${rarityTag(a.rarity)}
       </li>`;
     }).join("");
     const keyHint = pack.shiftOnly ? `<span class="shiftOnlyTag"><kbd>SHIFT</kbd> only</span>` : "";
-    return `<article class="powerCard packPower ${soldOut ? "complete" : ""}">
-      <div class="powerCardTop"><span class="powerIcon">${pack.icon}</span><div><b>${esc(pack.name)}</b><div class="muted small">${count}/3 abilities collected</div></div>${keyHint}</div>
+    return `<article class="powerCard packPower">
+      <div class="powerCardTop"><span class="powerIcon">${pack.icon}</span><div><b>${esc(pack.name)}</b><div class="muted small">${count}/3 ability types collected · duplicates possible</div></div>${keyHint}</div>
       <ul class="packAbilityList">${items}</ul>
-      <div class="packOdds">Current odds: <b>${esc(odds || "None")}</b></div>
-      ${soldOut ? `<div class="price">Pack completed · all 3 unlocked</div>` : cardButton(`Open pack · ${cost} pts`, `data-pack="${packId}" ${afford ? "" : "disabled"}`, afford ? "primary" : "")}
+      <div class="packOdds">Every opening uses the full pack odds: <b>${esc(odds)}</b></div>
+      ${cardButton(`Open pack · ${cost} pts`, `data-pack="${packId}" ${afford ? "" : "disabled"}`, afford ? "primary" : "")}
     </article>`;
   };
   const standardCards = Object.entries(PACKS).filter(([, pack]) => !pack.shiftOnly).map(([id, pack]) => renderPack(id, pack)).join("");
   const shiftCards = Object.entries(PACKS).filter(([, pack]) => pack.shiftOnly).map(([id, pack]) => renderPack(id, pack)).join("");
   const keysPanel = `<section class="cubeInventory"><h3>Summon an Elite</h3><p class="muted small">Apostles roam the wilderness beyond city limits. Each has a 25% chance to drop a matching Apostle Key. Visit that elite's empty arena and use F to summon it. Anyone can join, allied or not.</p>${Object.entries(state.eliteKeys||{}).filter(([,n])=>n>0).map(([k,n])=>`<span class="keyChip">${esc(k)} key ×${n}</span>`).join(" ") || `<span class="muted small">No Apostle Keys yet.</span>`}</section>`;
-  return `${keysPanel}<p class="muted small powerIntro">Each pack contains three themed abilities. Standard packs award abilities for your two custom-key slots. Shift packs award abilities for a separate third slot activated only by either Shift key. One random unowned ability is awarded per opening, using the same Common/Rare/Legendary odds.</p>
+  return `${keysPanel}<p class="muted small powerIntro">Each pack contains three themed abilities. Standard packs award abilities for your two custom-key slots. Shift packs award abilities for a separate third slot activated only by either Shift key. One random ability is awarded per opening. Duplicates are allowed and each duplicate is kept in your inventory; the odds never change based on what you already own.</p>
     <h3 class="sec">Standard ability packs</h3><div class="powerCards">${standardCards}</div>
     <h3 class="sec shiftSectionTitle">Shift-only ability packs</h3><p class="muted small powerIntro">These abilities cannot be assigned to R/T or other custom keys. Equip one Shift ability in Loadout, then press <kbd>SHIFT</kbd> to activate it. You can keep two standard abilities equipped as well.</p><div class="powerCards">${shiftCards}</div>`;
 }
 
 function loadoutHtml() {
-  const normalOwned = state.unlocked.map((id) => [id, ABILITIES[id]]).filter(([, a]) => !!a && !a.shiftOnly);
-  const shiftOwned = state.unlocked.map((id) => [id, ABILITIES[id]]).filter(([, a]) => !!a && a.shiftOnly);
+  const uniqueOwned = [...new Set(state.unlocked)];
+  const normalOwned = uniqueOwned.map((id) => [id, ABILITIES[id]]).filter(([, a]) => !!a && !a.shiftOnly);
+  const shiftOwned = uniqueOwned.map((id) => [id, ABILITIES[id]]).filter(([, a]) => !!a && a.shiftOnly);
   const cards = normalOwned.length ? normalOwned.map(([id, a]) => {
     const s1 = state.equipped[0] === id, s2 = state.equipped[1] === id;
     return `<article class="powerCard loadoutPower ${s1 || s2 ? "complete" : ""}">
-      <div class="powerCardTop"><span class="powerIcon">${a.icon}</span><div><b>${esc(a.name)}</b><div class="muted small">${esc(a.pack)} · ${rarityTag(a.rarity)}</div></div></div>
+      <div class="powerCardTop"><span class="powerIcon">${a.icon}</span><div><b>${esc(a.name)}</b><div class="muted small">${esc(a.pack)} · Owned ×${state.unlocked.filter(value => value === id).length} · ${rarityTag(a.rarity)}</div></div></div>
       <p class="muted small">${esc(a.desc)}</p><p class="muted small"><b>Cooldown:</b> ${(a.cooldown / 1000).toFixed(1).replace(/\.0$/, "")} seconds</p>
       <div class="equipButtons">
         ${cardButton(s1 ? "Unequip slot 1" : "Equip slot 1", `data-equip="${id}" data-slot="0"`, s1 ? "secondary" : "")}
@@ -182,7 +207,7 @@ function loadoutHtml() {
   const shiftCards = shiftOwned.length ? shiftOwned.map(([id, a]) => {
     const active = state.shiftEquipped === id;
     return `<article class="powerCard loadoutPower ${active ? "complete" : ""}">
-      <div class="powerCardTop"><span class="powerIcon">${a.icon}</span><div><b>${esc(a.name)}</b><div class="muted small">${esc(a.pack)} · ${rarityTag(a.rarity)}</div></div><span class="shiftOnlyTag"><kbd>SHIFT</kbd></span></div>
+      <div class="powerCardTop"><span class="powerIcon">${a.icon}</span><div><b>${esc(a.name)}</b><div class="muted small">${esc(a.pack)} · Owned ×${state.unlocked.filter(value => value === id).length} · ${rarityTag(a.rarity)}</div></div><span class="shiftOnlyTag"><kbd>SHIFT</kbd></span></div>
       <p class="muted small">${esc(a.desc)}</p><p class="muted small"><b>Cooldown:</b> ${(a.cooldown / 1000).toFixed(1).replace(/\.0$/, "")} seconds</p>
       ${cardButton(active ? "Unequip Shift ability" : "Equip to Shift", `data-equip-shift="${id}"`, active ? "secondary" : "primary")}
     </article>`;
@@ -212,6 +237,7 @@ function render() {
   $("powerBalance").textContent = `${state.points.toLocaleString()} points · 🟢 ${state.tokens.green} · 🟣 ${state.tokens.purple} · 🔴 ${state.tokens.red}`;
   $("powerMessage").textContent = note;
   body.querySelectorAll("[data-upgrade]").forEach((b) => b.addEventListener("click", () => send("upgrade", { id: b.dataset.upgrade })));
+  body.querySelectorAll("[data-skill-upgrade]").forEach((b) => b.addEventListener("click", () => send("skillUpgrade", { id: b.dataset.skillUpgrade })));
   body.querySelectorAll("[data-seal]").forEach((b) => b.addEventListener("click", () => {
     const id = b.dataset.seal, name = UPGRADE_DEFS[id]?.name || id;
     // A Seal is rare and cannot be undone, so confirm before spending it.
@@ -237,9 +263,9 @@ function renderTrader() {
   if (!body || !traderOpen) return;
   body.innerHTML = `<p class="muted small powerIntro">Three exclusive packs. Each contains a 0.05% Mythical drop chance. The trader disappears after one minute.</p><div class="powerCards">${Object.entries(TRADER_PACKS).map(([id,p]) => {
     const owned = p.abilities.filter(a => state.unlocked.includes(a)).length;
-    const available = p.abilities.some(a => !state.unlocked.includes(a));
+    const available = true;
     const cost = Math.ceil(10000*(1+state.shopMarkupPct/100));
-    return `<article class="powerCard packPower"><div class="powerCardTop"><span class="powerIcon">${p.icon}</span><div><b>${p.name}</b><div class="muted small">${owned}/4 abilities collected</div></div></div><ul class="packAbilityList">${p.abilities.map(id => { const a=ABILITIES[id]; return `<li class="packAbility ${state.unlocked.includes(id)?"owned":""}"><span class="packAbilityIcon">${a.icon}</span><span class="packAbilityName"><b>${esc(a.name)}</b><small>${esc(a.desc)} · ${rarityTag(a.rarity)}</small></span></li>`; }).join("")}</ul><div class="packOdds">Base odds: Common <b>84.95%</b> · Rare <b>14%</b> · Legendary <b>1%</b> · Mythical <b>0.05%</b></div>${cardButton(available ? `Buy pack · ${cost.toLocaleString()} pts` : "Pack completed", `data-trader-pack="${id}" ${available && state.points >= cost ? "" : "disabled"}`, available && state.points >= cost ? "primary" : "")}</article>`;
+    return `<article class="powerCard packPower"><div class="powerCardTop"><span class="powerIcon">${p.icon}</span><div><b>${p.name}</b><div class="muted small">${owned}/4 types owned · duplicates possible</div></div></div><ul class="packAbilityList">${p.abilities.map(id => { const a=ABILITIES[id]; return `<li class="packAbility ${state.unlocked.includes(id)?"owned":""}"><span class="packAbilityIcon">${a.icon}</span><span class="packAbilityName"><b>${esc(a.name)}</b><small>${esc(a.desc)} · ${rarityTag(a.rarity)}</small></span></li>`; }).join("")}</ul><div class="packOdds">Base odds: Common <b>84.95%</b> · Rare <b>14%</b> · Legendary <b>1%</b> · Mythical <b>0.05%</b></div>${cardButton(`Buy pack · ${cost.toLocaleString()} pts`, `data-trader-pack="${id}" ${state.points >= cost ? "" : "disabled"}`, state.points >= cost ? "primary" : "")}</article>`;
   }).join("")}</div>`;
   body.querySelectorAll("[data-trader-pack]").forEach(b => b.addEventListener("click", () => send("traderPack", { id: b.dataset.traderPack })));
 }

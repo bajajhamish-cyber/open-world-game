@@ -5,12 +5,19 @@
 // the copy in server/src/shared MUST stay identical.
 // ============================================================================
 
-export const WORLD_VERSION = 31; // separate Eldritch Caverns map and minimap
+export const WORLD_VERSION = 33; // progression tracks, combat regeneration, cave and sync update
 // ---- levels (from XP) ------------------------------------------------------------
 // Total XP needed to REACH a level: level 1 = 0, level 2 = 100, level 3 = 300, level 4 = 600, level 5 = 1000...
 // (each level needs 100 more XP than the one before: 4 kills, then 8, then 12...)
 export const xpForLevel = (L) => 50 * L * (L - 1);
-export function levelOf(xp) { let L = 1; while (xp >= xpForLevel(L + 1)) L++; return L; }
+export function levelOf(xp) {
+  const total = Math.max(0, Number(xp) || 0);
+  let level = Math.max(1, Math.floor((1 + Math.sqrt(1 + 0.08 * total)) / 2));
+  // Correct floating-point rounding at exact level boundaries.
+  while (level > 1 && total < xpForLevel(level)) level--;
+  while (total >= xpForLevel(level + 1)) level++;
+  return level;
+}
 
 export const WORLD_SEED = 1337;
 
@@ -152,7 +159,13 @@ const isCaveEnemy = (p) => p.isEnemy && (p.kind === "cave" || p.kind === "caveBo
 // True when this actor may not occupy (x, y). Moves that start already inside are
 // allowed so nothing can get trapped; they just can't enter from outside.
 function keepOut(p, x, y) {
-  return isCaveEnemy(p) && insideKeeperSanctuary(x, y, RADIUS) && !insideKeeperSanctuary(p.x, p.y, RADIUS);
+  if (!isCaveEnemy(p)) return false;
+  const enteringKeeper = insideKeeperSanctuary(x, y, RADIUS) && !insideKeeperSanctuary(p.x, p.y, RADIUS);
+  // Keep a clear two-tile pocket at the cave mouth so hostile NPCs cannot
+  // body-block the way back out of the Caverns.
+  const enteringExitPocket = Math.hypot(x - CAVE_MAP.exitX, y - CAVE_MAP.exitY) < 2.25 * TILE &&
+    Math.hypot(p.x - CAVE_MAP.exitX, p.y - CAVE_MAP.exitY) >= 2.25 * TILE;
+  return enteringKeeper || enteringExitPocket;
 }
 // Player level needed for each feature (enforced by the server, mirrored in the client UI).
 export const UNLOCK_LEVELS = Object.freeze({ chat: 3, trading: 5, cave: 8 });
@@ -278,8 +291,18 @@ export function generateWorld() {
   caveFloor(164,72,168,91); caveFloor(164,87,193,91); caveFloor(190,81,212,97);
   // Large boss arena at the far end, connected by a narrow approach.
   caveFloor(188,68,219,72); caveFloor(198,59,217,81);
+  // Side chambers, narrow galleries and dead-end alcoves make the Caverns
+  // feel less like two straight hallways. All branches reconnect to the main
+  // tunnels, while the Keeper sanctuary and all spawn pads stay clear.
+  caveFloor(156,58,162,63); caveFloor(159,63,161,68);
+  caveFloor(171,38,180,44); caveFloor(174,44,176,61);
+  caveFloor(194,35,204,42); caveFloor(198,42,200,58);
+  caveFloor(171,96,180,102); caveFloor(174,91,176,96);
+  caveFloor(194,99,205,105); caveFloor(200,95,202,100);
+  caveFloor(208,55,216,60); caveFloor(211,60,213,68);
+  caveFloor(208,81,216,86); caveFloor(211,79,213,81);
   // A few natural pillars and boulder clusters create cover without blocking routes.
-  for (const [x,y] of [[160,65],[160,76],[173,57],[173,83],[184,48],[184,93],[194,55],[194,85],[213,62],[213,78],[205,65],[205,75]]) set(x,y,T.CAVE_WALL);
+  for (const [x,y] of [[160,65],[160,76],[173,57],[173,83],[184,48],[184,93],[194,55],[194,85],[213,62],[213,78],[205,65],[205,75], [158,60],[180,40],[201,38],[177,100],[203,102],[215,57],[215,84]]) set(x,y,T.CAVE_WALL);
   // Open the entrance through the western wall and mark the interior threshold.
   for(let y=69;y<=71;y++) set(150,y,T.CAVE_FLOOR);
   set(151,70,T.CAVE_FLOOR); set(152,70,T.CAVE_FLOOR);

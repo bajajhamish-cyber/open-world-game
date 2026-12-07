@@ -641,12 +641,12 @@ const TOUR_STOPS = [
   },
   { // 15
     title: "The Elder Worldbreaker", at: () => CENTER_PX, w: 1500,
-    copy: "The Elder Worldbreaker has <b>60,000 HP</b>, two phases and powerful area attacks. It can be summoned at a town fountain with one of every Elite Cube, but the whole server can summon it only <b>twice per ACT day</b>. Everyone can join the fight. The player who deals the most damage earns <b>one token</b>—Green, Purple or Red, each with an equal 1-in-3 chance—plus <b>two independently rolled Elite Cubes</b>. The Elder Seal is no longer a boss reward, although previously earned Seals can still be redeemed in Power Plaza.",
+    copy: "The Elder Worldbreaker has <b>26,667 HP</b>, two phases and powerful area attacks. It can be summoned at a town fountain with one of every Elite Cube, but the whole server can summon it only <b>twice per ACT day</b>. Everyone can join the fight. The player who deals the most damage earns <b>one token</b>—Green, Purple or Red, each with an equal 1-in-3 chance—plus <b>two independently rolled Elite Cubes</b>. The Elder Seal is no longer a boss reward, although previously earned Seals can still be redeemed in Power Plaza.",
     draw(now) {
       const [x, y] = CENTER_PX;
       tourPulseRing(x, y, 120, "#ffc34d", now, 6);
-      nameCol = "#ffcf68"; drawPlayer(x, y, "Elder Worldbreaker", 48, 60000, 60000, false, 0, 1, 0, undefined, now, "megaBoss", false, 1); nameCol = "#fff";
-      tourLabel(x, y - 190, "ELDER WORLDBREAKER", "#ffc34d", 31, "60,000 HP · two phases · 2 summons per ACT day");
+      nameCol = "#ffcf68"; drawPlayer(x, y, "Elder Worldbreaker", 48, 26667, 26667, false, 0, 1, 0, undefined, now, "megaBoss", false, 1); nameCol = "#fff";
+      tourLabel(x, y - 190, "ELDER WORLDBREAKER", "#ffc34d", 31, "26,667 HP · two phases · 2 summons per ACT day");
     },
   },
   { // 15b
@@ -922,7 +922,7 @@ function handle(m) {
       const was = stats ? levelOf(stats.xp) : null;
       stats = { points: m.points, xp: m.xp, power: m.power || { upgrades: {}, unlocked: [], equipped: [null, null], bindings: ["KeyR", "KeyT"], shiftEquipped: null } };
       if (m.maxHp) me.maxHp = m.maxHp;
-      me.speedScale = 1 + (stats.power?.upgrades?.speed || 0) * 0.035;
+      me.speedScale = 1 + statUpgradePower("speed") * 0.035;
       powerShop.setState({ ...stats.power, points: m.points, eliteKeys: stats.power?.eliteKeys, eliteCubes: stats.power?.eliteCubes, ascendantSeals: m.ascendantSeals ?? stats.power?.ascendantSeals, tokens: m.tokens ?? stats.power?.tokens, packMarkupPct:m.packMarkupPct||0, shopMarkupPct:m.shopMarkupPct||0 });
       tokenInventory = { tokens: stats.power?.tokens || m.tokens || {green:0,purple:0,red:0}, swords: stats.power?.swords || {}, tokenAbilities: stats.power?.tokenAbilities || [], tokenBindings: stats.power?.tokenBindings || {}, permanent: stats.power?.permanent || [], theOneUsedDay:stats.power?.theOneUsedDay||"", theOneUntil:stats.power?.theOneUntil||0 };
       if (tokenCaveOpen) renderTokenShop();
@@ -1159,9 +1159,16 @@ function onSnapshot(m) {
 function samplePos(e, rt) { return samplePosition(e.buf, rt); }
 
 // ---- simulation loop --------------------------------------------------------
+function statUpgradePower(id) {
+  const upgrades = stats?.power?.upgrades || {};
+  const skillLevels = stats?.power?.skillLevels || {};
+  const level = Math.max(0, Math.min(6, Math.floor(Number(upgrades[id]) || 0)));
+  const skill = Math.max(0, Math.floor(Number(skillLevels[id]) || 0));
+  return Math.min(Number.MAX_SAFE_INTEGER, (2 ** level) - 1 + skill);
+}
 function weaponCooldownMs(isSwing) {
-  const level = stats && stats.power && stats.power.upgrades ? (stats.power.upgrades.cooldown || 0) : 0;
-  return Math.round((isSwing ? E_COOLDOWN_MS : Q_COOLDOWN_MS) * (1 - level * 0.1));
+  const units = statUpgradePower("cooldown");
+  return Math.max(100, Math.round((isSwing ? E_COOLDOWN_MS : Q_COOLDOWN_MS) / (1 + units * 0.1)));
 }
 function simStep() {
   me.px = me.x; me.py = me.y;
