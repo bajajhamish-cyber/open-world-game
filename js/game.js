@@ -922,7 +922,9 @@ function handle(m) {
       const was = stats ? levelOf(stats.xp) : null;
       stats = { points: m.points, xp: m.xp, power: m.power || { upgrades: {}, unlocked: [], equipped: [null, null], bindings: ["KeyR", "KeyT"], shiftEquipped: null } };
       if (m.maxHp) me.maxHp = m.maxHp;
-      me.speedScale = 1 + statUpgradePower("speed") * 0.035;
+      me.speedScale = Math.min(2.5, 1 + statUpgradePower("speed") * 0.02)
+        * (stats.power?.permanent?.includes("godComplex") ? 2 : 1)
+        * ((Number(stats.power?.theOneUntil) || 0) > Date.now() ? 3 : 1);
       powerShop.setState({ ...stats.power, points: m.points, eliteKeys: stats.power?.eliteKeys, eliteCubes: stats.power?.eliteCubes, ascendantSeals: m.ascendantSeals ?? stats.power?.ascendantSeals, tokens: m.tokens ?? stats.power?.tokens, packMarkupPct:m.packMarkupPct||0, shopMarkupPct:m.shopMarkupPct||0 });
       tokenInventory = { tokens: stats.power?.tokens || m.tokens || {green:0,purple:0,red:0}, swords: stats.power?.swords || {}, tokenAbilities: stats.power?.tokenAbilities || [], tokenBindings: stats.power?.tokenBindings || {}, permanent: stats.power?.permanent || [], theOneUsedDay:stats.power?.theOneUsedDay||"", theOneUntil:stats.power?.theOneUntil||0 };
       if (tokenCaveOpen) renderTokenShop();
@@ -1164,7 +1166,8 @@ function statUpgradePower(id) {
   const skillLevels = stats?.power?.skillLevels || {};
   const level = Math.max(0, Math.min(6, Math.floor(Number(upgrades[id]) || 0)));
   const skill = Math.max(0, Math.floor(Number(skillLevels[id]) || 0));
-  return Math.min(Number.MAX_SAFE_INTEGER, (2 ** level) - 1 + skill);
+  const units = Math.min(Number.MAX_SAFE_INTEGER, (2 ** level) - 1 + skill);
+  return id === "range" || id === "speed" ? Math.min(75, units) : units;
 }
 function weaponCooldownMs(isSwing) {
   const units = statUpgradePower("cooldown");

@@ -455,7 +455,7 @@ export function moveStep(world, p, dx, dy) {
   dy = dy > 0 ? 1 : dy < 0 ? -1 : 0;
   if (dx === 0 && dy === 0) return;
   const startX = p.x, startY = p.y;
-  const speedScale = p.isEnemy ? 1 : Math.max(0.85, Math.min(6, Number(p.speedScale) || 1));
+  const speedScale = p.isEnemy ? 1 : Math.max(0.85, Math.min(15, Number(p.speedScale) || 1));
   const d = (dx !== 0 && dy !== 0 ? DIST * DIAG : DIST) * speedScale;
   const nx = p.x + dx * d;
   if (!collides(world, nx, p.y) && !keepOut(p, nx, p.y)) p.x = nx;

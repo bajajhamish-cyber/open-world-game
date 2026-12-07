@@ -4,10 +4,10 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 
 export const UPGRADE_DEFS = {
   cooldown: { name: "Quick Hands", icon: "⏱️", desc: "Main levels add 1, 2, 4, 8, 16, then 32 effect units. Each unit reduces the E/Q cooldown by a safe diminishing amount. Levels 4–6 also need Windrunner Cubes.", costs: [25, 45, 70, 120, 180, 260] },
-  range: { name: "Long Reach", icon: "🎯", desc: "Main levels add 1, 2, 4, 8, 16, then 32 effect units. Each unit adds 10% weapon range. Levels 4–6 also need Spellguard Cubes.", costs: [25, 45, 70, 120, 180, 260] },
+  range: { name: "Long Reach", icon: "🎯", desc: "Main levels add 1, 2, 4, 8, 16, then 32 effect units. Each unit adds 4% weapon range, up to a 4× upgrade multiplier at 75 effect units. Title bonuses are applied separately; the final Q shot distance is capped at 900 px. Levels 4–6 also need Spellguard Cubes.", costs: [25, 45, 70, 120, 180, 260] },
   damage: { name: "Power Strike", icon: "💥", desc: "Main levels add 1, 2, 4, 8, 16, then 32 effect units. Each unit adds 1 damage to E and Q. Levels 4–6 also need Ravager Cubes.", costs: [30, 50, 75, 130, 195, 280] },
   health: { name: "Extra Health", icon: "❤️", desc: "Main levels add 1, 2, 4, 8, 16, then 32 effect units. Each unit adds 5 maximum health. Levels 4–6 also need Stonebreaker Cubes.", costs: [25, 45, 70, 120, 180, 260] },
-  speed: { name: "Player Speed", icon: "👟", desc: "Main levels add 1, 2, 4, 8, 16, then 32 effect units. Each unit adds 3.5% movement speed. Levels 4–6 also need Veteran Cubes.", costs: [35, 60, 90, 140, 210, 300] },
+  speed: { name: "Player Speed", icon: "👟", desc: "Main levels add 1, 2, 4, 8, 16, then 32 effect units. Each unit adds 2% movement speed, up to a 2.5× upgrade multiplier at 75 effect units. Title bonuses are applied separately. Levels 4–6 also need Veteran Cubes.", costs: [35, 60, 90, 140, 210, 300] },
   respawn: { name: "Quick Recovery", icon: "⏳", desc: "Reduce your free respawn wait by 10 seconds per purchase (no skill-point levels). Starts at 120 seconds and stops at 20 seconds.", costs: [100, 200, 400, 800, 1600, 3200, 6400, 12800, 25600, 51200] },
 };
 
@@ -112,13 +112,16 @@ function send(action, data = {}) { actionHandler({ t: "power", action, ...data }
 function cardButton(label, attrs = "", cls = "") { return `<button type="button" class="${cls}" ${attrs}>${label}</button>`; }
 
 function upgradesHtml() {
-  const statUnits = (id) => (2 ** (state.upgrades[id] || 0)) - 1 + (state.skillLevels[id] || 0);
+  const statUnits = (id) => {
+    const units = (2 ** (state.upgrades[id] || 0)) - 1 + (state.skillLevels[id] || 0);
+    return id === "range" || id === "speed" ? Math.min(75, units) : units;
+  };
   const effectText = (id, units) => {
     if (id === "cooldown") return `${(100 * (1 - 1 / (1 + units * 0.1))).toFixed(1)}% shorter E/Q cooldown`;
-    if (id === "range") return `+${(units * 10).toLocaleString()}% E/Q range`;
+    if (id === "range") return `+${(units * 4).toLocaleString()}% E/Q range (${(1 + units * 0.04).toFixed(2)}× upgrade multiplier, max 4×)`;
     if (id === "damage") return `+${units.toLocaleString()} E/Q damage`;
     if (id === "health") return `+${(units * 5).toLocaleString()} max health`;
-    if (id === "speed") return `+${(units * 3.5).toFixed(1)}% movement speed`;
+    if (id === "speed") return `+${(units * 2).toFixed(1)}% movement speed (${(1 + units * 0.02).toFixed(2)}× upgrade multiplier, max 2.5×)`;
     return `-${(state.upgrades.respawn || 0) * 10} seconds respawn wait`;
   };
   const cards = Object.entries(UPGRADE_DEFS).map(([id, def]) => {
@@ -132,13 +135,16 @@ function upgradesHtml() {
     const units = id === "respawn" ? 0 : statUnits(id);
     const skillLevel = state.skillLevels[id] || 0;
     const skillCost = 2 ** skillLevel;
-    const canSkill = id !== "respawn" && Number.isSafeInteger(skillCost) && state.skillPoints >= skillCost;
+    const hasUnitCap = id === "range" || id === "speed";
+    const atUnitCap = hasUnitCap && units >= 75;
+    const canSkill = id !== "respawn" && !atUnitCap && Number.isSafeInteger(skillCost) && state.skillPoints >= skillCost;
+    const skillCostLabel = atUnitCap ? "75/75 effect units · cap reached" : `${hasUnitCap ? "75 effect-unit cap" : "No fixed gameplay cap"} · next cost: ${skillCost.toLocaleString()} Skill Point${skillCost === 1 ? "" : "s"}`;
     const sealBtn = id !== "respawn" && state.ascendantSeals > 0 && level < max ? cardButton(`Use Elder Seal · max to level ${max}`, `data-seal="${id}"`, "primary") : "";
     const skillBar = id === "respawn" ? "" : `<div class="skillUpgradePanel">
-      <div class="powerCardTop"><div><b>Skill level ${skillLevel.toLocaleString()}</b><div class="muted small">No fixed gameplay cap · next cost: ${skillCost.toLocaleString()} Skill Point${skillCost === 1 ? "" : "s"}</div></div><strong class="skillBalance">${state.skillPoints.toLocaleString()} SP</strong></div>
+      <div class="powerCardTop"><div><b>Skill level ${skillLevel.toLocaleString()}</b><div class="muted small">${skillCostLabel}</div></div><strong class="skillBalance">${state.skillPoints.toLocaleString()} SP</strong></div>
       <div class="powerLevels skillLevels">${Array.from({length:10}, (_,i) => `<i class="${i < (skillLevel % 10) ? "filled" : ""}"></i>`).join("")}</div>
-      <div class="muted small">This bar cycles every 10 skill levels; it does not cap progression.</div>
-      ${cardButton(`Buy skill level · ${skillCost.toLocaleString()} SP`, `data-skill-upgrade="${id}" ${canSkill ? "" : "disabled"}`, canSkill ? "primary" : "")}
+      <div class="muted small">${hasUnitCap ? "This bar stops granting effects at 75 combined effect units." : "This bar cycles every 10 skill levels; it does not cap progression."}</div>
+      ${atUnitCap ? `<div class="price">Effect-unit cap reached · no more ${esc(id)} skill purchases</div>` : cardButton(`Buy skill level · ${skillCost.toLocaleString()} SP`, `data-skill-upgrade="${id}" ${canSkill ? "" : "disabled"}`, canSkill ? "primary" : "")}
     </div>`;
     return `<article class="powerCard ${level >= max ? "complete" : ""}">
       <div class="powerCardTop"><span class="powerIcon">${def.icon}</span><div><b>${esc(def.name)}</b><div class="muted small">Level ${level}/${max}</div></div></div>
@@ -151,7 +157,7 @@ function upgradesHtml() {
   }).join("");
   const names = ["ravager","spellguard","veteran","windrunner","stonebreaker"];
   const inventory = `<section class="cubeInventory"><h3>Elite Cubes & Apostle Keys</h3><p class="muted small">Cubes unlock main upgrade levels 4–6 (1, 2 and 4 cubes). Only the player who deals the most damage to an elite earns its cube. Keys summon the matching elite at its empty arena.</p><div class="cubeGrid"><div><b>Skill Points</b><span>${state.skillPoints.toLocaleString()} · earned at 1 per level-up</span></div><div><b>Elder Seal</b><span>${Number(state.ascendantSeals || 0)} · maxes one main stat upgrade</span></div>${names.map(k => `<div><b>${esc(k[0].toUpperCase()+k.slice(1))}</b><span>Cube: ${Number(state.eliteCubes[k]||0)} · Key: ${Number(state.eliteKeys[k]||0)}</span></div>`).join("")}</div></section>`;
-  return `<p class="muted small powerIntro">Two upgrade tracks: the top level costs points (and matching cubes at levels 4–6) and doubles its effect each time: 1, 2, 4, 8, 16, 32. The skill level underneath costs Skill Points earned at one per level-up. Skill levels add +1 effect unit each, never double, and have no fixed gameplay cap. Each stat's next skill purchase costs double the previous price for that stat only. Skill Points are shared across stats. Quick Recovery only uses the top points track.</p>${inventory}<div class="powerCards">${cards}</div>`;
+  return `<p class="muted small powerIntro">Two upgrade tracks: the top level costs points (and matching cubes at levels 4–6) and doubles its effect each time: 1, 2, 4, 8, 16, 32. The skill level underneath costs Skill Points earned at one per level-up. Skill levels add +1 effect unit each, never double. Range and Speed stop at 75 effect units; the other skill upgrades have no fixed gameplay cap. Each stat's next skill purchase costs double the previous price for that stat only. Skill Points are shared across stats. Quick Recovery only uses the top points track.</p>${inventory}<div class="powerCards">${cards}</div>`;
 }
 
 function packsHtml() {
