@@ -3,11 +3,11 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 export const UPGRADE_DEFS = {
-  cooldown: { name: "Quick Hands", icon: "⏱️", desc: "Main levels add 1, 2, 4, 8, 16, then 32 effect units. Each unit reduces the E/Q cooldown by a safe diminishing amount. Levels 4–6 also need Windrunner Cubes.", costs: [25, 45, 70, 120, 180, 260] },
-  range: { name: "Long Reach", icon: "🎯", desc: "Main levels add 1, 2, 4, 8, 16, then 32 effect units. Each unit adds 4% weapon range, up to 3.84× at Main Level 6 plus 8 Skill Levels (71 total). Title bonuses are applied separately; the final Q shot distance is capped at 900 px. Levels 4–6 also need Spellguard Cubes.", costs: [25, 45, 70, 120, 180, 260] },
-  damage: { name: "Power Strike", icon: "💥", desc: "Main levels add 1, 2, 4, 8, 16, then 32 effect units. Each unit adds 1 damage to E and Q. Levels 4–6 also need Ravager Cubes.", costs: [30, 50, 75, 130, 195, 280] },
-  health: { name: "Extra Health", icon: "❤️", desc: "Main levels add 1, 2, 4, 8, 16, then 32 effect units. Each unit adds 5 maximum health. Levels 4–6 also need Stonebreaker Cubes.", costs: [25, 45, 70, 120, 180, 260] },
-  speed: { name: "Player Speed", icon: "👟", desc: "Main levels add 1, 2, 4, 8, 16, then 32 effect units. Each unit adds 2% movement speed, up to 2.42× at Main Level 6 plus 8 Skill Levels (71 total). Title bonuses are applied separately. Levels 4–6 also need Veteran Cubes.", costs: [35, 60, 90, 140, 210, 300] },
+  cooldown: { name: "Quick Hands", icon: "⏱️", desc: "Main level totals are 1, 2, 4, 8, 16, then 40 effect units (each level replaces the last). Each unit reduces the E/Q cooldown by a safe diminishing amount. Levels 4–6 also need Windrunner Cubes.", costs: [25, 45, 70, 120, 180, 260] },
+  range: { name: "Long Reach", icon: "🎯", desc: "Main level totals are 1, 2, 4, 8, 16, then 40 effect units (each level replaces the last). Each unit adds 4% weapon range, up to 3.6× at 65 total units (Main Level 6 plus 25 Skill Levels). Title bonuses are applied separately; the final Q shot distance is capped at 900 px. Levels 4–6 also need Spellguard Cubes.", costs: [25, 45, 70, 120, 180, 260] },
+  damage: { name: "Power Strike", icon: "💥", desc: "Main level totals are 1, 2, 4, 8, 16, then 40 effect units (each level replaces the last). Each unit adds 1 damage to Q and 0.5 damage to the E slash. Levels 4–6 also need Ravager Cubes.", costs: [30, 50, 75, 130, 195, 280] },
+  health: { name: "Extra Health", icon: "❤️", desc: "Main level totals are 1, 2, 4, 8, 16, then 40 effect units (each level replaces the last). Each unit adds 5 maximum health. Levels 4–6 also need Stonebreaker Cubes.", costs: [25, 45, 70, 120, 180, 260] },
+  speed: { name: "Player Speed", icon: "👟", desc: "Main level totals are 1, 2, 4, 8, 16, then 40 effect units (each level replaces the last). Each unit adds 2% movement speed, up to 2.3× at 65 total units (Main Level 6 plus 25 Skill Levels). Title bonuses are applied separately. Levels 4–6 also need Veteran Cubes.", costs: [35, 60, 90, 140, 210, 300] },
   respawn: { name: "Quick Recovery", icon: "⏳", desc: "Reduce your free respawn wait by 10 seconds per purchase (no skill-point levels). Starts at 120 seconds and stops at 20 seconds.", costs: [100, 200, 400, 800, 1600, 3200, 6400, 12800, 25600, 51200] },
 };
 
@@ -112,14 +112,14 @@ function send(action, data = {}) { actionHandler({ t: "power", action, ...data }
 function cardButton(label, attrs = "", cls = "") { return `<button type="button" class="${cls}" ${attrs}>${label}</button>`; }
 
 function upgradesHtml() {
-  const rawMainUnits = (id, level = state.upgrades[id] || 0) => (2 ** level) - 1;
-  const cappedUnits = (id, units) => id === "range" || id === "speed" ? Math.min(71, units) : units;
+  const rawMainUnits = (id, level = state.upgrades[id] || 0) => [0, 1, 2, 4, 8, 16, 40][Math.min(6, level)] || 0;
+  const cappedUnits = (id, units) => id === "range" || id === "speed" ? Math.min(65, units) : units;
   const currentUnits = (id) => cappedUnits(id, rawMainUnits(id) + (state.skillLevels[id] || 0));
   const cooldownReduction = (units) => 100 * (1 - 1 / (1 + units * 0.1));
   const bonusText = (id, units) => {
     if (id === "cooldown") return `${cooldownReduction(units).toFixed(1)}% shorter cooldown`;
     if (id === "range") return `+${units * 4}% range · ${(1 + units * 0.04).toFixed(2)}×`;
-    if (id === "damage") return `+${units.toLocaleString()} damage`;
+    if (id === "damage") return `+${units.toLocaleString()} Q damage · +${(units / 2).toLocaleString()} E damage`;
     if (id === "health") return `+${(units * 5).toLocaleString()} max HP`;
     if (id === "speed") return `+${(units * 2).toFixed(0)}% speed · ${(1 + units * 0.02).toFixed(2)}×`;
     return `-${(state.upgrades.respawn || 0) * 10}s respawn wait`;
@@ -129,7 +129,7 @@ function upgradesHtml() {
     if (!diff) return "No further increase · cap reached";
     if (id === "cooldown") return `-${(cooldownReduction(after) - cooldownReduction(before)).toFixed(1)}% cooldown`;
     if (id === "range") return `+${diff * 4}% range`;
-    if (id === "damage") return `+${diff} damage`;
+    if (id === "damage") return `+${diff} Q damage · +${diff / 2} E damage`;
     if (id === "health") return `+${diff * 5} max HP`;
     if (id === "speed") return `+${diff * 2}% speed`;
     return `-${diff * 10}s respawn`;
@@ -141,31 +141,27 @@ function upgradesHtml() {
     const cubeCost = id === "respawn" ? 0 : cubeCostFor(level);
     const haveCubes = Number(state.eliteCubes?.[cubeType] || 0);
     const needsCube = !!cubeType && haveCubes < cubeCost;
-    const isCapped = (id === "range" || id === "speed") && currentUnits(id) >= 71;
+    const isCapped = (id === "range" || id === "speed") && currentUnits(id) >= 65;
     const mainNow = id === "respawn" ? level : rawMainUnits(id);
     const mainNext = level < max ? (id === "respawn" ? level + 1 : rawMainUnits(id, level + 1)) : mainNow;
     const allNow = id === "respawn" ? level : currentUnits(id);
     const allNextMain = id === "respawn" ? level + 1 : cappedUnits(id, mainNext + (state.skillLevels[id] || 0));
     const mainCurrentText = id === "respawn" ? `-${level * 10}s` : bonusText(id, cappedUnits(id, mainNow));
-    const mainNextText = level >= max ? "Fully upgraded" : id === "respawn" ? `-${10}s respawn wait` : deltaText(id, allNow, allNextMain);
+    const mainNextText = level >= max ? "Fully upgraded" : id === "respawn" ? `-${(level + 1) * 10}s respawn wait` : bonusText(id, cappedUnits(id, mainNext));
     const skillLevel = state.skillLevels[id] || 0;
     const skillCost = 2 ** skillLevel;
     const hasRangeSpeedSkillLimit = id === "range" || id === "speed";
-    const skillLevelCapped = hasRangeSpeedSkillLimit && skillLevel >= 8;
+    const skillLevelCapped = false; // Range/Speed skill levels are limited only by the 65-point total cap
     const skillAfter = id === "respawn" ? allNow : cappedUnits(id, allNow + 1);
     const skillPerLevel = id === "respawn" ? "Not available" : deltaText(id, allNow, skillAfter);
     const skillCurrentText = id === "respawn" ? "" : (skillLevel > 0 ? deltaText(id, cappedUnits(id, rawMainUnits(id)), allNow) : "Not upgraded yet");
     const canSkill = id !== "respawn" && !isCapped && !skillLevelCapped && Number.isSafeInteger(skillCost) && state.skillPoints >= skillCost;
-    const skillProgressMax = hasRangeSpeedSkillLimit ? 8 : 10;
-    const skillProgress = hasRangeSpeedSkillLimit ? Math.min(skillProgressMax, skillLevel) : (skillLevel % skillProgressMax);
     const sealBtn = id !== "respawn" && state.ascendantSeals > 0 && level < max && !isCapped ? cardButton(`Use Elder Seal · max level`, `data-seal="${id}"`, "primary") : "";
     const skillBar = id === "respawn" ? "" : `<div class="skillUpgradePanel">
-      <div class="skillUpgradeHead"><b>${hasRangeSpeedSkillLimit ? `Skill level ${skillLevel.toLocaleString()} / 8` : `Skill level ${skillLevel.toLocaleString()}`}</b><span>${state.skillPoints.toLocaleString()} SP available</span></div>
+      <div class="skillUpgradeHead"><b>Skill level ${skillLevel.toLocaleString()}</b><span>${state.skillPoints.toLocaleString()} SP available</span></div>
       <div class="skillUpgradeFacts"><span>Next skill level</span><b>${skillPerLevel}</b></div>
-      ${skillCurrentText ? `<div class="skillUpgradeFacts"><span>Bonus from skills</span><b>${skillCurrentText}</b></div>` : ""}
-      <div class="powerLevels skillLevels">${Array.from({length:skillProgressMax}, (_,i) => `<i class="${i < skillProgress ? "filled" : ""}"></i>`).join("")}</div>
-      ${skillLevelCapped ? `<div class="price">8 / 8 skill levels · Limit reached</div>${!isCapped && level < max ? `<div class="muted small">Upgrade Main Level to increase this stat further.</div>` : ""}` : isCapped ? `<div class="price">71 / 71 total bonus · Maximum reached</div>` : cardButton(`Upgrade skill · ${skillCost.toLocaleString()} SP`, `data-skill-upgrade="${id}" ${canSkill ? "" : "disabled"}`, canSkill ? "primary" : "")}
-      ${hasRangeSpeedSkillLimit && skillLevel > 8 ? `<div class="muted small">Previously purchased levels are preserved.</div>` : ""}
+      ${skillCurrentText ? `<div class="skillUpgradeFacts"><span>Extra from skills</span><b>${skillCurrentText}</b></div>` : ""}
+      ${isCapped ? `<div class="price">65 / 65 total bonus · Maximum reached</div>` : cardButton(`Upgrade skill · ${skillCost.toLocaleString()} SP`, `data-skill-upgrade="${id}" ${canSkill ? "" : "disabled"}`, canSkill ? "primary" : "")}
     </div>`;
     const mainCapped = isCapped && (id === "range" || id === "speed");
     return `<article class="powerCard ${level >= max || mainCapped ? "complete" : ""}">
@@ -174,10 +170,10 @@ function upgradesHtml() {
         <div><span>Current main bonus</span><b>${esc(mainCurrentText)}</b></div>
         <div><span>Next main level</span><b>${esc(mainNextText)}</b></div>
       </div>
-      ${id !== "respawn" ? `<div class="upgradeTotal"><span>Total bonus</span><b>${esc(bonusText(id, allNow))}</b></div>` : `<div class="upgradeTotal"><span>Respawn wait remaining</span><b>${120 - level * 10}s</b></div>`}
       <div class="powerLevels">${def.costs.map((_, i) => `<i class="${i < level ? "filled" : ""}"></i>`).join("")}</div>
       ${level >= max ? `<div class="price">Fully upgraded</div>` : mainCapped ? `<div class="price">Maximum effect reached</div>` : needsCube ? `<div class="price">Requires ${cubeCost} ${esc(cubeType)} Cube${cubeCost === 1 ? "" : "s"} + ${cost} pts</div>` : cardButton(`Upgrade main · ${cost} pts${cubeCost ? ` + ${cubeCost} ${cubeType} cube${cubeCost === 1 ? "" : "s"}` : ""}`, `data-upgrade="${id}" ${cost !== undefined && state.points >= cost ? "" : "disabled"}`, cost !== undefined && state.points >= cost ? "primary" : "")}${sealBtn}
       ${skillBar}
+      ${id !== "respawn" ? `<div class="upgradeTotal"><span>Total bonus</span><b>${esc(bonusText(id, allNow))}</b></div>` : `<div class="upgradeTotal"><span>Respawn wait remaining</span><b>${120 - level * 10}s</b></div>`}
     </article>`;
   }).join("");
   const names = ["ravager","spellguard","veteran","windrunner","stonebreaker"];

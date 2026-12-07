@@ -641,12 +641,12 @@ const TOUR_STOPS = [
   },
   { // 15
     title: "The Elder Worldbreaker", at: () => CENTER_PX, w: 1500,
-    copy: "The Elder Worldbreaker has <b>26,667 HP</b>, two phases and powerful area attacks. It can be summoned at a town fountain with one of every Elite Cube, but the whole server can summon it only <b>twice per ACT day</b>. Everyone can join the fight. The player who deals the most damage earns <b>one token</b>—Green, Purple or Red, each with an equal 1-in-3 chance—plus <b>two independently rolled Elite Cubes</b>. The Elder Seal is no longer a boss reward, although previously earned Seals can still be redeemed in Power Plaza.",
+    copy: "The Elder Worldbreaker has <b>53,334 HP</b>, two phases and powerful area attacks. It can be summoned at a town fountain with one of every Elite Cube, but the whole server can summon it only <b>twice per ACT day</b>. Everyone can join the fight. The player who deals the most damage earns <b>one token</b>—Green, Purple or Red, each with an equal 1-in-3 chance—plus <b>two independently rolled Elite Cubes</b>. The Elder Seal is no longer a boss reward, although previously earned Seals can still be redeemed in Power Plaza.",
     draw(now) {
       const [x, y] = CENTER_PX;
       tourPulseRing(x, y, 120, "#ffc34d", now, 6);
-      nameCol = "#ffcf68"; drawPlayer(x, y, "Elder Worldbreaker", 48, 26667, 26667, false, 0, 1, 0, undefined, now, "megaBoss", false, 1); nameCol = "#fff";
-      tourLabel(x, y - 190, "ELDER WORLDBREAKER", "#ffc34d", 31, "26,667 HP · two phases · 2 summons per ACT day");
+      nameCol = "#ffcf68"; drawPlayer(x, y, "Elder Worldbreaker", 48, 53334, 53334, false, 0, 1, 0, undefined, now, "megaBoss", false, 1); nameCol = "#fff";
+      tourLabel(x, y - 190, "ELDER WORLDBREAKER", "#ffc34d", 31, "53,334 HP · two phases · 2 summons per ACT day");
     },
   },
   { // 15b
@@ -1166,8 +1166,8 @@ function statUpgradePower(id) {
   const skillLevels = stats?.power?.skillLevels || {};
   const level = Math.max(0, Math.min(6, Math.floor(Number(upgrades[id]) || 0)));
   const skill = Math.max(0, Math.floor(Number(skillLevels[id]) || 0));
-  const units = Math.min(Number.MAX_SAFE_INTEGER, (2 ** level) - 1 + skill);
-  return id === "range" || id === "speed" ? Math.min(71, units) : units;
+  const units = Math.min(Number.MAX_SAFE_INTEGER, ([0, 1, 2, 4, 8, 16, 40][level] || 0) + skill);
+  return id === "range" || id === "speed" ? Math.min(65, units) : units;
 }
 function weaponCooldownMs(isSwing) {
   const units = statUpgradePower("cooldown");
