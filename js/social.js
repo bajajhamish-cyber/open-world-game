@@ -99,20 +99,22 @@ function adminRows() {
     </div>
     <div class="adminBossAction"><div><b>Shared world boss</b><p class="muted small">Spawn one powerful boss for everyone currently playing to fight together.</p></div>
       <button type="button" class="primary" id="adminSpawnBoss" ${busy ? "disabled" : ""}>Spawn boss</button></div>
-    <div class="adminInventoryRemove"><h4>Remove player inventory</h4>
-      <p class="muted small">This is an admin-only adjustment. It updates the player's saved inventory without sending them an admin alert. Use the exact item ID shown below.</p>
+    <div class="adminInventoryRemove"><h4>Remove inventory</h4>
+      <p class="muted small">Remove inventory from one player or everyone. Online players update now; older offline saves are cleaned on their next login.</p>
       <form id="adminRemoveForm" class="socialInline adminRemoveForm">
+        <select id="adminRemoveTarget" aria-label="Removal target"><option value="player">One player</option><option value="everyone">Everyone</option></select>
         <input id="adminRemoveUsername" maxlength="16" autocomplete="off" autocapitalize="none" placeholder="Player username" required>
         <select id="adminRemoveKind" aria-label="Inventory type">
-          <option value="ability">Ability copy</option><option value="cube">Elite cube</option><option value="key">Apostle key</option>
+          <option value="ability">Ability copy</option><option value="abilityRarity">All abilities of rarity</option>
+          <option value="cube">Elite cube</option><option value="key">Apostle key</option>
           <option value="token">Eldritch token</option><option value="tokenAbility">Token ability</option><option value="sword">Unique sword</option>
           <option value="seal">Elder Seal</option><option value="skillPoints">Skill Points</option><option value="points">Open World points</option><option value="xp">XP</option>
         </select>
-        <input id="adminRemoveId" maxlength="40" autocomplete="off" placeholder="Item ID (e.g. fireball, ravager)" aria-label="Item ID">
-        <input id="adminRemoveAmount" type="number" min="1" max="1000000" value="1" required aria-label="Amount">
+        <input id="adminRemoveId" maxlength="40" autocomplete="off" placeholder="Item ID" aria-label="Item ID">
+        <input id="adminRemoveAmount" type="number" min="1" max="1000000" value="1" required aria-label="Amount per player">
         <button class="secondary" ${busy ? "disabled" : ""}>Remove</button>
       </form>
-      <p class="muted small">IDs: abilities fireball / cinderDash; cubes and keys ravager / spellguard / veteran / windrunner / stonebreaker; tokens green / purple / red; token abilities domainExpansion / medusasSword / powerOfElites / fullCounter; swords life / death. For seals, skill points, points and XP, leave Item ID blank. Ability duplicates are removed one copy at a time.</p>
+      <p class="muted small">Ability IDs: fireball, cinderDash, etc. Rarity values: common, rare, legendary, mythical (removes every copy in that tier). Cubes/keys: ravager, spellguard, veteran, windrunner, stonebreaker. Tokens: green, purple, red. Token abilities: domainExpansion, medusasSword, powerOfElites, fullCounter. Swords: life, death. Leave Item ID blank for seals, Skill Points, points and XP. Rarity removal ignores Amount and removes all copies in that tier.</p>
     </div>
   </section>`;
 }
@@ -215,15 +217,42 @@ function render() {
   if (adminToggle) adminToggle.onclick = () => act({ action: "adminSetCosmeticTrading", enabled: state.cosmeticTradingSettingEnabled === false }, state.cosmeticTradingSettingEnabled === false ? "Cross-game cosmetic trading enabled." : "Cross-game cosmetic trading disabled.");
   const adminBoss = $("adminSpawnBoss");
   if (adminBoss) adminBoss.onclick = () => act({ action: "adminSpawnBoss" }, "Shared boss spawned! Everyone can join the fight.");
+  const adminRemoveTarget = $("adminRemoveTarget"), adminRemoveUsername = $("adminRemoveUsername");
+  const syncAdminRemoveTarget = () => {
+    if (!adminRemoveTarget || !adminRemoveUsername) return;
+    const everyone = adminRemoveTarget.value === "everyone";
+    adminRemoveUsername.disabled = everyone;
+    adminRemoveUsername.required = !everyone;
+    adminRemoveUsername.placeholder = everyone ? "All players" : "Player username";
+  };
+  if (adminRemoveTarget) { adminRemoveTarget.addEventListener("change", syncAdminRemoveTarget); syncAdminRemoveTarget(); }
+  const adminRemoveKind = $("adminRemoveKind"), adminRemoveId = $("adminRemoveId");
+  const syncAdminRemoveId = () => {
+    if (!adminRemoveKind || !adminRemoveId) return;
+    const kind = adminRemoveKind.value;
+    adminRemoveId.placeholder = kind === "abilityRarity" ? "Rarity: common / rare / legendary / mythical"
+      : kind === "ability" ? "Ability ID (e.g. fireball)"
+      : kind === "cube" || kind === "key" ? "Elite: ravager / spellguard / veteran..."
+      : kind === "token" ? "Token: green / purple / red"
+      : kind === "sword" ? "Sword: life / death"
+      : kind === "tokenAbility" ? "Token ability ID"
+      : "Leave blank for this balance";
+  };
+  if (adminRemoveKind) { adminRemoveKind.addEventListener("change", syncAdminRemoveId); syncAdminRemoveId(); }
   const adminRemove = $("adminRemoveForm");
   if (adminRemove) adminRemove.addEventListener("submit", e => {
     e.preventDefault();
-    const username = $("adminRemoveUsername").value.trim();
+    const everyone = $("adminRemoveTarget").value === "everyone";
+    const username = everyone ? "" : $("adminRemoveUsername").value.trim();
     const kind = $("adminRemoveKind").value;
     const id = $("adminRemoveId").value.trim();
     const amount = Math.max(1, Math.min(1_000_000, Math.floor(Number($("adminRemoveAmount").value) || 1)));
-    if (["ability", "cube", "key", "token", "tokenAbility", "sword"].includes(kind) && !id) { note = "Enter the item ID to remove."; render(); return; }
-    act({ action: "adminRemoveInventory", username, kind, id, amount }, `Inventory updated for ${username}.`);
+    if (["ability", "abilityRarity", "cube", "key", "token", "tokenAbility", "sword"].includes(kind) && !id) { note = kind === "abilityRarity" ? "Enter a rarity: common, rare, legendary or mythical." : "Enter the item ID to remove."; render(); return; }
+    if (everyone) {
+      const targetText = kind === "abilityRarity" ? `${id} rarity abilities` : `${kind}${id ? ` (${id})` : ""}`;
+      if (!window.confirm(`Apply this removal to EVERY player?\n\nTarget: ${targetText}\nAmount: ${kind === "abilityRarity" ? "all matching copies" : amount + " per player"}\n\nOnline players update now. Older offline saves are cleaned on their next login.`)) return;
+    }
+    act({ action: "adminRemoveInventory", username, everyone, kind, id, amount }, everyone ? "Global inventory removal saved." : `Inventory updated for ${username}.`);
   });
   const dictatorPack=$("dictatorPackMarkup"), dictatorShop=$("dictatorShopMarkup");
   if(dictatorPack) dictatorPack.addEventListener("input",e=>$("dictatorPackValue").textContent=e.target.value);

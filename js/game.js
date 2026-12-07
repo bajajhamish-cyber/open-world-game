@@ -1167,7 +1167,7 @@ function statUpgradePower(id) {
   const level = Math.max(0, Math.min(6, Math.floor(Number(upgrades[id]) || 0)));
   const skill = Math.max(0, Math.floor(Number(skillLevels[id]) || 0));
   const units = Math.min(Number.MAX_SAFE_INTEGER, (2 ** level) - 1 + skill);
-  return id === "range" || id === "speed" ? Math.min(75, units) : units;
+  return id === "range" || id === "speed" ? Math.min(71, units) : units;
 }
 function weaponCooldownMs(isSwing) {
   const units = statUpgradePower("cooldown");

@@ -375,3 +375,16 @@ label.check { flex-direction: row; align-items: flex-start; gap: 8px; color: var
 #bobCutsceneSkip { border:1px solid #716b69; border-radius:6px; padding:8px 16px; background:#20232b; color:#e7dfd5; cursor:pointer; font-weight:700; }
 #bobCutsceneSkip:hover { background:#2b2f39; }
  }
+
+/* Compact, scan-friendly main/skill upgrade breakdown. */
+.upgradeBreakdown { display:grid; gap:5px; padding:8px 9px; border:1px solid #244551; border-radius:8px; background:#091a22; }
+.upgradeBreakdown > div, .skillUpgradeFacts, .skillUpgradeHead, .upgradeTotal { display:flex; align-items:baseline; justify-content:space-between; gap:10px; }
+.upgradeBreakdown span, .skillUpgradeFacts span, .upgradeTotal span { color:#9fb6be; font-size:12px; }
+.upgradeBreakdown b, .skillUpgradeFacts b { color:#e5f8fb; font-size:12px; text-align:right; }
+.upgradeTotal { padding:2px 1px 4px; }
+.upgradeTotal b { color:#8ceafa; font-size:14px; text-align:right; }
+.skillUpgradePanel { display:grid; gap:7px; padding:9px; border:1px solid #315d6b; border-radius:8px; background:#102b35; }
+.skillUpgradeHead b { font-size:13px; }
+.skillUpgradeHead span { color:#8ceafa; font-size:11px; }
+.skillUpgradePanel button { width:100%; }
+.adminRemoveForm select { width:100%; min-width:0; padding:10px; color:#f8f0e8; background:#120e0b; border:1px solid #75573d; border-radius:8px; }
