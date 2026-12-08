@@ -45,6 +45,47 @@
   <div id="help" hidden>WASD / arrows: move. E: swing (if a jab is aimed at you during the red warning and you are facing the attacker, your swing counters it early), Q: jab. R/T (or your custom keys): standard abilities. SHIFT: dedicated Shift ability. Defeat red-named enemies for points and XP. Find Power Plaza in Brightwater to buy upgrades and ability packs. Touch: drag to move and tap the action buttons.</div>
   <div id="banner" hidden></div>
   <div id="toast" hidden></div>
+  <section id="whatsNew" hidden role="dialog" aria-modal="true" aria-labelledby="whatsNewTitle">
+    <div class="wnCard">
+      <p class="wnEyebrow">UPDATE 43</p>
+      <h2 id="whatsNewTitle">What's New</h2>
+      <p class="wnLead">Thanks for sticking with us. This update fixes the bugs that were hurting progression and fairness, and gives everyone a fresh start on levelling.</p>
+      <div class="wnBody">
+        <h3>Fresh start for levels</h3>
+        <ul>
+          <li>Everyone's <b>level, XP, skill points and skill upgrades</b> were reset to level 1, one time.</li>
+          <li>Your <b>points, main upgrades, abilities, cubes, tokens, swords and Clap Catch</b> are all untouched.</li>
+        </ul>
+        <h3>Skill points</h3>
+        <ul><li>You now get exactly <b>one skill point per level</b>, the moment you level up. No more delays, stacking or points arriving several levels late.</li></ul>
+        <h3>Elite &amp; boss rewards</h3>
+        <ul>
+          <li>The <b>highest total damage</b> (phase 1 and phase 2 combined) wins the Elite Cube, even if they were knocked out at the end.</li>
+          <li><b>XP and points are split by damage share.</b> One late hit no longer takes almost everything.</li>
+          <li>Your bound followers' hits now count for you, and reconnecting mid-fight no longer splits your damage.</li>
+        </ul>
+        <h3>Bigger rewards</h3>
+        <ul><li>Elites and bosses now pay out <b>8x</b> the points and XP in total, still split by damage share.</li></ul>
+        <h3>Eldritch Caverns</h3>
+        <ul><li>Some Cave Stalkers can now <b>throw their sword</b> from a distance. Thrown swords are blocked by walls and can never be thrown into a safe zone.</li></ul>
+        <h3>Fixes</h3>
+        <ul>
+          <li><b>Health bars</b> never show more than your maximum (no more 33/20).</li>
+          <li><b>Phantom players</b> who had already disconnected are gone from player counts and targets.</li>
+          <li><b>Eldritch Caverns:</b> the entrance is now a safe arrival zone. Nobody can attack, or be attacked, there, and enemies can't wait on it.</li>
+        </ul>
+        <h3>Earlier balance changes</h3>
+        <ul>
+          <li>Main upgrade levels now give +1, +2, +4, +8, +16 and +40, and each level replaces the last.</li>
+          <li>Range and Speed have a total bonus cap of 65 units.</li>
+          <li>Enemies are tougher overall (bosses, caves and apostles have more health), but ordinary enemies have 30% less health.</li>
+          <li>The Damage upgrade works at half strength on the E slash.</li>
+          <li>Apostles no longer enter cities and give up the chase when you do.</li>
+        </ul>
+      </div>
+      <button id="whatsNewClose" class="primary" type="button">Got it, let's play</button>
+    </div>
+  </section>
   <section id="bossHud" hidden aria-live="polite" aria-label="World boss health">
     <div class="bossHudTitle"><span>☠ WORLD BOSS</span><b id="bossName">Worldbreaker</b></div>
     <div class="bossHudTrack"><div id="bossHealthFill"></div></div>

@@ -230,7 +230,7 @@ const mouseAim = { x: 0, y: 0, active: false };
 const EV_SWING = 0, EV_BEAM = 1, EV_HIT = 2, EV_WIND = 3;
 const EV_FIREBALL = 4, EV_LIGHTNING = 5, EV_SHIELD = 6, EV_BLOCK = 7, EV_FLAME = 8, EV_METEOR = 9;
 const EV_DASH = 10, EV_SNARE = 11, EV_STATIC = 12, EV_GALE = 13, EV_PARRY = 14, EV_SANCTUARY = 15, EV_HEAL = 16, EV_GRAVITY = 17, EV_RIFT = 18, EV_WIND_CANCEL = 19;
-const EV_ELITE_CAST = 20, EV_ELITE_IMPACT = 21, EV_ELITE_PHASE = 22, EV_ELITE_SUMMON = 23, EV_ELITE_DASH = 24, EV_MINION_BOLT = 25;
+const EV_ELITE_CAST = 20, EV_ELITE_IMPACT = 21, EV_ELITE_PHASE = 22, EV_ELITE_SUMMON = 23, EV_ELITE_DASH = 24, EV_MINION_BOLT = 25, EV_SWORD_THROW = 26;
 const ATK_E = 1, ATK_Q = 2, ABILITY_1 = 3, ABILITY_2 = 4, ABILITY_SHIFT = 5;
 const BEAM_MS = 280, HIT_FLASH_MS = 220, HIT_TEXT_MS = 800;
 const cd = { e: 0, q: 0, a1: 0, a2: 0, shift: 0 };       // local display estimates; server sends authoritative remaining time
@@ -387,6 +387,17 @@ function resetCombat() {
   cd.e = cd.q = cd.a1 = cd.a2 = cd.shift = 0;
   atkSeq.e = atkSeq.q = atkSeq.a1 = atkSeq.a2 = atkSeq.shift = 0;
   wantAtk = 0;
+}
+
+// "What's New": shown once per account to returning players (the server decides who).
+function showWhatsNew() {
+  const el = $("whatsNew"); if (!el || !el.hidden) return;
+  el.hidden = false;
+  const close = () => { el.hidden = true; send({ t: "whatsNewSeen" }); $("whatsNewClose").removeEventListener("click", close); document.removeEventListener("keydown", onKey); };
+  const onKey = (e) => { if (e.key === "Escape") close(); };
+  $("whatsNewClose").addEventListener("click", close);
+  document.addEventListener("keydown", onKey);
+  $("whatsNewClose").focus();
 }
 
 function send(obj) {
@@ -910,6 +921,7 @@ function handle(m) {
       banner(m.m || "Saved Open World progression is temporarily unavailable. Movement remains enabled; purchases and point rewards are paused until it reconnects.");
       break;
     case "statsReady":
+      if (m.whatsNew) showWhatsNew();
       banner(m.localOnly ? "Cloud saving is temporarily unavailable. Your local Open World save is active and will sync when Firebase returns." : "");
       break;
     case "statsLocalOnly":
@@ -1051,8 +1063,9 @@ function onSnapshot(m) {
 
   // reconcile my own player
   const ox = me.x, oy = me.y;
-  me.x = m.me[0]; me.y = m.me[1]; me.hp = m.me[2];
+  me.x = m.me[0]; me.y = m.me[1];
   if (m.me[7]) me.maxHp = m.me[7];
+  me.hp = Math.min(m.me[2], me.maxHp);
   me.pvpSpawnProtectedMs = Math.max(0, Number(m.me[10]) || 0);
   me.npcSpawnSafe = !!m.me[11];
   const previousArenaLock = me.arenaLock;
@@ -1094,12 +1107,12 @@ function onSnapshot(m) {
       e = { name: meta[0], hue: meta[1], maxHp: meta[2], hp, buf: [], look: meta[3], enemy: !!meta[4], level: meta[5] || 0, kind: meta[6] || "normal", phase: meta[7] || 1, allied: !!allied, dead: !!dead, spawnProtected: !!spawnProtected };
       remote.set(id, e);
     }
-    if (m.meta[id]) { e.look = m.meta[id][3]; e.level = m.meta[id][5] || 0; e.kind = m.meta[id][6] || e.kind || "normal"; e.phase = m.meta[id][7] || e.phase || 1; if (/^creator_|^og_/.test((e.look || {}).s || "")) shop.ensurePictures(); } // outfit, NPC kind or elite phase changed
+    if (m.meta[id]) { if (m.meta[id][2] > 0) e.maxHp = m.meta[id][2]; e.look = m.meta[id][3]; e.level = m.meta[id][5] || 0; e.kind = m.meta[id][6] || e.kind || "normal"; e.phase = m.meta[id][7] || e.phase || 1; if (/^creator_|^og_/.test((e.look || {}).s || "")) shop.ensurePictures(); } // outfit, NPC kind or elite phase changed
     const lastS = e.buf[e.buf.length - 1];
     if (lastS && Math.abs(lastS.x - x) + Math.abs(lastS.y - y) > 300) e.buf.length = 0; // teleport: don't slide
     e.buf.push({ t: m.st, x, y, fx, fy });
     if (e.buf.length > 8) e.buf.shift();
-    e.hp = hp; e.allied = !!allied; e.dead = !!dead; e.spawnProtected = !!spawnProtected;
+    e.hp = Math.min(hp, e.maxHp || hp); e.allied = !!allied; e.dead = !!dead; e.spawnProtected = !!spawnProtected;
   }
 
   updateBossHud(m.boss, !!m.bossDefeated);
@@ -1117,7 +1130,7 @@ function onSnapshot(m) {
         }
       }
       else if (k === EV_SWING) effects.push({ k, id, t0: m.st, x: ev[2], y: ev[3], fx: ev[4], fy: ev[5], range: ev[6], angle: ev[7] });
-      else if (k === EV_FIREBALL) effects.push({ k, id, t0: m.st, x: ev[2], y: ev[3], fx: ev[4], fy: ev[5], range: ev[6] });
+      else if (k === EV_FIREBALL || k === EV_SWORD_THROW) effects.push({ k, id, t0: m.st, x: ev[2], y: ev[3], fx: ev[4], fy: ev[5], range: ev[6] });
       else if (k === EV_LIGHTNING) effects.push({ k, id: ev[2], caster: id, t0: m.st, x: ev[3], y: ev[4] });
       else if (k === EV_SHIELD) effects.push({ k, id, t0: m.st, x: ev[2], y: ev[3], duration: ev[4] });
       else if (k === EV_BLOCK) effects.push({ k, id, t0: m.st, x: ev[2], y: ev[3] });
@@ -1577,6 +1590,7 @@ function drawPlayer(x, y, name, hue, hp, maxHp, isMe, fx, fy, flash, look, now, 
 
   // health bar above the head
   const bw = kind === "megaBoss" ? 120 : kind === "boss" ? 88 : kind === "elite" ? 68 : kind === "apostle" ? 52 : 40, bh = kind === "boss" || kind === "megaBoss" || kind === "elite" ? 10 : 8, bx = x - bw / 2, by = y - R - (kind === "boss" || kind === "megaBoss" ? 30 : kind === "elite" ? 24 : 18);
+  hp = Math.max(0, Math.min(hp, maxHp)); // never show more than the maximum, e.g. 33/20
   const ratio = Math.max(0, Math.min(1, hp / maxHp));
   ctx.fillStyle = "rgba(0,0,0,.7)"; ctx.fillRect(bx - 1.5, by - 1.5, bw + 3, bh + 3);
   ctx.fillStyle = ratio > 0.5 ? "#3ecf4a" : ratio > 0.25 ? "#f2c230" : "#e5483d";
@@ -1634,7 +1648,7 @@ function drawEffects(st, rt, rx, ry) {
     const mine = f.id === me.id || f.caster === me.id;
     const age = (mine ? st : rt) - f.t0;
     const life = f.k === EV_WIND ? WINDUP_MS : f.k === EV_SWING ? E_ACTIVE_MS :
-      f.k === EV_BEAM ? BEAM_MS : f.k === EV_FIREBALL ? (f.range / 500) * 1000 + 180 :
+      f.k === EV_BEAM ? BEAM_MS : f.k === EV_FIREBALL ? (f.range / 500) * 1000 + 180 : f.k === EV_SWORD_THROW ? (f.range / 420) * 1000 + 120 :
       f.k === EV_LIGHTNING ? 520 : f.k === EV_SHIELD ? (f.duration || 1000) : f.k === EV_BLOCK ? 440 :
       f.k === EV_FLAME ? 480 : f.k === EV_METEOR ? 950 :
       f.k === EV_DASH ? 420 : f.k === EV_SNARE ? 1400 : f.k === EV_STATIC ? 1100 :
@@ -1675,6 +1689,19 @@ function drawEffects(st, rt, rx, ry) {
         ctx.fillStyle = `rgba(255,255,255,${1 - t})`;
         ctx.beginPath(); ctx.arc(ex, ey, 7 * (1 - t) + 3, 0, Math.PI * 2); ctx.fill();
       }
+    } else if (f.k === EV_SWORD_THROW) {
+      // A spinning sword flying at the server's projectile speed (420 px/s).
+      const distance = Math.min(f.range, age * 0.42);
+      const px = f.x + f.fx * distance, py = f.y + f.fy * distance;
+      const spin = age / 55, ang = Math.atan2(f.fy, f.fx) + spin;
+      ctx.save(); ctx.translate(px, py); ctx.rotate(ang);
+      ctx.globalAlpha = Math.max(0, 1 - t * 0.25);
+      ctx.fillStyle = "rgba(120,255,214,.18)"; circle(0, 0, 16);
+      ctx.fillStyle = "#d7e4ea"; ctx.fillRect(-4, -2, 20, 4);          // blade
+      ctx.fillStyle = "#ffffff"; ctx.fillRect(2, -1, 12, 1.5);        // edge glint
+      ctx.fillStyle = "#8a6a2e"; ctx.fillRect(-7, -5, 3, 10);         // guard
+      ctx.fillStyle = "#5b3d1c"; ctx.fillRect(-13, -1.5, 6, 3);       // grip
+      ctx.restore(); ctx.globalAlpha = 1;
     } else if (f.k === EV_FIREBALL) {
       const distance = Math.min(f.range, age * 0.5);
       const px = f.x + f.fx * distance, py = f.y + f.fy * distance;

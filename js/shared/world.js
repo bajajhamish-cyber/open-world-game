@@ -165,12 +165,20 @@ function keepOut(p, x, y) {
   // body-block the way back out of the Caverns.
   const enteringExitPocket = Math.hypot(x - CAVE_MAP.exitX, y - CAVE_MAP.exitY) < 2.25 * TILE &&
     Math.hypot(p.x - CAVE_MAP.exitX, p.y - CAVE_MAP.exitY) >= 2.25 * TILE;
-  return enteringKeeper || enteringExitPocket;
+  // Same guarantee at the entrance: hostile NPCs may never step into the arrival
+  // pocket, so nothing can wait on top of where an entrant appears.
+  const enteringEntrancePocket = inCaveEntrancePocket(x, y) && !inCaveEntrancePocket(p.x, p.y);
+  return enteringKeeper || enteringExitPocket || enteringEntrancePocket;
 }
 // Player level needed for each feature (enforced by the server, mirrored in the client UI).
 export const UNLOCK_LEVELS = Object.freeze({ chat: 3, trading: 5, cave: 8 });
 export function nearTokenCaveDoor(x, y) { return Math.hypot(x - TOKEN_CAVE.doorX, y - TOKEN_CAVE.doorY) <= TOKEN_CAVE.entryRange; }
 export function insideTokenCave(x, y) { return x >= (CAVE_MAP.x0 + 1) * TILE && x <= (CAVE_MAP.x0 + CAVE_MAP.w - 1) * TILE && y >= (CAVE_MAP.y0 + 1) * TILE && y <= (CAVE_MAP.y0 + CAVE_MAP.h - 1) * TILE; }
+// Arrival pocket just inside the Caverns. Anyone standing in it can neither be
+// damaged nor deal damage (see GameRoom.isSpawnProtectedFrom), so the entrance
+// cannot be spawn-camped, and hostile NPCs cannot step into it.
+export const CAVE_ENTRANCE_POCKET_RADIUS = 2.25 * TILE;
+export function inCaveEntrancePocket(x, y) { return insideTokenCave(x, y) && Math.hypot(x - CAVE_MAP.entranceX, y - CAVE_MAP.entranceY) < CAVE_ENTRANCE_POCKET_RADIUS; }
 export function nearTokenCaveExit(x, y) { return insideTokenCave(x,y) && Math.hypot(x-CAVE_MAP.exitX,y-CAVE_MAP.exitY) <= CAVE_MAP.exitRange; }
 
 // ---- deterministic random helpers (no Math.random so both sides match) -----
