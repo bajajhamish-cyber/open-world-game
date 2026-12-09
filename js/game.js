@@ -211,6 +211,7 @@ let ready = false;
 let deathInfo = null;
 
 const me = { id: 0, x: 0, y: 0, px: 0, py: 0, hp: 20, maxHp: 20, fx: 0, fy: 1, dead: false, statePending: false, arenaLock: null };
+let crownInfo = null, crownWatchUntil = 0, crownTimer = 0;
 let globalTrader = null, activeDomains = [], theOneIds = new Set(), shakeUntil = 0, tokenCaveMarker = true;
 let bobState = "bob", bobCutsceneAt = 0;
 let cubeDrops = []; // fx/fy = facing
@@ -230,7 +231,7 @@ const mouseAim = { x: 0, y: 0, active: false };
 const EV_SWING = 0, EV_BEAM = 1, EV_HIT = 2, EV_WIND = 3;
 const EV_FIREBALL = 4, EV_LIGHTNING = 5, EV_SHIELD = 6, EV_BLOCK = 7, EV_FLAME = 8, EV_METEOR = 9;
 const EV_DASH = 10, EV_SNARE = 11, EV_STATIC = 12, EV_GALE = 13, EV_PARRY = 14, EV_SANCTUARY = 15, EV_HEAL = 16, EV_GRAVITY = 17, EV_RIFT = 18, EV_WIND_CANCEL = 19;
-const EV_ELITE_CAST = 20, EV_ELITE_IMPACT = 21, EV_ELITE_PHASE = 22, EV_ELITE_SUMMON = 23, EV_ELITE_DASH = 24, EV_MINION_BOLT = 25, EV_SWORD_THROW = 26;
+const EV_ELITE_CAST = 20, EV_ELITE_IMPACT = 21, EV_ELITE_PHASE = 22, EV_ELITE_SUMMON = 23, EV_ELITE_DASH = 24, EV_MINION_BOLT = 25, EV_SWORD_THROW = 40;
 const ATK_E = 1, ATK_Q = 2, ABILITY_1 = 3, ABILITY_2 = 4, ABILITY_SHIFT = 5;
 const BEAM_MS = 280, HIT_FLASH_MS = 220, HIT_TEXT_MS = 800;
 const cd = { e: 0, q: 0, a1: 0, a2: 0, shift: 0 };       // local display estimates; server sends authoritative remaining time
@@ -927,6 +928,7 @@ function handle(m) {
     case "statsLocalOnly":
       banner(m.m || "Cloud saving is temporarily unavailable. Your Open World progress is being kept in the durable game save.");
       break;
+    case "crownCeremony": showCrownCeremony(m); break;
     case "statsCloudSynced":
       banner("");
       break;
@@ -1058,6 +1060,7 @@ function onSnapshot(m) {
   const nextOnes = new Set((m.theOnes || []).map(x=>x[0]));
   if ([...nextOnes].some(id=>!theOneIds.has(id))) shakeUntil = performance.now() + 1000;
   theOneIds = nextOnes;
+  crownInfo = Array.isArray(m.crown) ? { id: m.crown[0], name: m.crown[1], lockMs: Number(m.crown[2]) || 0 } : null;
   cubeDrops = Array.isArray(m.cubeDrops) ? m.cubeDrops : [];
   if (!globalTrader && powerShop.isTraderOpen()) powerShop.closeTrader();
 
@@ -1189,6 +1192,7 @@ function weaponCooldownMs(isSwing) {
 function simStep() {
   me.px = me.x; me.py = me.y;
   if (tour.active) { wantAtk = 0; return; } // hold still during the tutorial
+  if (performance.now() < crownWatchUntil) { wantAtk = 0; return; } // the Crown ceremony freezes everyone, exactly like the server
   if (!ready || me.dead || me.statePending || shop.isOpen() || powerShop.isOpen() || powerShop.isTraderOpen() || social.isOpen()) { wantAtk = 0; return; }
   const [dx, dy] = readDir();
   const [aimX, aimY] = readAim();
@@ -1529,6 +1533,39 @@ function drawEldritchCaveEntrance(now) {
   ctx.restore();
 }
 
+// A small gold crown floating above the current King.
+function drawCrownMark(x, y, now) {
+  const bob = Math.sin((now || 0) / 380) * 2.5;
+  ctx.save(); ctx.translate(x, y + bob);
+  ctx.fillStyle = "rgba(242,184,75,.25)"; circle(0, 2, 15);
+  ctx.fillStyle = "#f2b84b"; ctx.strokeStyle = "#fff3c4"; ctx.lineWidth = 1.5; ctx.lineJoin = "round";
+  ctx.beginPath(); ctx.moveTo(-11, 7); ctx.lineTo(-9, -7); ctx.lineTo(-4, -1); ctx.lineTo(0, -9); ctx.lineTo(4, -1); ctx.lineTo(9, -7); ctx.lineTo(11, 7); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = "#ff6b6b"; circle(-9, -7, 1.8); circle(9, -7, 1.8); ctx.fillStyle = "#6bd6ff"; circle(0, -9, 2);
+  ctx.restore();
+}
+
+// The Crown ceremony. The server freezes everyone for the same window; Skip (or Esc) ends our part of it.
+function showCrownCeremony(m) {
+  const el = $("crownCeremony"); if (!el) return;
+  const ms = Math.max(1000, Math.min(30000, Number(m.ms) || 10000));
+  $("ccKing").textContent = m.king?.name || "The King";
+  $("ccKiller").textContent = m.killer?.name || "a challenger";
+  $("ccKiller2").textContent = m.killer?.name || "A challenger";
+  el.style.setProperty("--cc-ms", ms + "ms");
+  // restart the CSS animations if one was already showing
+  el.hidden = true; void el.offsetWidth; el.hidden = false;
+  crownWatchUntil = performance.now() + ms;
+  wantAtk = 0;
+  const end = () => {
+    clearTimeout(crownTimer); el.hidden = true; crownWatchUntil = 0;
+    $("ccSkip").removeEventListener("click", skip); document.removeEventListener("keydown", onKey);
+  };
+  const skip = () => { send({ t: "crownSkip" }); end(); };
+  const onKey = (e) => { if (e.key === "Escape") skip(); };
+  clearTimeout(crownTimer); crownTimer = setTimeout(end, ms);
+  $("ccSkip").addEventListener("click", skip); document.addEventListener("keydown", onKey);
+}
+
 function drawPlayer(x, y, name, hue, hp, maxHp, isMe, fx, fy, flash, look, now, kind = "player", spawnProtected = false, phase = 1) {
   const eliteAlly = kind === "minion" && / Ally$/.test(name);
   const eliteBaseName = eliteAlly ? name.replace(/ Ally$/, "") : name;
@@ -1643,6 +1680,7 @@ function drawEffects(st, rt, rx, ry) {
     if (e) { const p = samplePos(e, rt); return [p[0], p[1]]; }
     return [fallbackX, fallbackY];
   };
+  if (effects.length > 300) effects.splice(0, effects.length - 300); // safety valve: a long fight can never grow this without bound
   const keep = [];
   for (const f of effects) {
     const mine = f.id === me.id || f.caster === me.id;
@@ -1978,11 +2016,13 @@ function render(now, alpha) {
   if (inCaveMap && CAVE_MAP.keeperX < left+vw && CAVE_MAP.keeperX > left && CAVE_MAP.keeperY < top+vh && CAVE_MAP.keeperY > top) { drawPlayer(CAVE_MAP.keeperX,CAVE_MAP.keeperY-3,"Eldritch Keeper",135,100,100,false,0,1,0,undefined,now,"tokenShopkeeper"); ctx.save(); ctx.fillStyle="#c5f0cc"; ctx.font="bold 13px Outfit,system-ui"; ctx.textAlign="center"; ctx.fillText("KEEPER SANCTUARY",CAVE_MAP.keeperX,CAVE_MAP.keeperY-46); ctx.restore(); }
   const rowStart = Math.max(mapBounds.y0, y0 - 2), rowEnd = Math.min(mapBounds.y0 + mapBounds.h - 1, y1 + 2);
   const drawEnt = (en) => {
+    if (en.me && crownInfo && crownInfo.id && crownInfo.id === me.id) drawCrownMark(en.x, en.y - RADIUS - 34, now);
     if (en.me) drawPlayer(en.x, en.y, (stats ? `Lv ${levelOf(stats.xp)} ` : "") + myName(), 205, me.hp, me.maxHp, true, me.fx, me.fy, flashOf(me.id, st), shop.myLook(), now, theOneIds.has(me.id)?"theOne":"player", (me.pvpSpawnProtectedMs > 0 || me.npcSpawnSafe));
     else {
       const kind = en.e.kind || "normal";
       nameCol = kind === "boss" || kind === "megaBoss" ? "#ffcf68" : kind === "elite" || kind === "apostle" ? `hsl(${en.e.hue} 85% 78%)` : en.e.enemy ? "#ff8a78" : "#fff";
       const bobY = kind === "bob" ? ((now / 1000) % 2.2 < 0.9 ? Math.abs(Math.sin(((now / 1000) % 2.2) / 0.45 * Math.PI)) * 6 : 0) : 0;
+      if (crownInfo && crownInfo.id && crownInfo.id === en.id) drawCrownMark(en.x, en.y - RADIUS - 34, now);
       drawPlayer(en.x, en.y - bobY, (en.e.level ? `Lv ${en.e.level} ` : "") + en.e.name, en.e.hue, en.e.hp, en.e.maxHp, false, en.fx, en.fy, flashOf(en.id, rt), en.e.look, now, theOneIds.has(en.id)?"theOne":kind, !!en.e.spawnProtected, en.e.phase || 1);
       if (en.e.allied && !en.e.enemy) {
         ctx.save(); ctx.strokeStyle = "rgba(103,238,212,.9)"; ctx.lineWidth = 2.5;

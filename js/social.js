@@ -108,7 +108,7 @@ function adminRows() {
           <option value="ability">Ability copy</option><option value="abilityRarity">All abilities of rarity</option>
           <option value="cube">Elite cube</option><option value="key">Apostle key</option>
           <option value="token">Eldritch token</option><option value="tokenAbility">Token ability</option><option value="sword">Unique sword</option>
-          <option value="seal">Elder Seal</option><option value="skillPoints">Skill Points</option><option value="points">Open World points</option><option value="xp">XP</option>
+          <option value="seal">Elder Seal</option><option value="skillPoints">Skill Points</option><option value="points">Open World points</option><option value="xp">XP</option><option value="levels">Levels</option>
         </select>
         <input id="adminRemoveId" maxlength="40" autocomplete="off" placeholder="Item ID" aria-label="Item ID">
         <input id="adminRemoveAmount" type="number" min="1" max="1000000" value="1" required aria-label="Amount per player">
@@ -236,6 +236,7 @@ function render() {
       : kind === "token" ? "Token: green / purple / red"
       : kind === "sword" ? "Sword: life / death"
       : kind === "tokenAbility" ? "Token ability ID"
+      : kind === "levels" ? "Leave blank. Amount = levels to remove"
       : "Leave blank for this balance";
   };
   if (adminRemoveKind) { adminRemoveKind.addEventListener("change", syncAdminRemoveId); syncAdminRemoveId(); }
