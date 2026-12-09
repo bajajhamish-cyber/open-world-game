@@ -102,6 +102,7 @@ function adminRows() {
     <div class="adminInventoryRemove"><h4>Remove inventory</h4>
       <p class="muted small">Remove inventory from one player or everyone. Online players update now; older offline saves are cleaned on their next login.</p>
       <form id="adminRemoveForm" class="socialInline adminRemoveForm">
+        <select id="adminRemoveMode" aria-label="Give or remove"><option value="remove">Remove</option><option value="give">Give</option></select>
         <select id="adminRemoveTarget" aria-label="Removal target"><option value="player">One player</option><option value="everyone">Everyone</option></select>
         <input id="adminRemoveUsername" maxlength="16" autocomplete="off" autocapitalize="none" placeholder="Player username" required>
         <select id="adminRemoveKind" aria-label="Inventory type">
@@ -253,7 +254,7 @@ function render() {
       const targetText = kind === "abilityRarity" ? `${id} rarity abilities` : `${kind}${id ? ` (${id})` : ""}`;
       if (!window.confirm(`Apply this removal to EVERY player?\n\nTarget: ${targetText}\nAmount: ${kind === "abilityRarity" ? "all matching copies" : amount + " per player"}\n\nOnline players update now. Older offline saves are cleaned on their next login.`)) return;
     }
-    act({ action: "adminRemoveInventory", username, everyone, kind, id, amount }, everyone ? "Global inventory removal saved." : `Inventory updated for ${username}.`);
+    act({ action: "adminRemoveInventory", username, everyone, kind, id, amount, mode: $("adminRemoveMode")?.value === "give" ? "give" : "remove" }, everyone ? "Global inventory removal saved." : `Inventory updated for ${username}.`);
   });
   const dictatorPack=$("dictatorPackMarkup"), dictatorShop=$("dictatorShopMarkup");
   if(dictatorPack) dictatorPack.addEventListener("input",e=>$("dictatorPackValue").textContent=e.target.value);
