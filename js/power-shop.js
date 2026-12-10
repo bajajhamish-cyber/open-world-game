@@ -187,9 +187,9 @@ function upgradesHtml() {
 
 function ultraHtml() {
   const rows = [
-    ["strength", "Double Strength", "Each level doubles your damage. This is multiplicative."],
-    ["health", "Double Health", "Each level doubles your maximum health."],
-    ["xp", "1.5× XP Gain", "Each level multiplies XP earned by 1.5."],
+    ["strength", "1.2× Strength", "Each level multiplies your damage by 1.2 (20% more). This stacks multiplicatively."],
+    ["health", "1.2× Health", "Each level multiplies your maximum health by 1.2 (20% more). This stacks multiplicatively."],
+    ["xp", "1.1× XP Gain", "Each level multiplies XP earned by 1.1 (10% more). This stacks multiplicatively."],
   ];
   return `<p class="muted small powerIntro">Earn 1 Ultra Point every 10 player levels. Spend one point per purchase. Each upgrade stacks multiplicatively.</p><section class="cubeInventory"><h3>Ultra Points</h3><div class="cubeGrid"><div><b>Available</b><span>${state.ultraPoints}</span></div></div></section><div class="powerCards">${rows.map(([id,name,desc]) => `<article class="powerCard"><div class="powerCardTop"><span class="powerIcon">✦</span><div><b>${name}</b><div class="muted small">Level ${state.ultraUpgrades[id] || 0}</div></div></div><p class="muted small">${desc}</p>${cardButton("Upgrade · 1 Ultra Point", `data-ultra-upgrade="${id}" ${state.ultraPoints > 0 ? "" : "disabled"}`, state.ultraPoints > 0 ? "primary" : "")}</article>`).join("")}</div>`;
 }
