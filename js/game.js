@@ -251,6 +251,24 @@ const admin = createAdmin({
   resetPrediction: (x, y) => { pending = []; outbox = []; if (Number.isFinite(x) && Number.isFinite(y)) { me.x = me.px = x; me.y = me.py = y; } err.x = err.y = 0; keys.clear(); },
   toast: (text) => { const t = $("toast"); t.textContent = text; t.hidden = false; clearTimeout(handle.admToast); handle.admToast = setTimeout(() => { t.hidden = true; }, 4200); },
 });
+// v49: click-to-possess. While an admin is spectating, find the enemy under a screen point. This only looks at the
+// enemies the client already has (the `remote` map), so there is no server polling and no list to rebuild.
+const ADMIN_PICK_KINDS = new Set(["normal", "apostle", "elite", "boss", "megaBoss", "minion"]);
+function adminPickRadius(kind) { return (kind === "megaBoss" ? 3.2 : kind === "boss" ? 1.9 : kind === "elite" ? 1.9 : kind === "apostle" ? 1.28 : 1) * RADIUS + 10; }
+function adminPickAt(clientX, clientY) {
+  if (clockOffset === null) return 0;
+  const wx = cameraView.left + clientX / cameraView.scale, wy = cameraView.top + clientY / cameraView.scale;
+  const rt = performance.now() + clockOffset - INTERP_MS;
+  let best = 0, bestD = Infinity;
+  for (const [id, e] of remote) {
+    const kind = e.kind || "normal";
+    if (!e.enemy || e.dead || id === admin.bodyId || !ADMIN_PICK_KINDS.has(kind)) continue;
+    const [x, y] = samplePos(e, rt);
+    const d = Math.hypot(x - wx, y - wy);
+    if (d <= adminPickRadius(kind) && d < bestD) { best = id; bestD = d; }
+  }
+  return best;
+}
 window.addEventListener("keydown", (e) => {
   if (tour.active && !tour.suspended) { // the tutorial owns the keyboard while it is open
     if (e.code === "ArrowRight" || e.code === "Enter" || e.code === "Space") { e.preventDefault(); if (!e.repeat) tour.next(); }
@@ -282,6 +300,10 @@ window.addEventListener("keyup", (e) => keys.delete(e.code));
 window.addEventListener("blur", () => keys.clear());
 canvas.addEventListener("contextmenu", (e) => { if (admin.mode === 2) e.preventDefault(); });
 canvas.addEventListener("pointerdown", (e) => {
+  if (admin.canPick && e.button === 0 && e.pointerType !== "touch") { // v49: spectating, so a click on an enemy becomes it
+    const id = adminPickAt(e.clientX, e.clientY);
+    if (id) { e.preventDefault(); admin.pick(id); return; }
+  }
   const adminAtk = admin.mouseAttack(e); if (adminAtk) { e.preventDefault(); wantAtk = adminAtk; return; }
   if (e.pointerType !== "touch" || touch.id !== null) return;
   touch.id = e.pointerId; touch.ox = e.clientX; touch.oy = e.clientY; touch.dx = touch.dy = 0;
@@ -1343,57 +1365,51 @@ function drawGround(tx, ty, target = ctx) {
       } else { g.fillStyle = trading ? "#d89d63" : power ? "#6dc6d7" : "#7fb7d6"; g.fillRect(x + 5, y + 15, TILE - 10, 10); }
     } else if (ty === building.y0) { g.fillStyle = trim; g.fillRect(x, y, s, 6); }
   } else if (t === T.FOUNTAIN) {
-    // Each town fountain occupies a 2x2 tile footprint. Draw the same complete
-    // design through a per-tile clip so it remains seamless even when the
-    // footprint crosses a cached terrain-chunk boundary.
+    // Each town fountain occupies a 2x2 tile footprint. Draw the same complete design through a per-tile clip so it
+    // stays seamless even when the footprint crosses a cached terrain-chunk boundary.
     const city = CITIES.find(c => tx >= c.x + 15 && tx <= c.x + 16 && ty >= c.y + 15 && ty <= c.y + 16);
-    const fillOval = (ox, oy, rx, ry) => { g.beginPath(); g.ellipse(ox, oy, rx, ry, 0, 0, Math.PI * 2); g.fill(); };
-    const fillDot = (ox, oy, radius) => { g.beginPath(); g.arc(ox, oy, radius, 0, Math.PI * 2); g.fill(); };
-    if (city) {
-      const fx = (city.x + 15) * TILE, fy = (city.y + 15) * TILE;
-      const cx = fx + TILE, cy = fy + TILE;
-      g.save();
-      g.beginPath(); g.rect(x, y, TILE, TILE); g.clip();
-
-      // Pale stone plaza with visible paving joints around the basin.
-      g.fillStyle = "#b8b1a4"; g.fillRect(fx, fy, TILE * 2, TILE * 2);
-      g.strokeStyle = "rgba(82,75,67,.22)"; g.lineWidth = 1;
-      g.beginPath(); g.moveTo(fx + TILE, fy); g.lineTo(fx + TILE, fy + TILE * 2);
-      g.moveTo(fx, fy + TILE); g.lineTo(fx + TILE * 2, fy + TILE); g.stroke();
-      g.fillStyle = "rgba(255,255,255,.18)";
-      g.fillRect(fx + 3, fy + 3, TILE - 6, 2); g.fillRect(fx + TILE + 3, fy + 3, TILE - 6, 2);
-
-      // Large oval stone basin, a dark waterline, then the blue pool itself.
-      g.fillStyle = "rgba(33,39,47,.30)"; fillOval(cx, cy + 5, 30, 25);
-      g.fillStyle = "#66727d"; fillOval(cx, cy + 1, 30, 25);
-      g.strokeStyle = "#e8e1d5"; g.lineWidth = 3; g.beginPath(); g.ellipse(cx, cy + 1, 28, 23, 0, 0, Math.PI * 2); g.stroke();
-      g.fillStyle = "#166d95"; fillOval(cx, cy, 24, 19);
-      const water = g.createRadialGradient(cx - 7, cy - 7, 2, cx, cy, 25);
-      water.addColorStop(0, "#73d8ed"); water.addColorStop(.55, "#319fc8"); water.addColorStop(1, "#176b96");
-      g.fillStyle = water; fillOval(cx, cy, 22, 17);
-      g.strokeStyle = "rgba(190,245,255,.65)"; g.lineWidth = 1.5;
-      g.beginPath(); g.ellipse(cx, cy + 1, 17, 12, -.12, .15, Math.PI * 1.85); g.stroke();
-      g.beginPath(); g.ellipse(cx + 1, cy + 1, 11, 7, .16, .2, Math.PI * 1.75); g.stroke();
-
-      // Raised central pedestal and a visible upright water spout.
-      g.fillStyle = "rgba(10,30,42,.3)"; fillOval(cx + 1, cy + 4, 10, 7);
-      g.fillStyle = "#8d989d"; fillOval(cx, cy + 2, 10, 7);
-      g.strokeStyle = "#e4e1d8"; g.lineWidth = 2; g.beginPath(); g.ellipse(cx, cy + 2, 9, 6, 0, 0, Math.PI * 2); g.stroke();
-      g.fillStyle = "#c9d0ce"; g.fillRect(cx - 4, cy - 10, 8, 12);
-      g.fillStyle = "#edf0e9"; fillOval(cx, cy - 10, 5, 3.5);
-      g.fillStyle = "#5fc5e8"; g.fillRect(cx - 1.5, cy - 19, 3, 9);
-      g.strokeStyle = "#d8fbff"; g.lineWidth = 2; g.lineCap = "round";
-      g.beginPath(); g.moveTo(cx, cy - 18); g.lineTo(cx, cy - 24); g.moveTo(cx - 3, cy - 15); g.lineTo(cx - 7, cy - 20); g.moveTo(cx + 3, cy - 15); g.lineTo(cx + 7, cy - 20); g.stroke();
-      g.fillStyle = "#e8fbff";
-      for (const [dx, dy, r] of [[0,-25,2.2],[-8,-20,1.6],[8,-20,1.6],[-13,3,1.1],[13,-2,1.1]]) fillDot(cx + dx, cy + dy, r);
-      g.restore();
-    } else {
-      // Defensive fallback for any future isolated fountain tile.
-      g.fillStyle = "#b8b1a4"; g.fillRect(x, y, s, s);
-      g.fillStyle = "#319fc8"; fillOval(x + TILE / 2, y + TILE / 2, 11, 9);
-      g.strokeStyle = "#e8e1d5"; g.lineWidth = 3; g.beginPath(); g.ellipse(x + TILE / 2, y + TILE / 2, 14, 12, 0, 0, Math.PI * 2); g.stroke();
-    }
+    g.save();
+    g.beginPath(); g.rect(x, y, s, s); g.clip();
+    if (city) paintFountain(g, (city.x + 15) * TILE, (city.y + 15) * TILE);
+    else { g.fillStyle = PATH[0]; g.fillRect(x, y, s, s); g.fillStyle = "#2f8fd0"; g.fillRect(x + 4, y + 4, TILE - 8, TILE - 8); } // defensive fallback for any isolated fountain tile
+    g.restore();
   }
+}
+
+// Town fountain: literally a grid of blocks, seen from above. The 2x2-tile footprint is an 8x8 grid of 8-pixel blocks, each
+// one flat colour, like the game's tiles: a checkered stone rim (lit top edge, dark front lip, like the buildings), checkered
+// blue water, a stone pedestal in the middle with a nozzle block, jet blocks around it and foam in the corners. The layout is
+// the same in all four directions on purpose. Flat rectangles only: no curves, gradients or fine detail.
+// (fx, fy) = top-left pixel of the footprint.
+const FOUNTAIN_BLOCKS = [
+  "RRRRRRRR",
+  "RWWWWWWR",
+  "RWFJJFWR",
+  "RWJPPJWR",
+  "RWJPPJWR",
+  "RWFJJFWR",
+  "RWWWWWWR",
+  "RRRRRRRR",
+];
+function paintFountain(g, fx, fy) {
+  const U = 8;
+  const R = (px, py, w, h, c) => { g.fillStyle = c; g.fillRect(fx + px, fy + py, w, h); };
+  FOUNTAIN_BLOCKS.forEach((row, r) => [...row].forEach((ch, c) => {
+    const alt = (r + c) & 1;
+    const color = ch === "R" ? (alt ? "#d3cdc0" : "#e0dbcf")   // stone rim, two shades
+      : ch === "W" ? (alt ? "#2f8fd0" : "#3a9ad9")              // water, two shades
+      : ch === "P" ? "#9a9387"                                  // pedestal
+      : ch === "J" ? "#8fdcff"                                  // jet
+      : "#d8f6ff";                                              // F: foam
+    R(c * U, r * U, U, U, color);
+  }));
+  // Trim strips, same idea as the building tiles: lit top/left edges, dark outline and front lip.
+  R(2, 2, 60, 2, "#f3efe5"); R(2, 2, 2, 60, "#f3efe5");
+  R(0, 0, 64, 2, "#6e675d"); R(0, 0, 2, 64, "#6e675d"); R(62, 0, 2, 64, "#6e675d"); R(0, 61, 64, 3, "#6e675d");
+  R(8, 8, 48, 2, "#2679b8"); R(8, 8, 2, 48, "#2679b8");        // shade on the water under the rim
+  // Pedestal: a darker edge and a pale nozzle block in the centre.
+  R(24, 24, 16, 2, "#c9c3b5"); R(24, 24, 2, 16, "#c9c3b5"); R(38, 24, 2, 16, "#6e675d"); R(24, 38, 16, 2, "#6e675d");
+  R(28, 28, 8, 8, "#d8f6ff"); R(30, 30, 4, 4, "#ffffff");
 }
 
 function drawTree(x, y, v) {
@@ -2080,6 +2096,9 @@ function render(now, alpha) {
   if (!inCaveMap && TOKEN_CAVE.centerX < left + vw && TOKEN_CAVE.centerX > left && TOKEN_CAVE.centerY < top + vh && TOKEN_CAVE.centerY > top) drawEldritchCaveEntrance(now);
   if (inCaveMap && CAVE_MAP.keeperX < left+vw && CAVE_MAP.keeperX > left && CAVE_MAP.keeperY < top+vh && CAVE_MAP.keeperY > top) { drawPlayer(CAVE_MAP.keeperX,CAVE_MAP.keeperY-3,"Eldritch Keeper",135,100,100,false,0,1,0,undefined,now,"tokenShopkeeper"); ctx.save(); ctx.fillStyle="#c5f0cc"; ctx.font="bold 13px Outfit,system-ui"; ctx.textAlign="center"; ctx.fillText("KEEPER SANCTUARY",CAVE_MAP.keeperX,CAVE_MAP.keeperY-46); ctx.restore(); }
   const rowStart = Math.max(mapBounds.y0, y0 - 2), rowEnd = Math.min(mapBounds.y0 + mapBounds.h - 1, y1 + 2);
+  const adminHoverId = admin.canPick && mouseAim.active ? adminPickAt(mouseAim.x, mouseAim.y) : 0; // v49: enemy under the cursor
+  const wantCursor = adminHoverId ? "pointer" : "";
+  if (canvas.style.cursor !== wantCursor) canvas.style.cursor = wantCursor;
   const drawEnt = (en) => {
     if (en.me && crownInfo && crownInfo.id && crownInfo.id === me.id) drawCrownMark(en.x, en.y - RADIUS - 34, now);
     if (en.me) drawPlayer(en.x, en.y, (stats ? `Lv ${levelOf(stats.xp)} ` : "") + myName(), 205, me.hp, me.maxHp, true, me.fx, me.fy, flashOf(me.id, st), shop.myLook(), now, theOneIds.has(me.id)?"theOne":"player", (me.pvpSpawnProtectedMs > 0 || me.npcSpawnSafe));
@@ -2089,6 +2108,10 @@ function render(now, alpha) {
       const bobY = kind === "bob" ? ((now / 1000) % 2.2 < 0.9 ? Math.abs(Math.sin(((now / 1000) % 2.2) / 0.45 * Math.PI)) * 6 : 0) : 0;
       if (crownInfo && crownInfo.id && crownInfo.id === en.id) drawCrownMark(en.x, en.y - RADIUS - 34, now);
       drawPlayer(en.x, en.y - bobY, (en.e.level ? `Lv ${en.e.level} ` : "") + en.e.name, en.e.hue, en.e.hp, en.e.maxHp, false, en.fx, en.fy, flashOf(en.id, rt), en.e.look, now, theOneIds.has(en.id)?"theOne":kind, !!en.e.spawnProtected, en.e.phase || 1);
+      if (adminHoverId && en.id === adminHoverId) {
+        ctx.save(); ctx.strokeStyle = "#ffd86b"; ctx.lineWidth = 3; ctx.setLineDash([7, 5]); ctx.lineDashOffset = -now / 50;
+        ctx.beginPath(); ctx.arc(en.x, en.y, adminPickRadius(kind) + 4, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+      }
       if (en.e.allied && !en.e.enemy) {
         ctx.save(); ctx.strokeStyle = "rgba(103,238,212,.9)"; ctx.lineWidth = 2.5;
         ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.arc(en.x, en.y, RADIUS + 12, 0, Math.PI * 2); ctx.stroke(); ctx.restore();

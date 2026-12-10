@@ -3,12 +3,10 @@
 // bajajhamish account). This file is just the panel, the little HUD strip and the control hooks.
 //
 //   P ........ open/close the panel (the first time it also sends you into spectator mode)
+//   CLICK .... while spectating, left-click any enemy in the world to become it (v49: no more enemy list)
 //   WASD ..... fly (spectating) / walk (possessing)       mouse ... aim
 //   E / left-click ... swing    Q / right-click ... jab   R ... special / ground slam   Shift ... dash
 const ATK_E = 1, ATK_Q = 2, ABILITY_1 = 3, ABILITY_SHIFT = 5;
-
-const KIND_LABEL = { normal: "Enemy", apostle: "Apostle", elite: "Elite", boss: "Boss", megaBoss: "Mega Boss", minion: "Minion" };
-const KIND_COLOR = { normal: "#ff8a78", apostle: "#b9a4ff", elite: "#ffb347", boss: "#ffcf68", megaBoss: "#ffe27a", minion: "#9fd8ff" };
 
 const CSS = `
 body.admActive #abilities{display:none !important}
@@ -32,11 +30,7 @@ body.admActive #abilities{display:none !important}
 #admPanel .admRow{display:flex;gap:6px;flex-wrap:wrap}
 #admPanel .admRow button{flex:1 1 auto}
 #admPanel label.admChk{display:flex;gap:7px;align-items:center;margin:5px 0;cursor:pointer}
-#admPanel .admList{display:flex;flex-direction:column;gap:4px;max-height:210px;overflow:auto}
-#admPanel .admItem{display:flex;align-items:center;gap:7px;padding:5px 7px;border-radius:8px;background:rgba(255,255,255,.05)}
-#admPanel .admItem .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#admPanel .admItem .meta{font-size:11px;color:#b9a8dc}
-#admPanel .admItem .tag{font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;color:#1a1030}
+#admPanel .admHint{padding:8px 10px;border-radius:8px;background:rgba(255,216,107,.09);border:1px solid rgba(255,216,107,.35);color:#ffe9a8}
 #admPanel .admGrid{display:grid;grid-template-columns:1fr 1fr;gap:5px}
 #admPanel .admKeys{font-size:12px;color:#cdbdf0;line-height:1.55}
 #admPanel kbd{background:#2b1f4a;border:1px solid #5a4391;border-radius:4px;padding:0 5px;font:600 11px ui-monospace,monospace;color:#ffd86b}
@@ -46,7 +40,7 @@ body.admActive #abilities{display:none !important}
 export function createAdmin({ send, setAtk, resetPrediction, toast }) {
   const st = {
     isAdmin: false, mode: 0, bodyId: 0, bodyName: "", bodyKind: "", special: null, god: false, mercy: false,
-    types: [], rows: [], listAt: { x: 0, y: 0 }, panelOpen: false, listTimer: 0,
+    types: [], panelOpen: false,
   };
   let panel = null, hud = null, built = false;
 
@@ -77,8 +71,10 @@ export function createAdmin({ send, setAtk, resetPrediction, toast }) {
         <h4>Options</h4>
         <label class="admChk"><input type="checkbox" data-opt="god" ${st.god ? "checked" : ""}> Invincible body</label>
         <label class="admChk"><input type="checkbox" data-opt="mercy" ${st.mercy ? "checked" : ""}> Mercy mode (your attacks can't kill anyone)</label>
-        <h4>Become a live enemy <span style="text-transform:none;letter-spacing:0;color:#8f7cb8">(nearest first)</span></h4>
-        <div class="admList" id="admRows">${rowsHtml()}</div>
+        <h4>Become a live enemy</h4>
+        <div class="admHint">${st.mode === 1
+          ? "<b>Click any enemy</b> in the world to become it. Fly around with <kbd>WASD</kbd>; the enemy under your cursor gets a gold ring."
+          : "Press <b>Release body</b>, then click another enemy in the world to switch."}</div>
         <h4>Spawn &amp; become</h4>
         <div class="admGrid">${st.types.map((t) => `<button data-spawn="${esc(t.id)}">${esc(t.label)}</button>`).join("")}</div>
         <h4>Controls</h4>
@@ -90,16 +86,6 @@ export function createAdmin({ send, setAtk, resetPrediction, toast }) {
     panel.innerHTML = html;
   }
 
-  function rowsHtml() {
-    if (!st.rows.length) return `<div class="admSub">No enemies in range of the list yet…</div>`;
-    return st.rows.map(([id, name, kind, hp, maxHp, x, y, taken]) => {
-      const d = Math.round(Math.hypot(x - st.listAt.x, y - st.listAt.y) / 32);
-      return `<div class="admItem"><span class="tag" style="background:${KIND_COLOR[kind] || "#ccc"}">${esc(KIND_LABEL[kind] || kind)}</span>
-        <span class="nm">${esc(name)}<div class="meta">${hp}/${maxHp} HP · ${d} tiles</div></span>
-        <button data-possess="${id}" ${taken ? "disabled" : ""}>${taken ? "You" : "Become"}</button></div>`;
-    }).join("");
-  }
-
   function setErr(text) { const el = panel && panel.querySelector("#admErr"); if (el) el.textContent = text || ""; }
 
   function onPanelClick(e) {
@@ -108,7 +94,6 @@ export function createAdmin({ send, setAtk, resetPrediction, toast }) {
     if (b.dataset.act === "spec-on") return send({ t: "admSpec", on: true });
     if (b.dataset.act === "spec-off") return send({ t: "admSpec", on: false });
     if (b.dataset.act === "release") return send({ t: "admRelease" });
-    if (b.dataset.possess) return send({ t: "admPossess", id: Number(b.dataset.possess) });
     if (b.dataset.spawn) return send({ t: "admPossess", spawn: b.dataset.spawn });
   }
   function onPanelChange(e) {
@@ -121,19 +106,14 @@ export function createAdmin({ send, setAtk, resetPrediction, toast }) {
     build();
     st.panelOpen = !!open;
     panel.hidden = !open;
-    clearInterval(st.listTimer);
-    if (open) {
-      renderPanel();
-      if (st.mode >= 1) send({ t: "admList" });
-      st.listTimer = setInterval(() => { if (st.mode >= 1) send({ t: "admList" }); }, 1000);
-    }
+    if (open) renderPanel();
   }
 
   function updateHud() {
     if (!built) return;
     document.body.classList.toggle("admActive", st.mode >= 1);
     hud.hidden = st.mode === 0;
-    if (st.mode === 1) hud.innerHTML = `👻 <b>SPECTATING</b> · WASD to fly · <b>P</b> panel`;
+    if (st.mode === 1) hud.innerHTML = `👻 <b>SPECTATING</b> · click an enemy to become it · WASD to fly · <b>P</b> panel`;
     else if (st.mode === 2) hud.innerHTML = `🎭 You are <b>${esc(st.bodyName)}</b> · E/Q attack · R special · Shift dash · <b>P</b> panel`;
   }
 
@@ -142,6 +122,8 @@ export function createAdmin({ send, setAtk, resetPrediction, toast }) {
     get active() { return st.mode >= 1; },
     get mode() { return st.mode; },
     get bodyId() { return st.bodyId; },
+    get canPick() { return st.isAdmin && st.mode === 1; }, // spectating with no body: clicking an enemy possesses it
+    pick(id) { if (st.isAdmin && st.mode === 1 && Number.isFinite(id)) send({ t: "admPossess", id }); },
 
     // Returns true when the key was consumed by the admin layer.
     onKey(e) {
@@ -174,11 +156,7 @@ export function createAdmin({ send, setAtk, resetPrediction, toast }) {
         if (m.died) toast("💀 Your body was destroyed. Back to spectating.");
         else if (st.mode === 2 && m.name) toast(`🎭 You are now ${m.name}!`);
         else if (st.mode === 0 && prev !== 0) toast("Back in your own body.");
-        if (st.mode >= 1) send({ t: "admList" });
         updateHud(); renderPanel();
-      } else if (m.t === "admList") {
-        st.rows = Array.isArray(m.rows) ? m.rows : []; st.listAt = { x: m.x || 0, y: m.y || 0 };
-        const el = panel && panel.querySelector("#admRows"); if (el) el.innerHTML = rowsHtml();
       } else if (m.t === "admError") {
         toast("⚠ " + String(m.m || "That didn't work."));
         setErr(String(m.m || ""));
