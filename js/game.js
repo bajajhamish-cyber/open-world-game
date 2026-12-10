@@ -653,12 +653,12 @@ const TOUR_STOPS = [
   },
   { // 15
     title: "The Elder Worldbreaker", at: () => CENTER_PX, w: 1500,
-    copy: "The Elder Worldbreaker has <b>53,334 HP</b>, two phases and powerful area attacks. It can be summoned at a town fountain with one of every Elite Cube, but the whole server can summon it only <b>twice per ACT day</b>. Everyone can join the fight. The player who deals the most damage earns <b>one token</b>—Green, Purple or Red, each with an equal 1-in-3 chance—plus <b>two independently rolled Elite Cubes</b>. The Elder Seal is no longer a boss reward, although previously earned Seals can still be redeemed in Power Plaza.",
+    copy: "The Elder Worldbreaker has <b>1,493,360 HP</b> (20× its previous health), two phases and powerful area attacks. It can be summoned at a town fountain with one of every Elite Cube, but the whole server can summon it only <b>twice per ACT day</b>. Everyone can join the fight. The player who deals the most damage earns <b>one token</b>—Green, Purple or Red, each with an equal 1-in-3 chance—plus <b>two independently rolled Elite Cubes</b>. The Elder Seal is no longer a boss reward, although previously earned Seals can still be redeemed in Power Plaza.",
     draw(now) {
       const [x, y] = CENTER_PX;
       tourPulseRing(x, y, 120, "#ffc34d", now, 6);
       nameCol = "#ffcf68"; drawPlayer(x, y, "Elder Worldbreaker", 48, 53334, 53334, false, 0, 1, 0, undefined, now, "megaBoss", false, 1); nameCol = "#fff";
-      tourLabel(x, y - 190, "ELDER WORLDBREAKER", "#ffc34d", 31, "53,334 HP · two phases · 2 summons per ACT day");
+      tourLabel(x, y - 190, "ELDER WORLDBREAKER", "#ffc34d", 31, "1,493,360 HP · 20× difficulty · 2 summons per ACT day");
     },
   },
   { // 15b
@@ -978,6 +978,7 @@ function handle(m) {
       closeTokenCaveShop();
       break;
     }
+    case "packRoll": powerShop.showPackRoll(m.pack, m.reward, !!m.premium); break;
     case "powerResult": if (tokenCaveOpen) { $("tokenMessage").textContent=m.message||""; } else if (powerShop.isOpen() || powerShop.isTraderOpen()) powerShop.showResult(!!m.ok, m.message); else { const toast = $("toast"); toast.textContent = m.message || (m.ok ? "Done." : "That action could not be completed."); toast.hidden = false; clearTimeout(handle.tt); handle.tt = setTimeout(() => { toast.hidden = true; }, 5200); } break;
     case "error": banner(m.m); break;
   }
@@ -1326,12 +1327,56 @@ function drawGround(tx, ty, target = ctx) {
       } else { g.fillStyle = trading ? "#d89d63" : power ? "#6dc6d7" : "#7fb7d6"; g.fillRect(x + 5, y + 15, TILE - 10, 10); }
     } else if (ty === building.y0) { g.fillStyle = trim; g.fillRect(x, y, s, 6); }
   } else if (t === T.FOUNTAIN) {
-    g.fillStyle = "#d2d2d8";
-    g.fillRect(x, y, s, s);
-    const l = solid(tx - 1, ty, T.FOUNTAIN) ? x : x + 5, r = solid(tx + 1, ty, T.FOUNTAIN) ? x + TILE : x + TILE - 5;
-    const u = solid(tx, ty - 1, T.FOUNTAIN) ? y : y + 5, d = solid(tx, ty + 1, T.FOUNTAIN) ? y + TILE : y + TILE - 5;
-    g.fillStyle = "#4aa3d8";
-    g.fillRect(l, u, r - l + 1, d - u + 1);
+    // Each town fountain occupies a 2x2 tile footprint. Draw the same complete
+    // design through a per-tile clip so it remains seamless even when the
+    // footprint crosses a cached terrain-chunk boundary.
+    const city = CITIES.find(c => tx >= c.x + 15 && tx <= c.x + 16 && ty >= c.y + 15 && ty <= c.y + 16);
+    const fillOval = (ox, oy, rx, ry) => { g.beginPath(); g.ellipse(ox, oy, rx, ry, 0, 0, Math.PI * 2); g.fill(); };
+    const fillDot = (ox, oy, radius) => { g.beginPath(); g.arc(ox, oy, radius, 0, Math.PI * 2); g.fill(); };
+    if (city) {
+      const fx = (city.x + 15) * TILE, fy = (city.y + 15) * TILE;
+      const cx = fx + TILE, cy = fy + TILE;
+      g.save();
+      g.beginPath(); g.rect(x, y, TILE, TILE); g.clip();
+
+      // Pale stone plaza with visible paving joints around the basin.
+      g.fillStyle = "#b8b1a4"; g.fillRect(fx, fy, TILE * 2, TILE * 2);
+      g.strokeStyle = "rgba(82,75,67,.22)"; g.lineWidth = 1;
+      g.beginPath(); g.moveTo(fx + TILE, fy); g.lineTo(fx + TILE, fy + TILE * 2);
+      g.moveTo(fx, fy + TILE); g.lineTo(fx + TILE * 2, fy + TILE); g.stroke();
+      g.fillStyle = "rgba(255,255,255,.18)";
+      g.fillRect(fx + 3, fy + 3, TILE - 6, 2); g.fillRect(fx + TILE + 3, fy + 3, TILE - 6, 2);
+
+      // Large oval stone basin, a dark waterline, then the blue pool itself.
+      g.fillStyle = "rgba(33,39,47,.30)"; fillOval(cx, cy + 5, 30, 25);
+      g.fillStyle = "#66727d"; fillOval(cx, cy + 1, 30, 25);
+      g.strokeStyle = "#e8e1d5"; g.lineWidth = 3; g.beginPath(); g.ellipse(cx, cy + 1, 28, 23, 0, 0, Math.PI * 2); g.stroke();
+      g.fillStyle = "#166d95"; fillOval(cx, cy, 24, 19);
+      const water = g.createRadialGradient(cx - 7, cy - 7, 2, cx, cy, 25);
+      water.addColorStop(0, "#73d8ed"); water.addColorStop(.55, "#319fc8"); water.addColorStop(1, "#176b96");
+      g.fillStyle = water; fillOval(cx, cy, 22, 17);
+      g.strokeStyle = "rgba(190,245,255,.65)"; g.lineWidth = 1.5;
+      g.beginPath(); g.ellipse(cx, cy + 1, 17, 12, -.12, .15, Math.PI * 1.85); g.stroke();
+      g.beginPath(); g.ellipse(cx + 1, cy + 1, 11, 7, .16, .2, Math.PI * 1.75); g.stroke();
+
+      // Raised central pedestal and a visible upright water spout.
+      g.fillStyle = "rgba(10,30,42,.3)"; fillOval(cx + 1, cy + 4, 10, 7);
+      g.fillStyle = "#8d989d"; fillOval(cx, cy + 2, 10, 7);
+      g.strokeStyle = "#e4e1d8"; g.lineWidth = 2; g.beginPath(); g.ellipse(cx, cy + 2, 9, 6, 0, 0, Math.PI * 2); g.stroke();
+      g.fillStyle = "#c9d0ce"; g.fillRect(cx - 4, cy - 10, 8, 12);
+      g.fillStyle = "#edf0e9"; fillOval(cx, cy - 10, 5, 3.5);
+      g.fillStyle = "#5fc5e8"; g.fillRect(cx - 1.5, cy - 19, 3, 9);
+      g.strokeStyle = "#d8fbff"; g.lineWidth = 2; g.lineCap = "round";
+      g.beginPath(); g.moveTo(cx, cy - 18); g.lineTo(cx, cy - 24); g.moveTo(cx - 3, cy - 15); g.lineTo(cx - 7, cy - 20); g.moveTo(cx + 3, cy - 15); g.lineTo(cx + 7, cy - 20); g.stroke();
+      g.fillStyle = "#e8fbff";
+      for (const [dx, dy, r] of [[0,-25,2.2],[-8,-20,1.6],[8,-20,1.6],[-13,3,1.1],[13,-2,1.1]]) fillDot(cx + dx, cy + dy, r);
+      g.restore();
+    } else {
+      // Defensive fallback for any future isolated fountain tile.
+      g.fillStyle = "#b8b1a4"; g.fillRect(x, y, s, s);
+      g.fillStyle = "#319fc8"; fillOval(x + TILE / 2, y + TILE / 2, 11, 9);
+      g.strokeStyle = "#e8e1d5"; g.lineWidth = 3; g.beginPath(); g.ellipse(x + TILE / 2, y + TILE / 2, 14, 12, 0, 0, Math.PI * 2); g.stroke();
+    }
   }
 }
 

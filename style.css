@@ -428,3 +428,11 @@ label.check { flex-direction: row; align-items: flex-start; gap: 8px; color: var
 .skillUpgradeHead span { color:#8ceafa; font-size:11px; }
 .skillUpgradePanel button { width:100%; }
 .adminRemoveForm select { width:100%; min-width:0; padding:10px; color:#f8f0e8; background:#120e0b; border:1px solid #75573d; border-radius:8px; }
+
+.packRollOverlay{position:relative;z-index:5;margin:12px 0;padding:14px;border:1px solid #8d79c7;border-radius:14px;background:#17152a;overflow:hidden}.packRollTitle{font-weight:800;text-align:center;margin-bottom:10px}.packRollWindow{overflow:hidden;position:relative;border-radius:10px;background:#090b14;padding:8px}.packRollTrack{display:flex;gap:8px;transform:translateX(0);transition:transform 3.5s cubic-bezier(.08,.72,.08,1);width:max-content}.packRollItem{width:146px;min-height:76px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;border:1px solid #4a4d65;border-radius:9px;background:#24283a;font-size:12px}.packRollItem span{font-size:24px}.packRollItem.winner{border:2px solid #f6d36a;background:#44371d}.packRollOverlay.complete .packRollTitle{color:#f6d36a}
+
+.packRollWindow:after{content:"";position:absolute;left:50%;top:0;bottom:0;width:3px;background:#f6d36a;box-shadow:0 0 8px #f6d36a;pointer-events:none}
+
+.packRollOverlay{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(620px,92vw);z-index:10001;box-shadow:0 20px 70px rgba(0,0,0,.65)}
+.packRollHint{margin:9px 0 0;text-align:center;color:#bdb7d1;font-size:11px;line-height:1.35}
+@media (prefers-reduced-motion: reduce){.packRollTrack{transition-duration:.01ms!important}}

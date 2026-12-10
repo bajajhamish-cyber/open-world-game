@@ -5,7 +5,7 @@
 // the copy in server/src/shared MUST stay identical.
 // ============================================================================
 
-export const WORLD_VERSION = 33; // progression tracks, combat regeneration, cave and sync update
+export const WORLD_VERSION = 34; // v45 visual polish and pack-roll alignment
 // ---- levels (from XP) ------------------------------------------------------------
 // Total XP needed to REACH a level: level 1 = 0, level 2 = 100, level 3 = 300, level 4 = 600, level 5 = 1000...
 // (each level needs 100 more XP than the one before: 4 kills, then 8, then 12...)

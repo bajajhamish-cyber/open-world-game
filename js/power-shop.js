@@ -1,4 +1,5 @@
 // Power Plaza: permanent upgrades, five collectible packs, two standard slots and a dedicated Shift slot.
+import { packRollOffset } from "./shared/pack-roll.js";
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
@@ -21,9 +22,9 @@ export const ABILITIES = {
   parry: { name: "Parry", pack: "Aegis Pack", rarity: "common", icon: "✨", cooldown: 15000, desc: "Block the next incoming hit within 1 second. It blocks one hit only, then the parry charge is used." },
   sanctuary: { name: "Sanctuary", pack: "Aegis Pack", rarity: "rare", icon: "🌿", cooldown: 22000, desc: "Create a 145-unit healing circle for 3 seconds. Every second, each player inside (including opponents) recovers 2 health, up to their maximum." },
   shield: { name: "Shield", pack: "Aegis Pack", rarity: "legendary", icon: "🛡️", cooldown: 35000, desc: "block all incoming attacks and ability hits for 1 second, including E swings, Q jabs, Fireballs and control effects. It blocks rather than returning damage." },
-  lowDash: { name: "Low Dash", pack: "Momentum Pack", rarity: "common", icon: "💨", shiftOnly: true, cooldown: 10000, desc: "Dash 30 game units in the direction of your mouse. Bound exclusively to Shift. Cooldown: 10 seconds." },
-  midDash: { name: "Mid Dash", pack: "Momentum Pack", rarity: "rare", icon: "🌬️", shiftOnly: true, cooldown: 10000, desc: "Dash 60 game units in the direction of your mouse. Bound exclusively to Shift. Cooldown: 10 seconds." },
-  ultraDash: { name: "Ultra Dash", pack: "Momentum Pack", rarity: "legendary", icon: "⚡", shiftOnly: true, cooldown: 10000, desc: "Dash 100 game units in the direction of your mouse. Bound exclusively to Shift. Cooldown: 10 seconds." },
+  lowDash: { name: "Low Dash", pack: "Momentum Pack", rarity: "common", icon: "💨", shiftOnly: true, cooldown: 10000, desc: "Dash 75 game units in the direction of your mouse. Bound exclusively to Shift. Cooldown: 10 seconds." },
+  midDash: { name: "Mid Dash", pack: "Momentum Pack", rarity: "rare", icon: "🌬️", shiftOnly: true, cooldown: 10000, desc: "Dash 150 game units in the direction of your mouse. Bound exclusively to Shift. Cooldown: 10 seconds." },
+  ultraDash: { name: "Ultra Dash", pack: "Momentum Pack", rarity: "legendary", icon: "⚡", shiftOnly: true, cooldown: 10000, desc: "Dash 250 game units in the direction of your mouse. Bound exclusively to Shift. Cooldown: 10 seconds." },
   riftStep: { name: "Rift Step", pack: "Rift Pack", rarity: "common", icon: "🌀", shiftOnly: true, cooldown: 10000, desc: "Phase-dash 80 game units toward your mouse direction, passing through players but stopping at solid map obstacles. All dash abilities have a 10-second cooldown." },
   gravityWell: { name: "Gravity Well", pack: "Rift Pack", rarity: "rare", icon: "🪐", shiftOnly: true, cooldown: 20000, desc: "Pull opponents and enemies within 210 game units up to 85 units toward you, briefly disrupting their movement." },
   voidBurst: { name: "Void Burst", pack: "Rift Pack", rarity: "legendary", icon: "🌑", shiftOnly: true, cooldown: 26000, desc: "Release a forward cone of rift energy toward your mouse, dealing 3 damage to targets within 175 game units." },
@@ -49,7 +50,7 @@ const RARITY_LABELS = { common: "Common", rare: "Rare", legendary: "Legendary", 
 const RARITY_WEIGHTS = { common: 85, rare: 14, legendary: 1 };
 const rarityTag = (rarity) => `<span class="rarityTag rarity-${rarity}">${RARITY_LABELS[rarity] || rarity}</span>`;
 
-let state = { points: 0, skillPoints: 0, skillLevels: { cooldown: 0, range: 0, damage: 0, health: 0, speed: 0 }, tokens: { green: 0, purple: 0, red: 0 }, upgrades: { cooldown: 0, range: 0, damage: 0, health: 0, speed: 0, respawn: 0 }, eliteKeys: {}, eliteCubes: {}, ascendantSeals: 0, unlocked: [], equipped: [null, null], bindings: ["KeyR", "KeyT"], shiftEquipped: null, tokenAbilities: [], tokenBindings: {}, packMarkupPct:0, shopMarkupPct:0 };
+let state = { points: 0, ultraPoints: 0, ultraUpgrades: { strength: 0, health: 0, xp: 0 }, skillPoints: 0, skillLevels: { cooldown: 0, range: 0, damage: 0, health: 0, speed: 0 }, tokens: { green: 0, purple: 0, red: 0 }, upgrades: { cooldown: 0, range: 0, damage: 0, health: 0, speed: 0, respawn: 0 }, eliteKeys: {}, eliteCubes: {}, ascendantSeals: 0, unlocked: [], equipped: [null, null], bindings: ["KeyR", "KeyT"], shiftEquipped: null, tokenAbilities: [], tokenBindings: {}, packMarkupPct:0, shopMarkupPct:0 };
 let actionHandler = () => {};
 let opened = false;
 let tab = "upgrades";
@@ -90,6 +91,9 @@ export function setState(data) {
       respawn: Math.max(0, Math.min(10, Number(u.respawn) || 0)),
     },
     skillPoints: Math.max(0, Math.floor(Number(data.skillPoints ?? data.power?.skillPoints) || 0)),
+    ultraPoints: Math.max(0, Math.floor(Number(data.ultraPoints ?? data.power?.ultraPoints) || 0)),
+    ultraUpgrades: Object.fromEntries(["strength", "health", "xp"].map(id => [id, Math.max(0, Math.floor(Number((data.ultraUpgrades || data.power?.ultraUpgrades || {})[id]) || 0))])),
+    packOpens: data.packOpens || data.power?.packOpens || { regular: {}, premium: {} },
     skillLevels: Object.fromEntries(["cooldown", "range", "damage", "health", "speed"].map(id => [id, Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, Math.floor(Number((data.skillLevels || data.power?.skillLevels || {})[id]) || 0)))])),
     eliteKeys: data.eliteKeys || data.power?.eliteKeys || {}, eliteCubes: data.eliteCubes || data.power?.eliteCubes || {},
     ascendantSeals: Math.max(0, Number(data.ascendantSeals ?? data.power?.ascendantSeals) || 0),
@@ -181,11 +185,22 @@ function upgradesHtml() {
   return `<p class="muted small powerIntro">Main: points + required cubes. Skills: 1 Skill Point per level-up. Both add to the total bonus; title bonuses are separate.</p>${inventory}<div class="powerCards">${cards}</div>`;
 }
 
+function ultraHtml() {
+  const rows = [
+    ["strength", "Double Strength", "Each level doubles your damage. This is multiplicative."],
+    ["health", "Double Health", "Each level doubles your maximum health."],
+    ["xp", "1.5× XP Gain", "Each level multiplies XP earned by 1.5."],
+  ];
+  return `<p class="muted small powerIntro">Earn 1 Ultra Point every 10 player levels. Spend one point per purchase. Each upgrade stacks multiplicatively.</p><section class="cubeInventory"><h3>Ultra Points</h3><div class="cubeGrid"><div><b>Available</b><span>${state.ultraPoints}</span></div></div></section><div class="powerCards">${rows.map(([id,name,desc]) => `<article class="powerCard"><div class="powerCardTop"><span class="powerIcon">✦</span><div><b>${name}</b><div class="muted small">Level ${state.ultraUpgrades[id] || 0}</div></div></div><p class="muted small">${desc}</p>${cardButton("Upgrade · 1 Ultra Point", `data-ultra-upgrade="${id}" ${state.ultraPoints > 0 ? "" : "disabled"}`, state.ultraPoints > 0 ? "primary" : "")}</article>`).join("")}</div>`;
+}
+
 function packsHtml() {
   const renderPack = (packId, pack) => {
     const count = pack.abilities.filter((id) => state.unlocked.includes(id)).length;
     const cost = Math.ceil(pack.cost*(1+state.packMarkupPct/100));
     const afford = state.points >= cost;
+    const openedToday = Number(state.packOpens?.regular?.[packId] || 0);
+    const dailyLimit = openedToday >= 8;
     const totalWeight = pack.abilities.reduce((sum, id) => sum + (RARITY_WEIGHTS[ABILITIES[id].rarity] || 0), 0);
     const odds = ["common", "rare", "legendary"].map((rarity) => {
       const item = pack.abilities.find((id) => ABILITIES[id].rarity === rarity);
@@ -204,8 +219,8 @@ function packsHtml() {
     return `<article class="powerCard packPower">
       <div class="powerCardTop"><span class="powerIcon">${pack.icon}</span><div><b>${esc(pack.name)}</b><div class="muted small">${count}/3 ability types collected · duplicates possible</div></div>${keyHint}</div>
       <ul class="packAbilityList">${items}</ul>
-      <div class="packOdds">Every opening uses the full pack odds: <b>${esc(odds)}</b></div>
-      ${cardButton(`Open pack · ${cost} pts`, `data-pack="${packId}" ${afford ? "" : "disabled"}`, afford ? "primary" : "")}
+      <div class="packOdds">Opened today: ${openedToday}/8. Every opening uses the full pack odds: <b>${esc(odds)}</b></div>
+      ${cardButton(`Open pack · ${cost} pts`, `data-pack="${packId}" ${afford && !dailyLimit ? "" : "disabled"}`, afford && !dailyLimit ? "primary" : "")}
     </article>`;
   };
   const standardCards = Object.entries(PACKS).filter(([, pack]) => !pack.shiftOnly).map(([id, pack]) => renderPack(id, pack)).join("");
@@ -260,11 +275,12 @@ function render() {
   const body = $("powerBody"), tabs = $("powerTabs");
   if (!body || !tabs) return;
   tabs.querySelectorAll("[data-power-tab]").forEach((b) => b.classList.toggle("on", b.dataset.powerTab === tab));
-  body.innerHTML = tab === "upgrades" ? upgradesHtml() : tab === "packs" ? packsHtml() : loadoutHtml();
+  body.innerHTML = tab === "upgrades" ? upgradesHtml() : tab === "ultra" ? ultraHtml() : tab === "packs" ? packsHtml() : loadoutHtml();
   $("powerBalance").textContent = `${state.points.toLocaleString()} points · 🟢 ${state.tokens.green} · 🟣 ${state.tokens.purple} · 🔴 ${state.tokens.red}`;
   $("powerMessage").textContent = note;
   body.querySelectorAll("[data-upgrade]").forEach((b) => b.addEventListener("click", () => send("upgrade", { id: b.dataset.upgrade })));
   body.querySelectorAll("[data-skill-upgrade]").forEach((b) => b.addEventListener("click", () => send("skillUpgrade", { id: b.dataset.skillUpgrade })));
+  body.querySelectorAll("[data-ultra-upgrade]").forEach((b) => b.addEventListener("click", () => send("ultraUpgrade", { id: b.dataset.ultraUpgrade })));
   body.querySelectorAll("[data-seal]").forEach((b) => b.addEventListener("click", () => {
     const id = b.dataset.seal, name = UPGRADE_DEFS[id]?.name || id;
     // A Seal is rare and cannot be undone, so confirm before spending it.
@@ -290,9 +306,10 @@ function renderTrader() {
   if (!body || !traderOpen) return;
   body.innerHTML = `<p class="muted small powerIntro">Three exclusive packs. Each contains a 0.05% Mythical drop chance. The trader disappears after one minute.</p><div class="powerCards">${Object.entries(TRADER_PACKS).map(([id,p]) => {
     const owned = p.abilities.filter(a => state.unlocked.includes(a)).length;
-    const available = true;
+    const openedToday = Number(state.packOpens?.premium?.[id] || 0);
+    const available = openedToday < 8;
     const cost = Math.ceil(10000*(1+state.shopMarkupPct/100));
-    return `<article class="powerCard packPower"><div class="powerCardTop"><span class="powerIcon">${p.icon}</span><div><b>${p.name}</b><div class="muted small">${owned}/4 types owned · duplicates possible</div></div></div><ul class="packAbilityList">${p.abilities.map(id => { const a=ABILITIES[id]; return `<li class="packAbility ${state.unlocked.includes(id)?"owned":""}"><span class="packAbilityIcon">${a.icon}</span><span class="packAbilityName"><b>${esc(a.name)}</b><small>${esc(a.desc)} · ${rarityTag(a.rarity)}</small></span></li>`; }).join("")}</ul><div class="packOdds">Base odds: Common <b>84.95%</b> · Rare <b>14%</b> · Legendary <b>1%</b> · Mythical <b>0.05%</b></div>${cardButton(`Buy pack · ${cost.toLocaleString()} pts`, `data-trader-pack="${id}" ${state.points >= cost ? "" : "disabled"}`, state.points >= cost ? "primary" : "")}</article>`;
+    return `<article class="powerCard packPower"><div class="powerCardTop"><span class="powerIcon">${p.icon}</span><div><b>${p.name}</b><div class="muted small">${owned}/4 types owned · duplicates possible</div></div></div><ul class="packAbilityList">${p.abilities.map(id => { const a=ABILITIES[id]; return `<li class="packAbility ${state.unlocked.includes(id)?"owned":""}"><span class="packAbilityIcon">${a.icon}</span><span class="packAbilityName"><b>${esc(a.name)}</b><small>${esc(a.desc)} · ${rarityTag(a.rarity)}</small></span></li>`; }).join("")}</ul><div class="packOdds">Opened today: ${openedToday}/8 · Base odds: Common <b>84.95%</b> · Rare <b>14%</b> · Legendary <b>1%</b> · Mythical <b>0.05%</b></div>${cardButton(`Buy pack · ${cost.toLocaleString()} pts`, `data-trader-pack="${id}" ${state.points >= cost && available ? "" : "disabled"}`, state.points >= cost && available ? "primary" : "")}</article>`;
   }).join("")}</div>`;
   body.querySelectorAll("[data-trader-pack]").forEach(b => b.addEventListener("click", () => send("traderPack", { id: b.dataset.traderPack })));
 }
@@ -317,12 +334,56 @@ export function close() {
   $("powerShop").hidden = true;
   if (closeHandler) closeHandler();
 }
+export function showPackRoll(packId, rewardId, premium = false) {
+  const pack = premium ? TRADER_PACKS[packId] : PACKS[packId];
+  if (!pack || !ABILITIES[rewardId] || !Array.isArray(pack.abilities) || !pack.abilities.length || !pack.abilities.includes(rewardId)) return;
+  const body = premium ? $("traderBody") : $("powerBody");
+  if (!body) return;
+
+  // The server has already rolled and committed rewardId before it sends this
+  // event. Repeating the pack pool is purely visual; it never rerolls the prize.
+  document.querySelectorAll(".packRollOverlay").forEach((old) => old.remove());
+  const sequence = [...pack.abilities, ...pack.abilities, ...pack.abilities, rewardId];
+  const cards = sequence.map((id, i) => `<div class="packRollItem ${i === sequence.length - 1 ? "winner" : ""}"><span>${ABILITIES[id].icon}</span><b>${esc(ABILITIES[id].name)}</b></div>`).join("");
+  const overlay = document.createElement("div"); overlay.className = "packRollOverlay";
+  overlay.innerHTML = `<div class="packRollTitle">${esc(pack.name)} · Rolling…</div><div class="packRollWindow"><div class="packRollTrack">${cards}</div></div><p class="packRollHint">The prize was selected using the pack odds before the roll began.</p>`;
+  document.body.append(overlay);
+
+  const track = overlay.querySelector(".packRollTrack");
+  const rollWindow = overlay.querySelector(".packRollWindow");
+  const winner = track?.lastElementChild;
+  if (!track || !rollWindow || !winner) { overlay.remove(); return; }
+
+  // Reset, measure actual rendered geometry (including responsive widths and
+  // CSS gaps), then centre the winning card under the fixed gold indicator.
+  // This avoids hard-coded card/viewport widths and prevents near-miss stops.
+  track.style.transition = "none";
+  track.style.transform = "translateX(0px)";
+  void track.offsetWidth;
+  requestAnimationFrame(() => {
+    if (!overlay.isConnected) return;
+    const shift = packRollOffset(rollWindow.getBoundingClientRect(), winner.getBoundingClientRect());
+    track.style.transition = "transform 4.8s cubic-bezier(.08,.72,.08,1)";
+    track.style.transform = `translateX(${shift}px)`;
+  });
+  const finish = () => {
+    const heading = overlay.querySelector(".packRollTitle");
+    if (heading) heading.textContent = `You won: ${ABILITIES[rewardId].name} ${ABILITIES[rewardId].icon}`;
+    overlay.classList.add("complete");
+  };
+  track.addEventListener("transitionend", (event) => {
+    if (event.propertyName === "transform") finish();
+  }, { once: true });
+  setTimeout(() => { if (overlay.isConnected) finish(); }, 5200);
+  setTimeout(() => overlay.remove(), 8500);
+}
+
 export function showResult(ok, message) {
   note = message || (ok ? "Saved!" : "That action could not be completed.");
   if (traderOpen) { $("traderMessage").textContent = note; renderTrader(); }
   if (opened) render();
 }
-export function selectTab(next) { tab = ["upgrades", "packs", "loadout"].includes(next) ? next : "upgrades"; captureSlot = -1; render(); }
+export function selectTab(next) { tab = ["upgrades", "ultra", "packs", "loadout"].includes(next) ? next : "upgrades"; captureSlot = -1; render(); }
 
 const RESERVED = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE", "ShiftLeft", "ShiftRight"]);
 export function captureKey(e) {
