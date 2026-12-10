@@ -9,6 +9,7 @@ import { startBobCutscene, drawBobNamePlate } from "./bob-cutscene.js";
 import * as shop from "./shop.js";
 import * as powerShop from "./power-shop.js";
 import * as social from "./social.js";
+import { createAdmin } from "./admin.js";
 
 // ---------------------------------------------------------------------------
 // How accuracy works
@@ -21,7 +22,7 @@ import * as social from "./social.js";
 // ---------------------------------------------------------------------------
 
 const INTERP_MS = 150; // three 20 Hz snapshots of interpolation buffer for smoother remote NPC/player movement
-const LOCAL_SNAP_DISTANCE = 180; // every dash is <=136 units; blend dash corrections instead of snapping
+const LOCAL_SNAP_DISTANCE = 300; // the longest dash is 250 units (Ultra Dash); blend dash corrections instead of snapping
 const SEND_MS = 100; // batch two 20 Hz movement samples per WebSocket message
 const PING_INTERVAL_MS = 25_000; // keep the WebSocket active without frequent billable ping messages
 const $ = (id) => document.getElementById(id);
@@ -243,6 +244,13 @@ const hitAt = new Map();         // player id -> server time of the latest hit (
 // ---- input ------------------------------------------------------------------
 const keys = new Set();
 const touch = { id: null, ox: 0, oy: 0, dx: 0, dy: 0 };
+// v47: admin spectator/possession layer (all authority stays on the server; see admin.js)
+const admin = createAdmin({
+  send: (o) => send(o),
+  setAtk: (code) => { wantAtk = code; },
+  resetPrediction: (x, y) => { pending = []; outbox = []; if (Number.isFinite(x) && Number.isFinite(y)) { me.x = me.px = x; me.y = me.py = y; } err.x = err.y = 0; keys.clear(); },
+  toast: (text) => { const t = $("toast"); t.textContent = text; t.hidden = false; clearTimeout(handle.admToast); handle.admToast = setTimeout(() => { t.hidden = true; }, 4200); },
+});
 window.addEventListener("keydown", (e) => {
   if (tour.active && !tour.suspended) { // the tutorial owns the keyboard while it is open
     if (e.code === "ArrowRight" || e.code === "Enter" || e.code === "Space") { e.preventDefault(); if (!e.repeat) tour.next(); }
@@ -252,6 +260,7 @@ window.addEventListener("keydown", (e) => {
   }
   if (powerShop.captureKey(e)) return;
   if (!running || social.isOpen() || shop.isOpen() || powerShop.isOpen() || tokenCaveOpen || bobDialogueOpen || bobCutsceneOpen || (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA"))) return;
+  if (admin.onKey(e)) return;
   if (e.code.startsWith("Arrow")) e.preventDefault();
   if (e.code === "KeyE") { if (!e.repeat) wantAtk = ATK_E; }
   else if (e.code === "KeyQ") { if (!e.repeat) wantAtk = ATK_Q; }
@@ -271,7 +280,9 @@ for (const [id, code] of [["abPower1", ABILITY_1], ["abPower2", ABILITY_2], ["ab
 }
 window.addEventListener("keyup", (e) => keys.delete(e.code));
 window.addEventListener("blur", () => keys.clear());
+canvas.addEventListener("contextmenu", (e) => { if (admin.mode === 2) e.preventDefault(); });
 canvas.addEventListener("pointerdown", (e) => {
+  const adminAtk = admin.mouseAttack(e); if (adminAtk) { e.preventDefault(); wantAtk = adminAtk; return; }
   if (e.pointerType !== "touch" || touch.id !== null) return;
   touch.id = e.pointerId; touch.ox = e.clientX; touch.oy = e.clientY; touch.dx = touch.dy = 0;
   canvas.setPointerCapture(e.pointerId);
@@ -309,7 +320,8 @@ function readAim() {
   if (mouseAim.active && touch.id === null) {
     const targetX = cameraView.left + mouseAim.x / cameraView.scale;
     const targetY = cameraView.top + mouseAim.y / cameraView.scale;
-    const dx = targetX - me.x, dy = targetY - me.y;
+    const ox = admin.mode === 2 && Number.isFinite(cameraView.bx) ? cameraView.bx : me.x, oy = admin.mode === 2 && Number.isFinite(cameraView.by) ? cameraView.by : me.y;
+    const dx = targetX - ox, dy = targetY - oy;
     const len = Math.hypot(dx, dy);
     if (len > 0.001) return [dx / len, dy / len];
   }
@@ -887,6 +899,7 @@ function handle(m) {
       setTimeout(() => showTutorial(false), 400);
       break;
     case "s": onSnapshot(m); break;
+    case "adminInfo": case "admState": case "admList": case "admError": admin.onMessage(m); break;
     case "locked": showLockToast(`🔒 ${String(m.what || "That").slice(0, 40)} unlocks at level ${Number(m.need) || 0}. You're level ${myLevel()}.`); break;
     case "chatLog": chatSet(m.log, m.you); break;
     case "chat": chatAdd(m.row, true); break;
@@ -1065,6 +1078,7 @@ function onSnapshot(m) {
   cubeDrops = Array.isArray(m.cubeDrops) ? m.cubeDrops : [];
   if (!globalTrader && powerShop.isTraderOpen()) powerShop.closeTrader();
 
+  admin.onSnapshot(m);
   // reconcile my own player
   const ox = me.x, oy = me.y;
   me.x = m.me[0]; me.y = m.me[1];
@@ -1093,6 +1107,7 @@ function onSnapshot(m) {
   if (m.ack >= atkSeq.a2) cd.a2 = now + (m.me[6] || 0);
   if (m.ack >= atkSeq.shift) cd.shift = now + (m.me[9] || 0);
   while (pending.length && pending[0].seq <= m.ack) pending.shift();
+  if (admin.active) pending.length = 0; // the server owns a flying/possessing admin: no local prediction
   for (const inp of pending) {
     if (Number.isFinite(inp.fx) && Number.isFinite(inp.fy)) { me.fx = inp.fx; me.fy = inp.fy; }
     moveStep(world, me, inp.dx, inp.dy);
@@ -1209,18 +1224,19 @@ function simStep() {
   seq++;
   me.fx = aimX; me.fy = aimY;
   const oldArenaLock = me.arenaLock;
-  moveStep(world, me, dx, dy);
+  const adminOn = admin.active;
+  if (!adminOn) moveStep(world, me, dx, dy);
   if (!oldArenaLock && me.arenaLock) {
     const lair = ELITE_LAIRS.find((item) => item.id === me.arenaLock);
     const toast = $("toast");
     toast.textContent = `⚔ ${lair?.arena || "Elite Arena"} sealed! You can only leave after being defeated.`;
     toast.hidden = false; clearTimeout(handle.arenaToast); handle.arenaToast = setTimeout(() => { toast.hidden = true; }, 6500);
   }
-  pending.push({ seq, dx, dy, fx: aimX, fy: aimY });
-  if (pending.length > 300) pending.shift();
+  if (!adminOn) { pending.push({ seq, dx, dy, fx: aimX, fy: aimY }); if (pending.length > 300) pending.shift(); }
   if (atk) {
     const t = performance.now();
-    if (atk === ATK_E) { atkSeq.e = seq; cd.e = t + weaponCooldownMs(true); }
+    if (adminOn) { /* the server owns an admin body's cooldowns */ }
+    else if (atk === ATK_E) { atkSeq.e = seq; cd.e = t + weaponCooldownMs(true); }
     else if (atk === ATK_Q) { atkSeq.q = seq; cd.q = t + weaponCooldownMs(false); }
     else if (atk === ABILITY_1) { atkSeq.a1 = seq; cd.a1 = t + powerShop.cooldownMs(0); }
     else if (atk === ABILITY_2) { atkSeq.a2 = seq; cd.a2 = t + powerShop.cooldownMs(1); }
@@ -1989,15 +2005,19 @@ function render(now, alpha) {
   const mapRight = mapLeft + mapWidth, mapBottom = mapTop + mapHeight;
 
   // my rendered position (smoothed)
-  const rx = me.px + (me.x - me.px) * alpha + err.x;
-  const ry = me.py + (me.y - me.py) * alpha + err.y;
+  let rx = me.px + (me.x - me.px) * alpha + err.x;
+  let ry = me.py + (me.y - me.py) * alpha + err.y;
+  if (admin.mode === 2 && clockOffset !== null) { // possessing: follow the body exactly as everybody else sees it
+    const body = remote.get(admin.bodyId);
+    if (body) { const [bx, by] = samplePos(body, now + clockOffset - INTERP_MS); rx = bx; ry = by; }
+  }
 
   let cx = vw >= mapWidth ? mapLeft + mapWidth / 2 : Math.min(Math.max(rx, mapLeft + vw / 2), mapRight - vw / 2);
   let cy = vh >= mapHeight ? mapTop + mapHeight / 2 : Math.min(Math.max(ry, mapTop + vh / 2), mapBottom - vh / 2);
   if (tourCam) { cx = tourCam.x; cy = tourCam.y; } // the tutorial flies the camera freely
   if (now < shakeUntil) { const strength=(shakeUntil-now)/1000*9; cx += (Math.random()-.5)*strength; cy += (Math.random()-.5)*strength; }
   const left = cx - vw / 2, top = cy - vh / 2;
-  cameraView = { scale: s, left, top };
+  cameraView = { scale: s, left, top, bx: admin.mode === 2 ? rx : undefined, by: admin.mode === 2 ? ry : undefined };
 
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = "#0b1519";
@@ -2047,7 +2067,7 @@ function render(now, alpha) {
     const t0 = hitAt.get(id);
     return t0 === undefined ? 0 : Math.max(0, 1 - (serverT - t0) / HIT_FLASH_MS);
   };
-  if (ready) ents.push({ y: ry, me: true, x: rx });
+  if (ready && !admin.active) ents.push({ y: ry, me: true, x: rx });
   if (clockOffset !== null) {
     for (const [id, e] of remote) {
       const [x, y, fx, fy] = samplePos(e, rt);

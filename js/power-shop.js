@@ -343,15 +343,17 @@ export function showPackRoll(packId, rewardId, premium = false) {
   // The server has already rolled and committed rewardId before it sends this
   // event. Repeating the pack pool is purely visual; it never rerolls the prize.
   document.querySelectorAll(".packRollOverlay").forEach((old) => old.remove());
-  const sequence = [...pack.abilities, ...pack.abilities, ...pack.abilities, rewardId];
-  const cards = sequence.map((id, i) => `<div class="packRollItem ${i === sequence.length - 1 ? "winner" : ""}"><span>${ABILITIES[id].icon}</span><b>${esc(ABILITIES[id].name)}</b></div>`).join("");
+  // Filler cards after the winner keep the strip full on the right of the marker when it stops.
+  const winnerIndex = pack.abilities.length * 3;
+  const sequence = [...pack.abilities, ...pack.abilities, ...pack.abilities, rewardId, ...pack.abilities];
+  const cards = sequence.map((id, i) => `<div class="packRollItem ${i === winnerIndex ? "winner" : ""}"><span>${ABILITIES[id].icon}</span><b>${esc(ABILITIES[id].name)}</b></div>`).join("");
   const overlay = document.createElement("div"); overlay.className = "packRollOverlay";
   overlay.innerHTML = `<div class="packRollTitle">${esc(pack.name)} · Rolling…</div><div class="packRollWindow"><div class="packRollTrack">${cards}</div></div><p class="packRollHint">The prize was selected using the pack odds before the roll began.</p>`;
   document.body.append(overlay);
 
   const track = overlay.querySelector(".packRollTrack");
   const rollWindow = overlay.querySelector(".packRollWindow");
-  const winner = track?.lastElementChild;
+  const winner = track?.children[winnerIndex];
   if (!track || !rollWindow || !winner) { overlay.remove(); return; }
 
   // Reset, measure actual rendered geometry (including responsive widths and
