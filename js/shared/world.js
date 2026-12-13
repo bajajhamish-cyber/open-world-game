@@ -7,7 +7,7 @@
 
 // Bumped on every release that changes how the server and the page talk. A page with a different build
 // hard-refreshes itself (re-downloading every file past the browser cache) before it plays.
-export const GAME_BUILD = 5018;
+export const GAME_BUILD = 5024;
 export const WORLD_VERSION = 36; // v50: the island now sits in an open sea (hidden until an admin reveals it)
 // ---- levels (from XP) ------------------------------------------------------------
 // Total XP needed to REACH a level: level 1 = 0, level 2 = 100, level 3 = 300, level 4 = 600, level 5 = 1000...

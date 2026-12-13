@@ -1095,16 +1095,33 @@ function chip(c, text, x, y, k, color) {
   c.fillStyle = "#fff"; c.fillText(text, 0, 1); c.restore();
 }
 // ---- sound cues: for each shot, which sounds play and when (seconds into the shot). "drop" brings the beat in.
-function cueList(cuts, map, offset = 0) { const out = []; for (const cut of cuts) for (const [dt, name] of map[cut.name] || []) out.push([offset + cut.a + dt, name]); return out; }
-const KING_SFX = { enter: [[0, "whoosh"]], versus: [[0, "riser"], [1.05, "clash"]], duel: [[0, "drop"], [0.32, "clash"], [1.3, "swing"], [1.55, "whoosh"], [2.75, "boom"], [3.1, "parry"]], lock: [[0, "clash"], [0.55, "block"], [0.9, "clash"]], break: [[0.3, "slash"]], eyes: [[0.15, "riser"]], plunge: [[0.2, "whoosh"], [0.95, "stab"]], crown: [[0.45, "clash"]], take: [[2.3, "crownOn"], [2.95, "title"], [3.3, "victory"]] };
-const BOSS_SFX = {
-  drop: [[0, "whoosh"], [0.75, "boom"], [1.05, "roar"]], surround: [[0, "drop"], [0.15, "whoosh"]], topSlam: [[0.4, "riser"], [1.45, "impact"]], eruption: [[0.08, "boom"], [0.38, "boom"]],
-  pincer: [[0.35, "slash"], [0.45, "slash"], [0.6, "clash"]], pov: [[0, "whoosh"], [1.0, "slash"]], cross: [[0.5, "boom"], [0.86, "boom"], [1.22, "boom"]], combo: [[0.16, "slash"], [0.56, "slash"], [0.96, "slash"], [1.36, "slash"]],
-  stagger: [[0, "roar"]], leap: [[0.3, "whoosh"]], apex: [[0.05, "riser"]], dive: [[0, "whoosh"]], impact: [[0, "impact"]], after: [[0, "stab"]], back: [[0.15, "shatter"]], victory: [[0, "victory"]],
-  rise: [[0.2, "roar"]], dark: [[0, "drop"]], stalactites: [[0.95, "shatter"], [1.25, "boom"]], beams: [[0.15, "rift"]], echoes: [[0.7, "slash"], [0.85, "slash"], [1.0, "slash"]], caveIn: [[0.4, "boom"], [0.9, "boom"], [1.4, "boom"]], panels: [[0.36, "slash"], [0.5, "slash"], [0.64, "slash"]],
-  open: [[0.4, "glitch"]], assemble: [[0.1, "glitch"], [0.6, "drop"], [1.2, "roar"]], rain: [[0.5, "glitch"], [0.85, "zap"]], trace: [[0.8, "lightning"]], segfault: [[0.95, "boom"]], rollback: [[0.55, "glitch"], [1.4, "impact"]], blink: [[0.33, "whoosh"], [0.68, "whoosh"]], echo: [[0.75, "slash"]],
+function cueList(cuts, map, offset = 0) { const out = []; for (const cut of cuts) { const m = map[cut.name], list = typeof m === "function" ? m(cut.b - cut.a) : m || []; for (const [dt, name] of list) out.push([offset + cut.a + dt, name]); } return out.sort((a, b) => a[0] - b[0]); }
+// Matched to the drawing: the King's chop lands at 0.32, the sweep starts at 1.3 and the flip at 1.32, the slam hits
+// the floor at 2.75, the thrust goes in at 2.9 and is parried at 3.12; the locked blades spark at 0.15/0.5/0.85.
+const KING_SFX = {
+  enter: [[0, "whoosh"]], versus: [[0, "riser"], [0.45, "vs"]],
+  duel: [[0, "drop"], [0.12, "swing"], [0.32, "clash"], [1.3, "swing"], [1.33, "dodge"], [1.5, "whoosh"], [2.25, "whoosh"], [2.48, "dodge"], [2.5, "swing"], [2.75, "boom"], [2.9, "swing"], [3.12, "parry"], [3.2, "swing"]],
+  lock: [[0, "clash"], [0.05, "grind"], [0.15, "clash"], [0.5, "clash"], [0.85, "clash"], [0.9, "swing"]],
+  break: [[0.15, "dodge"], [0.3, "heavy"], [0.85, "clatter"]], eyes: [[0.05, "riser"], [0.2, "shing"]],
+  plunge: [[0.15, "whoosh"], [0.5, "swing"], [0.72, "whoosh"], [0.95, "stab"]], crown: [[0.45, "clink"]],
+  take: [[2.3, "crownOn"], [2.95, "title"], [3.3, "victory"]],
 };
-const SEA_SFX = { horizon: [[0.2, "thunder"]], fleet: [[0, "drop"], [0.1, "whoosh"]], broadside: [[0.35, "cannon"], [0.5, "cannon"], [0.65, "cannon"], [1.4, "splash"], [1.55, "shipHit"]], returnFire: [[0.2, "cannon"], [0.38, "cannon"], [0.56, "cannon"], [0.7, "shipHit"], [0.88, "shipHit"]], deck: [[0.42, "cannon"]], ram: [[0.8, "boom"], [0.85, "shipHit"], [0.9, "splash"]], repair: [[0.15, "cannon"], [0.27, "cannon"], [0.39, "cannon"], [0.6, "shatter"]], board: [[0.1, "whoosh"], [0.95, "clash"]], duel: [[0.3, "slash"], [0.95, "slash"], [1.0, "clash"]], victory: [[0, "victory"]] };
+const BOSS_SFX = {
+  drop: [[0, "whoosh"], [0.75, "impact"], [1.05, "roar"]], surround: [[0, "drop"], [0.1, "dodge"]],
+  orbit: (L) => [[0, "whoosh"], [L * 0.5 - 0.35, "riser"], [L * 0.5, "impact"], [L * 0.5 + 0.08, "dodge"], [L * 0.5 + 0.3, "dodge"], [L - 0.42, "swing"], [L - 0.3, "slash"], [L - 0.22, "slash"]],
+  topSlam: [[0.4, "riser"], [0.92, "dodge"], [1.45, "impact"]], eruption: (L) => [[0.05, "quake"], [0.1, "dodge"], ...[0, 1, 2, 3, 4, 5].map((i) => [0.26 + i * 0.1, "boom"])],
+  pincer: (L) => [[0.25, "swing"], [0.35, "slash"], [0.36, "swing"], [0.45, "slash"], [L * 0.62 - 0.12, "swing"], [L * 0.62, "heavy"]], pov: [[0, "whoosh"], [0.85, "swing"], [1.0, "slash"]],
+  cross: [[0.4, "dodge"], [0.5, "boom"], [0.68, "boom"], [0.86, "boom"], [1.04, "boom"], [1.22, "boom"]],
+  combo: (L) => { const per = L / 4, out = []; for (let k = 0; k < 4; k++) out.push([k * per + per * 0.2, "swing"], [k * per + per * 0.4, k === 3 ? "heavy" : "slash"]); return out; },
+  stagger: [[0, "roar"]], leap: [[0.3, "whoosh"]], apex: [[0.15, "swing"], [0.45, "shing"]], dive: [[0, "whoosh"]], impact: [[0, "impact"]], after: [[0, "stab"], [0.45, "boom"], [0.9, "boom"]], back: [[0.15, "shatter"]], victory: [[0, "victory"]],
+  rise: [[0.2, "roar"]], dark: [[0, "drop"]], stalactites: [[0, "quake"], [0.8, "dodge"], [1.23, "shatter"], [1.31, "boom"], [1.39, "shatter"]], beams: [[0.15, "rift"], [0.3, "dodge"]],
+  echoes: [[0.6, "swing"], [0.7, "slash"], [0.75, "swing"], [0.85, "slash"], [0.9, "swing"], [1.0, "slash"]], caveIn: [[0, "quake"], [0.2, "dodge"], [1.0, "boom"], [1.4, "boom"], [1.8, "boom"]],
+  panels: [[0.26, "swing"], [0.36, "slash"], [0.4, "swing"], [0.5, "slash"], [0.54, "swing"], [0.64, "heavy"]],
+  open: [[0.4, "glitch"]], assemble: [[0.1, "glitch"], [0.6, "drop"], [1.2, "roar"]], rain: [[0.2, "glitch"], [0.35, "dodge"], [0.85, "zap"], [1.0, "zap"], [1.15, "zap"]],
+  trace: [[0.1, "lock"], [0.18, "lock"], [0.26, "lock"], [0.34, "lock"], [0.72, "dodge"], [0.82, "lightning"]], segfault: [[0.6, "dodge"], [0.95, "boom"]],
+  rollback: [[0.25, "swing"], [0.4, "slash"], [0.55, "glitch"], [1.3, "swing"], [1.4, "heavy"]], blink: [[0.33, "whoosh"], [0.68, "whoosh"]], echo: [[0.6, "swing"], [0.75, "slash"]],
+};
+const SEA_SFX = { horizon: [[0.2, "thunder"]], fleet: [[0, "drop"], [0.1, "whoosh"]], broadside: [[0.35, "cannon"], [0.5, "cannon"], [0.65, "cannon"], [1.4, "splash"], [1.55, "shipHit"]], returnFire: [[0.2, "cannon"], [0.38, "cannon"], [0.56, "cannon"], [0.7, "shipHit"], [0.88, "shipHit"]], deck: [[0.42, "cannon"]], ram: [[0.8, "boom"], [0.85, "shipHit"], [0.9, "splash"]], repair: [[0.15, "cannon"], [0.27, "cannon"], [0.39, "cannon"], [0.6, "shatter"]], board: [[0.1, "whoosh"], [0.95, "clash"]], duel: [[0.18, "swing"], [0.3, "slash"], [0.83, "swing"], [0.95, "slash"], [1.0, "clash"]], victory: [[0, "victory"]] };
 // Aura: flame-like wisps going up round a character (for the big moments).
 function aura(c, x, foot, s, te, color, a = 1) {
   if (a <= 0) return;
@@ -1141,7 +1158,8 @@ function takenFrom(c, S, a, y = H - 62) { if (S.spec.prev) subtitle(c, `Taken fr
 // SWORD OF LIFE: the forge, the healer, pulled out of the roots, and what it does
 function sceneSwordOfLife() {
   const R = RELIC.swordOfLife, cutAt = cutsOf([["forge", 3.2], ["healer", 2.6], ["roots", 2.8], ["demo", 4.0], ["end", 99]]);
-  return { slows: [], cues: cueList(cutAt.cuts, { forge: [[0.6, "block"], [1.3, "block"], [2.0, "block"]], healer: [[0.9, "heal"]], roots: [[1.2, "riser"], [1.8, "title"], [1.85, "drop"]], demo: [[1.0, "slash"], [1.4, "heal"]], end: [[0, "victory"]] }), draw(c, te, real, dur, S) {
+  const D0 = cutAt.cuts.find((x) => x.name === "demo").a;
+  return { slows: [[D0 + 0.76, D0 + 0.98, 0.3]], cues: cueList(cutAt.cuts, { forge: [[0.6, "block"], [1.3, "block"], [2.0, "block"]], healer: [[0.9, "heal"]], roots: [[1.2, "riser"], [1.8, "title"], [1.85, "drop"]], demo: [[0.05, "dodge"], [0.55, "riser"], [0.72, "swing"], [0.78, "slash"], [0.86, "slash"], [0.94, "heavy"], [1.2, "heal"], [1.3, "heal"], [1.45, "heal"], [2.4, "dodge"], [2.45, "roar"]], end: [[0, "victory"]] }), draw(c, te, real, dur, S) {
     const who = S.spec.who || { name: "Someone" }, cut = cutAt(te), lt = te - cut.a, s = 76, sh0 = { x: 0, y: 0 };
     switch (cut.name) {
       case "forge": {
@@ -1184,19 +1202,30 @@ function sceneSwordOfLife() {
         subtitle(c, who.name, W / 2, 156, 24, seg(lt, pull + 0.6, pull + 1.0), `rgb(${R.glow})`);
         break;
       }
-      case "demo": {
-        const cam = { x: 480, y: 300, z: 1.1 }, stab = 1.0, turn = 2.0;
-        bgRelic(c, te, "swordOfLife", cam, sh0); c.save(); applyCam(c, cam, sh0); floorStone(c, "#4f8f4a", "#2f6b3c", "rgba(0,0,0,.1)");
-        const ex = lt < stab ? lerp(800, 600, ease(seg(lt, 0, stab))) : 600, green = ease(seg(lt, stab + 0.2, turn)), kneel = bell(lt, stab + 0.2, turn + 0.4);
-        const walk = seg(lt, turn + 0.6, 4.0);
-        cube(c, { name: "Wanderer", hue: lerp(0, 120, green) }, ex + 140 * walk, GROUND, 64, { fx: lt > turn ? 1 : -1, sy: 1 - 0.25 * kneel, tint: "#ff3030", tintA: 0.35 * (1 - green), eyes: kneel > 0.5 ? "closed" : "open" });
-        if (green > 0.5) glowAt(c, ex + 140 * walk, GROUND - 32, 70, "125,255,140", 0.5);
-        const kx = 470 + 140 * walk; cube(c, who, kx, GROUND, s, { fx: 1, eyes: "narrow" });
-        const ang = lt < stab ? lerp(0.5, -0.1, easeIn(seg(lt, stab - 0.3, stab))) : 0.0;
-        sword(c, kx + s * 0.28, GROUND - s * 0.5, lt > turn ? 0.5 : ang, s, { blade: "#e6ffe0", edge: "#5ed65e", glow: "#7dff8a" });
-        burst(c, 600, GROUND - 32, lt, stab, { n: 30, speed: 240, size: 6, color: "#7dff8a", seed: 9 });
+      case "demo": { // three of them charge in; one dash cuts through all three; they get back up green and charge with you
+        const sh = shakeAt(lt, [[0.94, 14, 0.5], [2.4, 8, 0.4]], S.reduce), cam = { x: lerp(470, 600, ease(seg(lt, 0.6, 1.1))) + lerp(0, 100, ease(seg(lt, 1.6, 2.3))) + easeIn(seg(lt, 2.4, 4.0)) * 900, y: 300, z: lerp(1.05, 1.0, ease(seg(lt, 1.6, 2.3))) };
+        bgRelic(c, te, "swordOfLife", cam, sh); c.save(); applyCam(c, cam, sh); floorStone(c, "#4f8f4a", "#2f6b3c", "rgba(0,0,0,.1)");
+        const dash = seg(lt, 0.7, 1.0), charge = easeIn(seg(lt, 2.4, 4.0)) * 900, hits = [0.78, 0.86, 0.94];
+        const hx = lt < 0.7 ? 300 : lerp(300, 880, easeOut3(dash)), turnBack = lt > 1.5;
+        [640, 740, 820].forEach((ex0, k) => {
+          const ex = lt < 0.7 ? lerp(ex0 + 260, ex0, ease(seg(lt, 0, 0.6))) : ex0, hitT = hits[k], green = ease(seg(lt, hitT + 0.25, hitT + 0.75)), kneel = bell(lt, hitT, hitT + 0.7);
+          const x = lerp(ex, [520, 640, 760][k], ease(seg(lt, 1.6, 2.2))) + charge, bob = lt > 2.4 ? Math.abs(Math.sin(lt * 14 + k)) * 6 : 0;
+          if (lt > hitT && lt < hitT + 0.6) { glowAt(c, ex, GROUND - 40, 120, "125,255,140", 0.8 * (1 - seg(lt, hitT, hitT + 0.6))); }
+          if (green > 0) { c.save(); c.globalCompositeOperation = "lighter"; c.fillStyle = `rgba(125,255,140,${0.35 * bell(lt, hitT + 0.2, hitT + 0.9)})`; c.fillRect(ex - 34, GROUND - 400, 68, 400); c.restore(); }
+          if (green > 0.5) aura(c, x, GROUND - bob, 64, te, "125,255,140", 0.6);
+          cube(c, { name: "", hue: lerp(0, 120, green) }, x, GROUND - bob, 64, { fx: green > 0.5 ? 1 : -1, sy: 1 - 0.3 * kneel, tint: "#ff3030", tintA: 0.4 * (1 - green), eyes: kneel > 0.4 ? "closed" : green > 0.9 ? "narrow" : "open" });
+          burst(c, ex, GROUND - 32, lt, hitT, { n: 26, speed: 340, size: 7, color: (r) => (r > 0.5 ? "#7dff8a" : "#ffffff"), seed: 9 + k });
+        });
+        if (dash > 0 && dash < 1) for (let g = 1; g <= 4; g++) cube(c, who, hx - g * 60, GROUND, s, { fx: 1, alpha: 0.12 * (5 - g) });
+        const px = hx + charge, pb = lt > 2.4 ? Math.abs(Math.sin(lt * 14)) * 6 : 0;
+        aura(c, px, GROUND - pb, s, te, "125,255,140", 0.4 + 0.6 * seg(lt, 0, 0.6));
+        cube(c, who, px, GROUND - pb, s, { fx: turnBack && lt < 2.4 ? -0.4 : 1, eyes: "narrow", eyeGlow: seg(lt, 0.5, 0.7) });
+        sword(c, px + s * 0.28, GROUND - pb - s * 0.5, dash > 0 && dash < 1 ? lerp(-1.2, 1.2, dash) : lt > 2.4 ? 0.2 : 0.6, s, { blade: "#e6ffe0", edge: "#5ed65e", glow: "#7dff8a" });
         c.restore();
-        caption(c, "Anything it cuts gets back up, on your side.", seg(lt, 1.4, 1.9) * (1 - seg(lt, 3.7, 4.0)));
+        if (dash > 0) slashStreak(c, seg(lt, 0.72, 1.05), W * 0.1, H * 0.66, W * 0.95, H * 0.6, "125,255,140", 12);
+        if (dash > 0 && dash < 1) speedLines(c, 0.9, 1, 6);
+        if (lt > 2.4) speedLines(c, 0.6, 1, 8);
+        caption(c, "Anything it cuts gets back up, on your side.", seg(lt, 1.5, 1.9) * (1 - seg(lt, 3.7, 4.0)));
         break;
       }
       default: {
@@ -1550,6 +1579,27 @@ function ringSpots(n, cx, hw, gap = 66) {
   for (let i = 0; i < n; i++) { const side = i % 2 ? 1 : -1, j = Math.floor(i / 2); out.push({ side, j, x: cx + side * (hw + 70 + j * gap), foot: GROUND + (j % 2 ? -24 : 8), s: j === 0 ? 64 : j === 1 ? 58 : 52 }); }
   return out;
 }
+// 2.5D: the arenas seen from above are tilted towards the camera. Floor points are squashed towards the horizon,
+// fighters stand up on them (nearer = bigger) and everything is drawn back to front.
+const TILT = 0.5;
+function tiltPt(cx, cy, r, x, y) { const dy = y - cy; return { x, y: cy + dy * TILT, k: 1 + (dy / r) * 0.24 }; }
+function tiltStage(c, kind, te, cx, cy, r, lt = 0) {
+  const sky = { worldbreaker: ["#1a0b05", "#5a2a10", "255,150,60"], warden: ["#07040e", "#24133a", "190,120,255"], you: ["#010604", "#06261a", "57,217,138"] }[kind] || ["#050406", "#1a1a1a", "255,255,255"];
+  const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, sky[0]); g.addColorStop(1, sky[1]); c.fillStyle = g; c.fillRect(0, 0, W, H);
+  // far wall: pillars along the horizon, sliding slowly (the camera drifts round)
+  const hz = cy - r * TILT - 30, R = rng(hash(kind) + 7);
+  for (let i = 0; i < 14; i++) { const x = ((i * 97 + lt * 26) % (W + 200)) - 100, h = 60 + R() * 120, w = 18 + R() * 26; c.fillStyle = "rgba(0,0,0,.45)"; c.fillRect(x - w / 2, hz - h, w, h + 40); }
+  glowAt(c, cx, hz, W * 0.6, sky[2], 0.12);
+  // the platform has a side to it
+  c.save(); c.translate(cx, cy + 34); c.scale(1, TILT); c.fillStyle = "rgba(0,0,0,.6)"; c.beginPath(); c.arc(0, 0, r, 0, TAU); c.fill(); c.restore();
+  c.save(); c.translate(cx, cy); c.scale(1, TILT); c.translate(-cx, -cy); topArena(c, kind, te, cx, cy, r, true); c.restore();
+}
+// Draw a list of { y, f } back to front.
+const byDepth = (items) => { items.sort((a, b) => a.y - b.y); for (const o of items) o.f(); };
+// A few faded copies along a dash, so you can see where someone came from.
+function ghosts(c, who, x0, y0, x1, y1, k, s, o = {}) { if (k <= 0 || k >= 1) return; for (let g = 1; g <= 3; g++) { const q = Math.max(0, k - g * 0.12); cube(c, who, lerp(x0, x1, q), lerp(y0, y1, q), s, { ...o, alpha: 0.12 * (4 - g) }); } }
+// Nearest spot (along x) at least `gap` away from every danger point. Tries small moves first, outward first.
+function safeX(x, dangers, gap, side = 1, max = 260) { for (let d = 0; d <= max; d += 6) for (const sg of d ? [side, -side] : [1]) { const nx = x + sg * d; if (dangers.every((q) => Math.abs(nx - q) >= gap)) return nx; } return x + side * max; }
 // The name of the boss's move, slid in like an anime callout.
 function moveCard(c, text, lt, L, color = "255,74,58") {
   const a = seg(lt, 0, 0.18) * (1 - seg(lt, L - 0.25, L)); if (a <= 0) return;
@@ -1561,9 +1611,9 @@ function moveCard(c, text, lt, L, color = "255,74,58") {
   c.restore();
 }
 // Top-down arena (the way the game itself looks): a round floor seen from above.
-function topArena(c, kind, te, cx, cy, r) {
+function topArena(c, kind, te, cx, cy, r, noBg = false) {
   const cols = { worldbreaker: ["#6b5236", "#2c2016", "255,190,90"], warden: ["#2a1b3e", "#0c0716", "200,120,255"], you: ["#082015", "#010604", "57,217,138"] }[kind];
-  c.fillStyle = "#050406"; c.fillRect(0, 0, W, H);
+  if (!noBg) { c.fillStyle = "#050406"; c.fillRect(0, 0, W, H); }
   const g = c.createRadialGradient(cx, cy, 0, cx, cy, r); g.addColorStop(0, cols[0]); g.addColorStop(1, cols[1]);
   c.fillStyle = g; c.beginPath(); c.arc(cx, cy, r, 0, TAU); c.fill();
   c.strokeStyle = `rgba(${cols[2]},.55)`; c.lineWidth = 6; c.beginPath(); c.arc(cx, cy, r, 0, TAU); c.stroke();
@@ -1594,16 +1644,18 @@ function sceneBossFight(kind) {
   const B = BOSS[kind], bs = B.size, BX = 480, hw = bs / 2;
   const FIN = [["leap", 1.2], ["apex", 0.7], ["dive", 0.45], ["impact", 0.22], ["after", 1.5], ["back", 1.3], ["victory", 99]];
   const PLANS = {
-    worldbreaker: [["drop", 2.0], ["surround", 1.6], ["topSlam", 2.2], ["eruption", 1.1], ["pincer", 1.4], ["pov", 1.3], ["cross", 2.0], ["combo", 1.6], ["stagger", 0.8]],
-    warden: [["rise", 2.0], ["dark", 1.6], ["stalactites", 2.0], ["beams", 1.5], ["echoes", 1.5], ["caveIn", 2.2], ["pincer", 1.0], ["panels", 1.3], ["stagger", 0.8]],
-    you: [["open", 3.0], ["assemble", 1.8], ["rain", 2.0], ["trace", 1.4], ["segfault", 1.6], ["rollback", 1.7], ["blink", 1.1], ["echo", 1.2], ["pincer", 1.3], ["combo", 1.4], ["stagger", 0.8]],
+    worldbreaker: [["drop", 2.0], ["surround", 1.4], ["orbit", 2.2], ["topSlam", 2.2], ["eruption", 1.1], ["pincer", 1.4], ["pov", 1.3], ["cross", 2.0], ["combo", 1.6], ["stagger", 0.8]],
+    warden: [["rise", 2.0], ["dark", 1.4], ["orbit", 2.2], ["stalactites", 2.0], ["beams", 1.5], ["echoes", 1.5], ["caveIn", 2.2], ["pincer", 1.0], ["panels", 1.3], ["stagger", 0.8]],
+    you: [["open", 2.6], ["assemble", 1.8], ["orbit", 2.2], ["rain", 2.0], ["trace", 1.4], ["segfault", 1.6], ["rollback", 1.7], ["blink", 1.1], ["echo", 1.2], ["pincer", 1.3], ["combo", 1.4], ["stagger", 0.8]],
     blackbeard: [], // its own sea battle uses only the finishing shots from here
   };
   const cuts = []; let at = 0;
   for (const [name, len] of [...PLANS[kind], ...FIN]) { cuts.push({ name, a: at, b: at + len }); at += len; }
-  const C = B.crack;
+  const C = B.crack, at0 = (nm) => cuts.find((x) => x.name === nm), slows = [];
+  const hs = (nm, dt) => { const k = at0(nm); if (k) { const t0 = k.a + (typeof dt === "function" ? dt(k.b - k.a) : dt); slows.push([t0 - 0.02, t0 + 0.1, 0.25]); } };
+  hs("orbit", (L) => L * 0.5); hs("topSlam", 1.45); hs("pincer", (L) => L * 0.62); hs("combo", (L) => L * 0.85); hs("stalactites", 1.23); hs("impact", 0);
   return {
-    slows: [], cuts,
+    slows, cuts,
     cues: cueList(cuts, BOSS_SFX),
     draw(c, te, real, dur, S) {
       const team = teamOf(S.spec), n = team.length, fin = team[0], mates = n > 1 ? team.slice(1) : [fin];
@@ -1613,7 +1665,8 @@ function sceneBossFight(kind) {
       const more = S.spec.more || 0, others = n - 1 + more;
       const who = (i) => n === 1 ? fin : n === 2 ? (i % 2 ? fin : team[1]) : mates[i % Math.min(4, mates.length)];
       const boss = (o = {}) => drawBoss(c, kind, o.x ?? BX, o.foot ?? GROUND, o.s ?? bs, te, { glitch: kind === "you" ? 0.4 : 0, ...o });
-      const stage = (cam, sh = sh0, sink = 0) => bossStage(c, kind, te, cam, sh, sink);
+      let used = null;
+      const stage = (cam, sh = sh0, sink = 0) => { used = { cam, sh }; bossStage(c, kind, te, cam, sh, sink); bossFloor(c, kind); };
       const team3 = (fn) => { for (let i = n - 1; i >= 0; i--) fn(team[i], spots[i], i); };
       const ready = (w, sp, o = {}) => { shadow(c, sp.x, sp.foot, sp.s, o.lift || 0); cube(c, w, sp.x + (o.dx || 0), sp.foot - (o.lift || 0), sp.s, { fx: -sp.side, fy: 0.05, ...o.cube }); sword(c, sp.x + (o.dx || 0) - sp.side * sp.s * 0.28, sp.foot - (o.lift || 0) - sp.s * 0.5, sp.side < 0 ? 0.5 : Math.PI - 0.5, sp.s); };
       switch (cut.name) {
@@ -1816,38 +1869,80 @@ function sceneBossFight(kind) {
           nameCard(c, B.title, others ? `vs ${fin.name} and ${others} more` : `vs ${fin.name}`, seg(lt, land + 0.3, L + 0.2), `rgb(${C})`);
           break;
         }
-        case "topSlam": { // seen from above, like the game: a circle under every fighter, then it comes down on all of them
-          const cx = W / 2, cy = H / 2 + 20, r = 250;
-          c.save(); c.translate(cx, cy); c.rotate(lerp(-0.05, 0.05, lt / L)); c.translate(-cx, -cy);
-          topArena(c, kind, te, cx, cy, r);
-          const pts = team.slice(0, 10).map((w, i) => { const a = (i % 2 ? 0 : Math.PI) + (Math.floor(i / 2) - 2) * 0.32, d = r * 0.72; return { w, x: cx + Math.cos(a) * d, y: cy + Math.sin(a) * d * 0.85, a }; });
-          const tele = seg(lt, 0.5, 1.4), dodge = seg(lt, 1.05, 1.4), hit = 1.45;
-          for (const p of pts) telegraph(c, p.x, p.y, 54, tele, "255,90,40");
-          for (const p of pts) { if (lt >= hit) { ring(c, p.x, p.y, lt, hit, { r: 140, color: "255,180,80", width: 10, squash: 1 }); burst(c, p.x, p.y, lt, hit, { n: 18, speed: 260, size: 8, color: "#b08a4c", glow: false, seed: Math.round(p.x) }); } }
-          // the boss: jumps (gets bigger, closer to the camera), then slams back down
-          const up = bell(lt, 0.35, hit), bsz = 130 * (1 + 0.55 * up);
-          c.fillStyle = "rgba(0,0,0,.35)"; c.beginPath(); c.ellipse(cx, cy + 10, 70 * (1 - 0.3 * up), 30 * (1 - 0.3 * up), 0, 0, TAU); c.fill();
-          drawBoss(c, kind, cx, cy + bsz / 2 - 40 * up, bsz, te, { eyeA: 1, crack: 0.2 });
-          pts.forEach((p, i) => { const out = ease(dodge), dx = Math.cos(p.a + (i % 2 ? 1.2 : -1.2)) * 70 * out, dy = Math.sin(p.a + 1.2) * 40 * out; cube(c, p.w, p.x + dx, p.y + dy + 22, 44, { fx: Math.cos(p.a), fy: Math.sin(p.a), eyes: lt > hit ? "narrow" : "open" }); });
-          if (lt >= hit) { ring(c, cx, cy, lt, hit, { r: 420, color: C, width: 16, squash: 1 }); }
-          c.restore();
+        case "orbit": { // 2.5D: the camera circles the boss while they close in; it slams the floor, the shockwave runs out
+          // along the ground and they jump it, then the first two cut in
+          const th = lerp(-0.7, 1.9, ease(lt / L)), cs = Math.cos(th), sn = Math.sin(th), DIST = 760, FOC = 700, HZ = 205, CAMH = 160;
+          const proj = (x, z) => { const xr = x * cs - z * sn, zr = x * sn + z * cs + DIST; const k = FOC / Math.max(80, zr); return { x: W / 2 + xr * k, y: HZ + CAMH * k, k, zr }; };
+          const sky = { worldbreaker: ["#1a0b05", "#6a3412"], warden: ["#07040e", "#2a1640"], you: ["#010604", "#082a1c"] }[kind];
+          const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, sky[0]); g.addColorStop(1, sky[1]); c.fillStyle = g; c.fillRect(0, 0, W, H);
+          // far ring of pillars round the arena, so you can feel the camera turning
+          const pil = []; for (let i = 0; i < 16; i++) { const a = (i / 16) * TAU, P = proj(Math.cos(a) * 900, Math.sin(a) * 900); if (P.zr > 120) pil.push(P); }
+          for (const P of pil.sort((a, b) => b.zr - a.zr)) { c.fillStyle = `rgba(0,0,0,${0.25 + 0.3 * Math.min(1, P.k)})`; c.fillRect(P.x - 26 * P.k, P.y - 420 * P.k, 52 * P.k, 420 * P.k); }
+          // the floor: rings and spokes in perspective
+          c.strokeStyle = `rgba(${C},.22)`; c.lineWidth = 2;
+          for (const rr of [120, 240, 360, 480]) { c.beginPath(); let on = false; for (let i = 0; i <= 64; i++) { const a = (i / 64) * TAU, P = proj(Math.cos(a) * rr, Math.sin(a) * rr); if (P.zr < 120) { on = false; continue; } if (on) c.lineTo(P.x, P.y); else { c.moveTo(P.x, P.y); on = true; } } c.stroke(); }
+          for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU, A = proj(Math.cos(a) * 60, Math.sin(a) * 60), Bp = proj(Math.cos(a) * 520, Math.sin(a) * 520); if (A.zr > 120 && Bp.zr > 120) { c.beginPath(); c.moveTo(A.x, A.y); c.lineTo(Bp.x, Bp.y); c.stroke(); } }
+          const slam = L * 0.5, wave = seg(lt, slam, slam + 0.55), BP = proj(0, 0), crouch = bell(lt, slam - 0.3, slam + 0.15);
+          if (wave > 0 && wave < 1) { const rr = 40 + 520 * easeOut(wave); c.strokeStyle = `rgba(${C},${0.9 * (1 - wave)})`; c.lineWidth = 10; c.beginPath(); let on = false; for (let i = 0; i <= 72; i++) { const a = (i / 72) * TAU, P = proj(Math.cos(a) * rr, Math.sin(a) * rr); if (P.zr < 120) { on = false; continue; } if (on) c.lineTo(P.x, P.y); else { c.moveTo(P.x, P.y); on = true; } } c.stroke(); }
+          const items = [{ y: BP.zr, f: () => { c.fillStyle = "rgba(0,0,0,.4)"; c.beginPath(); c.ellipse(BP.x, BP.y, bs * 0.55 * BP.k, bs * 0.12 * BP.k, 0, 0, TAU); c.fill(); drawBoss(c, kind, BP.x, BP.y, bs * 0.8 * BP.k, te, { eyeA: 1, crack: 0.25, sy: 1 - 0.12 * crouch, glitch: kind === "you" ? 0.5 : 0 }); } }];
+          team.slice(0, 10).forEach((w, i) => {
+            const a = (i / Math.min(10, n)) * TAU + 0.4, r0 = 470, r1 = 250 + (i % 3) * 30, close = easeOut(seg(lt, 0, slam - 0.1)), fin2 = i < 2 ? easeIn(seg(lt, L - 0.5, L - 0.28)) : 0;
+            const rr = lerp(r0, r1, close) - (r1 - hw - 40) * fin2, P = proj(Math.cos(a) * rr, Math.sin(a) * rr);
+            const tJump = slam + (rr - 40) / 520 * 0.55 * 1.0 - 0.12, jump = seg(lt, tJump, tJump + 0.38), lift = Math.sin(jump * Math.PI) * 90 * P.k;
+            const run = lt < slam - 0.1 ? Math.abs(Math.sin(lt * 12 + i)) * 5 * P.k : 0, sz = 58 * P.k, dir = Math.sign(BP.x - P.x) || 1;
+            items.push({ y: P.zr, f: () => {
+              c.fillStyle = "rgba(0,0,0,.35)"; c.beginPath(); c.ellipse(P.x, P.y, sz * 0.45 * (1 - 0.4 * Math.sin(jump * Math.PI)), sz * 0.12, 0, 0, TAU); c.fill();
+              cube(c, w, P.x, P.y - lift - run, sz, { fx: dir * 0.8, fy: jump > 0 && jump < 1 ? -0.3 : 0.05, eyes: "narrow" });
+              sword(c, P.x - dir * sz * 0.28, P.y - lift - run - sz * 0.5, fin2 > 0 ? lerp(dir > 0 ? -1.2 : Math.PI + 1.2, dir > 0 ? 1.0 : Math.PI - 1.0, fin2) : dir > 0 ? 0.5 : Math.PI - 0.5, sz, { glow: i === 0 ? "#ffe08a" : null });
+            } });
+          });
+          byDepth(items.map((o) => ({ y: -o.y, f: o.f })));
+          if (lt > L - 0.3) { burst(c, BP.x, BP.y - bs * 0.4 * BP.k, lt, L - 0.3, { n: 40, speed: 420, size: 7, color: `rgb(${C})`, seed: 61 }); }
+          speedLines(c, 0.25 + 0.3 * bell(lt, 0, L), th > 0.6 ? -1 : 1, 17);
+          moveCard(c, { worldbreaker: "QUAKE", warden: "PULSE", you: "BROADCAST" }[kind], lt, L, C);
+          break;
+        }
+        case "topSlam": { // 2.5D, from above at an angle: a circle under every fighter, it jumps, they get out, it lands on nothing
+          const cx = W / 2, cy = H / 2 + 50, r = 300, hit = 1.45;
+          tiltStage(c, kind, te, cx, cy, r, lt);
+          const pts = team.slice(0, 10).map((w, i) => { const a = (i % 2 ? 0 : Math.PI) + (Math.floor(i / 2) - 2) * 0.48, d = r * 0.56; return { w, i, a, x: cx + Math.cos(a) * d, y: cy + Math.sin(a) * d }; });
+          const tele = seg(lt, 0.5, 1.3), dodge = seg(lt, 0.92, 1.25);
+          for (const p of pts) { const P = tiltPt(cx, cy, r, p.x, p.y); telegraph(c, P.x, P.y, 52 * P.k, tele, "255,90,40", TILT); if (lt >= hit) { ring(c, P.x, P.y, lt, hit, { r: 80, color: "255,180,80", width: 8, squash: TILT }); burst(c, P.x, P.y - 8, lt, hit, { n: 16, speed: 240, size: 7, color: "#b08a4c", glow: false, seed: Math.round(p.x) }); } }
+          const up = bell(lt, 0.35, hit), items = [];
+          items.push({ y: cy, f: () => { c.fillStyle = "rgba(0,0,0,.4)"; c.beginPath(); c.ellipse(cx, cy, 80 * (1 - 0.45 * up), 26 * (1 - 0.45 * up), 0, 0, TAU); c.fill(); drawBoss(c, kind, cx, cy - 300 * up, 150 * (1 + 0.3 * up), te, { eyeA: 1, crack: 0.2, sy: lt >= hit ? 1 - 0.15 * bell(lt, hit, hit + 0.3) : 1 }); } });
+          for (const p of pts) {
+            const out = ease(dodge), nx = p.x + Math.cos(p.a) * 110 * out, ny = p.y + Math.sin(p.a) * 110 * out, P = tiltPt(cx, cy, r, nx, ny), P0 = tiltPt(cx, cy, r, p.x, p.y), lift = Math.sin(dodge * Math.PI) * 36, sz = 60 * P.k;
+            items.push({ y: P.y, f: () => { ghosts(c, p.w, P0.x, P0.y, P.x, P.y, dodge, sz, { fx: -Math.cos(p.a) }); shadow(c, P.x, P.y, sz, lift); cube(c, p.w, P.x, P.y - lift, sz, { fx: -Math.cos(p.a), fy: 0.05, eyes: lt > 0.9 ? "narrow" : "open" }); } });
+          }
+          byDepth(items);
+          if (lt >= hit) { ring(c, cx, cy, lt, hit, { r: 200, color: C, width: 14, squash: TILT }); burst(c, cx, cy, lt, hit, { n: 40, speed: 380, size: 9, color: "#a08f76", glow: false, seed: 13, dir: -Math.PI / 2, spread: 2.2 }); }
           moveCard(c, "WORLDBREAKER", lt, L, C);
           break;
         }
-        case "eruption": { // low to the ground: rock pillars punch up in a line; they jump between them
-          const cam = { x: BX, y: GROUND - 60, z: 1.35 };
-          stage(cam, shake(10, 0.1, L));
-          const cols = [-380, -230, -80, 80, 230, 380];
-          cols.forEach((dx, i) => {
-            const t0 = 0.08 + i * 0.1, h = 260 * easeOut3(seg(lt, t0, t0 + 0.18)) * (1 - 0.3 * seg(lt, t0 + 0.6, L));
+        case "eruption": { // low to the ground: rock pillars punch up one after another; they stand in the gaps and hop each one
+          const cam = { x: BX, y: GROUND - 60, z: 1.25 };
+          stage(cam, shake(10, 0.26, L));
+          const cols = [-380, -230, -80, 80, 230, 380], gaps = [-305, -155, 155, 305, -455, 455], rise = (i) => 0.26 + i * 0.1;
+          for (let i = 0; i < 6; i++) telegraph(c, BX + cols[i], GROUND, 40, seg(lt, 0, rise(i)), "255,120,40", 0.3);
+          const pillar = (dx, i) => {
+            const t0 = rise(i), h = 260 * easeOut3(seg(lt, t0, t0 + 0.18)) * (1 - 0.3 * seg(lt, t0 + 0.6, L));
             if (h <= 0) return;
             const x = BX + dx; glowAt(c, x, GROUND - h * 0.5, 120, C, 0.4);
             c.fillStyle = "#6b4c26"; c.beginPath(); c.moveTo(x - 34, GROUND + 10); c.lineTo(x - 18, GROUND - h); c.lineTo(x + 8, GROUND - h - 30); c.lineTo(x + 30, GROUND + 10); c.fill();
             c.strokeStyle = `rgba(${C},.9)`; c.lineWidth = 3; c.stroke();
             burst(c, x, GROUND, lt, t0, { n: 14, speed: 300, gravity: 800, color: "#a08f76", glow: false, size: 8, seed: 40 + i, dir: -Math.PI / 2, spread: 1.2 });
+          };
+          cols.forEach(pillar);
+          team3((w, sp, i) => {
+            if (i > 5) return;
+            const gx = BX + gaps[i], dash = ease(seg(lt, 0.02, 0.24)), x = lerp(sp.x, gx, dash);
+            // hop when the pillar next to you comes up
+            const near = cols.reduce((b, dx, k) => (Math.abs(BX + dx - gx) < Math.abs(BX + cols[b] - gx) ? k : b), 0), hop = seg(lt, rise(near) - 0.06, rise(near) + 0.32), lift = Math.sin(hop * Math.PI) * 120;
+            ghosts(c, w, sp.x, GROUND, x, GROUND, dash, sp.s, { fx: -sp.side });
+            shadow(c, x, GROUND, sp.s, lift); cube(c, w, x, GROUND - lift, sp.s, { fx: Math.sign(BX - x) || 1, fy: hop > 0 && hop < 1 ? -0.3 : 0.05, eyes: "narrow" });
           });
-          team3((w, sp, i) => { if (i > 5) return; const k = seg(lt, 0.1 + i * 0.06, 0.7 + i * 0.06), x = lerp(sp.x, BX + sp.side * (60 + i * 30), ease(k)), lift = Math.sin(k * Math.PI) * 150; shadow(c, x, GROUND, sp.s, lift); cube(c, w, x, GROUND - lift, sp.s, { fx: -sp.side, fy: -0.2, tint: "#000", tintA: 0.35 }); });
           c.restore();
+          moveCard(c, "ERUPTION", lt, L, C);
           break;
         }
         case "cross": { // second phase: five points in a cross; they blow one after another (silhouettes)
@@ -1885,7 +1980,7 @@ function sceneBossFight(kind) {
           const v = c.createRadialGradient(W / 2, H / 2, H * 0.2, W / 2, H / 2, H * 0.8); v.addColorStop(0, "rgba(0,0,0,0)"); v.addColorStop(1, "rgba(0,0,0,.7)"); c.fillStyle = v; c.fillRect(0, 0, W, H);
           break;
         }
-        case "stalactites": { // look up at the ceiling shaking, tilt down, they drop on the circles
+        case "stalactites": { // look up at the ceiling shaking, tilt down; they roll clear before the spikes come down on their spots
           const tilt = ease(seg(lt, 0.55, 0.9)), cam = { x: BX, y: lerp(-80, 300, tilt), z: 1.0 };
           stage(cam, shake(6, 0, 0.9));
           c.fillStyle = "#130a20"; c.fillRect(-800, -700, 2600, 560);
@@ -1894,23 +1989,33 @@ function sceneBossFight(kind) {
             const t0 = 0.95 + (i % 4) * 0.08, fall = seg(lt, t0, t0 + 0.28), wob = lt < t0 ? Math.sin(lt * 40 + i) * 2 * seg(lt, 0, 0.5) : 0;
             const y = lerp(-150, GROUND - 40, easeIn(fall));
             if (fall < 1) { c.fillStyle = "#8a5ac8"; c.strokeStyle = "#e6c8ff"; c.lineWidth = 2; c.beginPath(); c.moveTo(x - 22 + wob, y - 70); c.lineTo(x + 22 + wob, y - 70); c.lineTo(x + wob, y + 40); c.closePath(); c.fill(); c.stroke(); }
+            else { c.fillStyle = "#5a3a88"; c.beginPath(); c.moveTo(x - 20, GROUND); c.lineTo(x + 4, GROUND - 46); c.lineTo(x + 20, GROUND); c.fill(); }
             telegraph(c, x, GROUND, 46, seg(lt, 0.75, t0 + 0.28), "230,120,255", 0.3);
             burst(c, x, GROUND - 10, lt, t0 + 0.28, { n: 16, speed: 280, size: 7, color: "#c89aff", seed: 50 + i });
           });
           boss({ eyeA: 1, crack: 0.25 });
-          team3((w, sp, i) => { const roll = seg(lt, 1.0 + (i % 3) * 0.05, 1.3 + (i % 3) * 0.05), x = sp.x + sp.side * 60 * ease(roll); c.save(); c.translate(x, sp.foot - sp.s / 2); c.rotate(roll > 0 && roll < 1 ? sp.side * roll * TAU : 0); c.translate(-x, -(sp.foot - sp.s / 2)); ready(w, { ...sp, x }, {}); c.restore(); });
+          team3((w, sp, i) => {
+            const tx = safeX(sp.x, drops, 62, sp.side), roll = seg(lt, 0.8 + (i % 3) * 0.04, 1.12 + (i % 3) * 0.04), x = lerp(sp.x, tx, ease(roll));
+            ghosts(c, w, sp.x, sp.foot, x, sp.foot, roll, sp.s, { fx: -sp.side });
+            c.save(); c.translate(x, sp.foot - sp.s / 2); c.rotate(roll > 0 && roll < 1 ? Math.sign(tx - sp.x) * roll * TAU : 0); c.translate(-x, -(sp.foot - sp.s / 2)); ready(w, { ...sp, x }, {}); c.restore();
+          });
           c.restore();
           moveCard(c, "STALACTITE", lt, L, C);
           break;
         }
-        case "beams": { // from above: two beams sweep the floor and they run around them
-          const cx = W / 2, cy = H / 2 + 20, r = 250, a0 = lt * 1.6;
-          topArena(c, kind, te, cx, cy, r);
-          c.save(); c.globalCompositeOperation = "lighter";
-          for (const a of [a0, a0 + Math.PI / 2]) { const k = seg(lt, 0.15, 0.5); c.save(); c.translate(cx, cy); c.rotate(a); const g = c.createLinearGradient(0, -24, 0, 24); g.addColorStop(0, "rgba(200,110,255,0)"); g.addColorStop(0.5, `rgba(245,220,255,${0.9 * k})`); g.addColorStop(1, "rgba(200,110,255,0)"); c.fillStyle = g; c.fillRect(-r, -24, r * 2, 48); c.restore(); }
+        case "beams": { // 2.5D: two beams sweep the floor; they keep running in the gaps between them
+          const cx = W / 2, cy = H / 2 + 50, r = 300, a0 = lt * 1.6, on = seg(lt, 0.15, 0.5);
+          tiltStage(c, kind, te, cx, cy, r, lt);
+          c.save(); c.translate(cx, cy); c.scale(1, TILT); c.globalCompositeOperation = "lighter";
+          for (const a of [a0, a0 + Math.PI / 2]) { c.save(); c.rotate(a); const g = c.createLinearGradient(0, -26, 0, 26); g.addColorStop(0, "rgba(200,110,255,0)"); g.addColorStop(0.5, `rgba(245,220,255,${0.9 * on})`); g.addColorStop(1, "rgba(200,110,255,0)"); c.fillStyle = g; c.fillRect(-r, -26, 2 * r, 52); c.restore(); }
           c.restore();
-          drawBoss(c, kind, cx, cy + 60, 120, te, { eyeA: 1, crack: 0.3 });
-          team.slice(0, 10).forEach((w, i) => { const base = (i % 2 ? 0 : Math.PI) + Math.floor(i / 2) * 0.35, a = base + a0 + 0.7, d = r * 0.72; cube(c, w, cx + Math.cos(a) * d, cy + Math.sin(a) * d + 22, 44, { fx: -Math.sin(a), fy: Math.cos(a) }); });
+          const items = [{ y: cy, f: () => drawBoss(c, kind, cx, cy + 10, 130, te, { eyeA: 1, crack: 0.3 }) }];
+          team.slice(0, 10).forEach((w, i) => {
+            const q = i % 4, slot = Math.floor(i / 4), ang = a0 + q * Math.PI / 2 + Math.PI / 4 + Math.sin(lt * 5 + i) * 0.12, d = r * (0.42 + 0.2 * slot);
+            const P = tiltPt(cx, cy, r, cx + Math.cos(ang) * d, cy + Math.sin(ang) * d), sz = 54 * P.k, bob = Math.abs(Math.sin(lt * 14 + i)) * 6;
+            items.push({ y: P.y, f: () => { shadow(c, P.x, P.y, sz); cube(c, w, P.x, P.y - bob, sz, { fx: -Math.sin(ang), fy: 0.05 }); for (let k = 1; k <= 2; k++) { const a2 = ang - k * 0.09, D = tiltPt(cx, cy, r, cx + Math.cos(a2) * d, cy + Math.sin(a2) * d); c.fillStyle = `rgba(200,180,230,${0.25 / k})`; c.beginPath(); c.arc(D.x, D.y - 4, 7 * k, 0, TAU); c.fill(); } } });
+          });
+          byDepth(items);
           moveCard(c, "BEAMS", lt, L, C);
           break;
         }
@@ -1934,9 +2039,9 @@ function sceneBossFight(kind) {
           const pockets = [BX - 330, BX - 20, BX + 300];
           pockets.forEach((x) => { glowAt(c, x, GROUND, 110, "150,230,255", 0.6 * seg(lt, 0.15, 0.5)); telegraph(c, x, GROUND, 70, 1, "150,230,255", 0.3); });
           const R = rng(77);
-          for (let i = 0; i < 60; i++) { const x = BX - 520 + R() * 1040, t0 = 0.4 + R() * 1.5, k = seg(lt, t0, t0 + 0.35), sz = 18 + R() * 36; if (pockets.some((p) => Math.abs(p - x) < 70) || k <= 0) continue; const y = lerp(-120, GROUND - sz / 2, easeIn(k)); c.save(); c.translate(x, y); c.rotate(R() * 3); c.fillStyle = k >= 1 ? "#6a5a80" : "#a68ad0"; c.fillRect(-sz / 2, -sz / 2, sz, sz); c.strokeStyle = "rgba(20,10,30,.8)"; c.lineWidth = 2; c.strokeRect(-sz / 2, -sz / 2, sz, sz); c.restore(); if (k >= 1) burst(c, x, GROUND, lt, t0 + 0.35, { n: 5, speed: 150, size: 5, color: "#8a7aa0", glow: false, seed: i }); }
+          for (let i = 0; i < 60; i++) { const x = BX - 520 + R() * 1040, t0 = 0.95 + R() * 1.0, k = seg(lt, t0, t0 + 0.35), sz = 18 + R() * 36; if (pockets.some((p) => Math.abs(p - x) < 70) || k <= 0) continue; const y = lerp(-120, GROUND - sz / 2, easeIn(k)); c.save(); c.translate(x, y); c.rotate(R() * 3); c.fillStyle = k >= 1 ? "#6a5a80" : "#a68ad0"; c.fillRect(-sz / 2, -sz / 2, sz, sz); c.strokeStyle = "rgba(20,10,30,.8)"; c.lineWidth = 2; c.strokeRect(-sz / 2, -sz / 2, sz, sz); c.restore(); if (k >= 1) burst(c, x, GROUND, lt, t0 + 0.35, { n: 5, speed: 150, size: 5, color: "#8a7aa0", glow: false, seed: i }); }
           boss({ eyeA: 1, crack: 0.4 });
-          team3((w, sp, i) => { const p = pockets[i % 3], k = ease(seg(lt, 0.25 + (i % 4) * 0.06, 0.8 + (i % 4) * 0.06)), x = lerp(sp.x, p + ((i / 3) | 0) * 18 - 20, k), lift = Math.sin(k * Math.PI) * 90; shadow(c, x, GROUND, 52, lift); cube(c, w, x, GROUND - lift, 52, { fx: Math.sign(p - sp.x) || 1, fy: k >= 1 ? -0.5 : 0 }); });
+          team3((w, sp, i) => { const p = pockets[i % 3], k = ease(seg(lt, 0.15 + (i % 4) * 0.05, 0.7 + (i % 4) * 0.05)), x = lerp(sp.x, p + ((i / 3) | 0) * 18 - 20, k), lift = Math.sin(k * Math.PI) * 90; shadow(c, x, GROUND, 52, lift); ghosts(c, w, sp.x, GROUND, x, GROUND - lift, k, 52, {}); cube(c, w, x, GROUND - lift, 52, { fx: Math.sign(p - sp.x) || 1, fy: k >= 1 ? -0.5 : 0, eyes: k >= 1 ? "narrow" : "open" }); });
           const dust = seg(lt, 1.2, L); if (dust > 0) { c.fillStyle = `rgba(120,100,140,${0.45 * dust})`; c.fillRect(-1000, -800, 3000, 2000); }
           c.restore();
           moveCard(c, "CAVE-IN", lt, L, C);
@@ -1960,18 +2065,19 @@ function sceneBossFight(kind) {
           nameCard(c, B.title, others ? `vs ${fin.name} and ${others} more` : `vs ${fin.name}`, seg(lt, 1.1, L + 0.2), `rgb(${C})`);
           break;
         }
-        case "rain": { // green code columns come down where they're standing; they slip between them
+        case "rain": { // green code columns come down; they step into the gaps first
           const cam = { x: BX, y: 300, z: 1.0 };
           stage(cam);
-          const xs = spots.slice(0, 10).map((sp) => sp.x).concat([BX - 140, BX + 140]);
+          const xs = spots.filter((sp) => sp.j % 2 === 0).map((sp) => sp.x).concat([BX - 140, BX + 140]);
           c.font = `700 14px monospace`;
           xs.forEach((x, i) => {
             const t0 = 0.5 + (i % 4) * 0.12, k = seg(lt, t0, t0 + 0.35), fade = 1 - seg(lt, t0 + 0.5, t0 + 0.9);
-            if (lt > 0.15 && lt < t0) { c.strokeStyle = "rgba(57,217,138,.5)"; c.setLineDash([6, 6]); c.beginPath(); c.moveTo(x, -400); c.lineTo(x, GROUND); c.stroke(); c.setLineDash([]); }
-            if (k > 0 && fade > 0) { c.save(); c.globalAlpha = fade; const g = c.createLinearGradient(0, -400, 0, GROUND); g.addColorStop(0, "rgba(57,217,138,0)"); g.addColorStop(1, "rgba(140,255,200,.85)"); c.fillStyle = g; c.fillRect(x - 32, -400, 64, lerp(0, GROUND + 400, easeIn(k))); c.fillStyle = "#03140c"; for (let r = 0; r < 18; r++) c.fillText(String.fromCharCode(48 + ((r * 7 + i * 3 + Math.floor(te * 8)) % 42)), x - 5, -380 + r * 26 + 26 * k * 4); c.restore(); }
+            if (lt > 0.15 && lt < t0 + 0.35) { c.fillStyle = `rgba(57,217,138,${0.12 + 0.1 * Math.sin(lt * 18)})`; c.fillRect(x - 32, GROUND - 6, 64, 12); c.strokeStyle = "rgba(57,217,138,.5)"; c.setLineDash([6, 6]); c.beginPath(); c.moveTo(x, -400); c.lineTo(x, GROUND); c.stroke(); c.setLineDash([]); }
+            if (k > 0 && fade > 0) { c.save(); c.globalAlpha = fade; const g = c.createLinearGradient(0, -400, 0, GROUND); g.addColorStop(0, "rgba(57,217,138,0)"); g.addColorStop(1, "rgba(140,255,200,.85)"); c.fillStyle = g; c.fillRect(x - 32, -400, 64, lerp(0, GROUND + 400, easeIn(k))); c.restore(); }
+            if (k >= 1 && fade > 0) burst(c, x, GROUND - 10, lt, t0 + 0.35, { n: 12, speed: 240, size: 6, color: "#9fffd0", seed: 80 + i });
           });
           boss({ eyeA: 1 });
-          team3((w, sp, i) => { const dodge = ease(seg(lt, 0.35 + (i % 3) * 0.05, 0.6 + (i % 3) * 0.05)), x = sp.x + (i % 2 ? -1 : 1) * sp.side * 58 * dodge; ready(w, { ...sp, x }, { lift: Math.sin(dodge * Math.PI) * 30 }); });
+          team3((w, sp, i) => { const tx = safeX(sp.x, xs, 64, sp.side, 240), d = ease(seg(lt, 0.32 + (i % 3) * 0.04, 0.55 + (i % 3) * 0.04)), x = lerp(sp.x, tx, d); ghosts(c, w, sp.x, sp.foot, x, sp.foot, d, sp.s, { fx: -sp.side }); ready(w, { ...sp, x }, { lift: Math.sin(d * Math.PI) * 30 }); });
           c.restore();
           moveCard(c, "RAIN", lt, L, C);
           break;
@@ -1985,8 +2091,10 @@ function sceneBossFight(kind) {
             const i = tgts.length - 1 - ri, lock = seg(lt, 0.1 + i * 0.08, 0.5 + i * 0.08), fire = seg(lt, 0.8, 1.0);
             c.strokeStyle = fire > 0 ? `rgba(140,255,200,${1 - seg(lt, 1.0, 1.3)})` : "rgba(255,70,60,.8)"; c.lineWidth = fire > 0 ? 18 * (1 - seg(lt, 1.0, 1.3)) + 2 : 2;
             c.beginPath(); c.moveTo(ex, ey); c.lineTo(lerp(ex, t.x, lock), lerp(ey, t.foot - t.s * 0.6, lock)); c.stroke();
-            cube(c, t.w, t.x, t.foot, t.s, { fx: -t.side * 0.4, fy: -0.6, eyes: "narrow" });
-            sword(c, t.x - t.side * t.s * 0.3, t.foot - t.s * 0.6, t.side < 0 ? -0.9 : Math.PI + 0.9, t.s);
+            const dv = ease(seg(lt, 0.66 + i * 0.02, 0.8 + i * 0.02)), mx = t.x + t.side * 80 * dv, mf = t.foot + 40 * dv, ms = t.s * (1 + 0.15 * dv); // out of the line, towards the camera
+            ghosts(c, t.w, t.x, t.foot, mx, mf, dv, ms, { fx: -t.side * 0.4 });
+            cube(c, t.w, mx, mf, ms, { fx: -t.side * 0.4, fy: -0.6, eyes: "narrow" });
+            sword(c, mx - t.side * ms * 0.3, mf - ms * 0.6, t.side < 0 ? -0.9 : Math.PI + 0.9, ms);
             burst(c, t.x, t.foot - t.s * 0.8, lt, 0.86, { n: 16, speed: 260, size: 6, color: "#9fffd0", seed: 20 + i });
           });
           glowAt(c, ex, ey, 140, C, 0.8); c.fillStyle = "#e9fff3"; c.beginPath(); c.ellipse(ex, ey, 70, 34, 0, 0, TAU); c.fill(); c.fillStyle = "#39d98a"; c.beginPath(); c.arc(ex, ey, 26, 0, TAU); c.fill(); c.fillStyle = "#03140c"; c.beginPath(); c.arc(ex, ey, 11, 0, TAU); c.fill();
@@ -1994,14 +2102,25 @@ function sceneBossFight(kind) {
           moveCard(c, "TRACE", lt, L, C);
           break;
         }
-        case "segfault": { // from above: the floor is a grid; cells light up and blow; they hop to the dark ones
-          const cx = W / 2, cy = H / 2 + 20, r = 250;
-          topArena(c, kind, te, cx, cy, r);
+        case "segfault": { // 2.5D: the floor is a grid; cells light up and blow; each of them hops to a dark cell
+          const cx = W / 2, cy = H / 2 + 50, r = 300;
+          tiltStage(c, kind, te, cx, cy, r, lt);
           const R = rng(31), cells = [];
-          for (let i = 0; i < 22; i++) cells.push([Math.floor((R() * 2 - 1) * 5) * 48 + cx, Math.floor((R() * 2 - 1) * 5) * 48 + cy]);
-          cells.forEach(([x, y], i) => { if (Math.hypot(x - cx, y - cy) > r - 30) return; const k = seg(lt, 0.2, 0.9), boom = seg(lt, 0.95, 1.3); if (boom < 1) { c.fillStyle = `rgba(57,217,138,${boom > 0 ? 0.9 * (1 - boom) : 0.15 + 0.35 * k})`; c.fillRect(x - 24, y - 24, 48, 48); } if (boom > 0) burst(c, x, y, lt, 0.95, { n: 6, speed: 160, size: 6, color: "#9fffd0", seed: i }); });
-          drawBoss(c, kind, cx, cy + 60, 120, te, { eyeA: 1, glitch: 0.5 });
-          team.slice(0, 10).forEach((w, i) => { const a = (i % 2 ? 0 : Math.PI) + (Math.floor(i / 2) - 2) * 0.3, d = r * 0.7, hop = seg(lt, 0.6, 0.9), x = cx + Math.cos(a) * d + 30 * ease(hop) * (i % 2 ? -1 : 1), y = cy + Math.sin(a) * d * 0.85; cube(c, w, x, y + 22 - Math.sin(hop * Math.PI) * 16, 44, { fx: Math.cos(a + Math.PI), fy: Math.sin(a + Math.PI) }); });
+          for (let i = 0; i < 26; i++) { const x = Math.floor((R() * 2 - 1) * 5) * 48 + cx, y = Math.floor((R() * 2 - 1) * 5) * 48 + cy; if (Math.hypot(x - cx, y - cy) < r - 30) cells.push([x, y]); }
+          const k = seg(lt, 0.2, 0.9), boom = seg(lt, 0.95, 1.3);
+          c.save(); c.translate(cx, cy); c.scale(1, TILT); c.translate(-cx, -cy);
+          for (const [x, y] of cells) if (boom < 1) { c.fillStyle = `rgba(57,217,138,${boom > 0 ? 0.9 * (1 - boom) : 0.15 + 0.35 * k})`; c.fillRect(x - 24, y - 24, 48, 48); }
+          c.restore();
+          for (const [x, y] of cells) { const P = tiltPt(cx, cy, r, x, y); burst(c, P.x, P.y, lt, 0.95, { n: 6, speed: 160, size: 6, color: "#9fffd0", seed: Math.round(x + y) }); }
+          const bad = (x, y) => Math.hypot(x - cx, y - cy) > r - 24 || Math.hypot(x - cx, y - cy) < 80 || cells.some(([qx, qy]) => Math.abs(x - qx) < 44 && Math.abs(y - qy) < 44);
+          const items = [{ y: cy, f: () => drawBoss(c, kind, cx, cy + 10, 130, te, { eyeA: 1, glitch: 0.5 }) }];
+          team.slice(0, 10).forEach((w, i) => {
+            const a = (i % 2 ? 0 : Math.PI) + (Math.floor(i / 2) - 2) * 0.5, d = r * 0.64, x0 = cx + Math.cos(a) * d, y0 = cy + Math.sin(a) * d;
+            let tx = x0, ty = y0; if (bad(x0, y0)) search: for (let rr = 24; rr <= 140; rr += 12) for (let q = 0; q < 16; q++) { const qa = (q / 16) * TAU, qx = x0 + Math.cos(qa) * rr, qy = y0 + Math.sin(qa) * rr; if (!bad(qx, qy)) { tx = qx; ty = qy; break search; } }
+            const hop = seg(lt, 0.55 + (i % 3) * 0.04, 0.85 + (i % 3) * 0.04), x = lerp(x0, tx, ease(hop)), y = lerp(y0, ty, ease(hop)), P = tiltPt(cx, cy, r, x, y), lift = Math.sin(hop * Math.PI) * 40, sz = 56 * P.k;
+            items.push({ y: P.y, f: () => { shadow(c, P.x, P.y, sz, lift); cube(c, w, P.x, P.y - lift, sz, { fx: Math.sign(cx - P.x) || 1, fy: 0.05, eyes: hop > 0 ? "narrow" : "open" }); } });
+          });
+          byDepth(items);
           moveCard(c, "SEGFAULT", lt, L, C);
           break;
         }
@@ -2045,7 +2164,8 @@ function sceneBossFight(kind) {
       }
       if (kind === "you" && cut.name !== "impact" && cut.name !== "trace" && cut.name !== "rollback" && cut.name !== "open") scanlines(c, 0.08);
       if (kind === "blackbeard" && ["leap", "after", "back"].includes(cut.name)) rain(c, te, 0.22);
-      finish(c, te, real, dur, S, { flashes: [] });
+      if (used && kind !== "blackbeard") bossFore(c, kind, te, used.cam, used.sh);
+      finish(c, te, real, dur, S, { flashes: slows.map(([a]) => [a + 0.02, 0.22]) }); // one soft flash on each big hit (never rapid)
     },
   };
 }
@@ -2314,6 +2434,15 @@ export function startCinema({ spec, onDone, onSkip, speed = 1 }) {
   raf = requestAnimationFrame(frame);
   return { stop: () => end(true), skippable };
 }
+// For tools: when each sound cue fires, in real seconds (slow motion included), the same way startCinema fires them.
+export function _filmTimeline(spec) {
+  const scene = sceneFor(spec.kind); if (!scene) return null;
+  const dur = (CINEMA_MS[spec.kind] || 12000) / 1000, clock = makeClock(scene.slows || []);
+  const cues = (scene.cues || []).filter((q) => Number.isFinite(q[0])).sort((a, b) => a[0] - b[0]), out = [];
+  let at = 0, dropped = false;
+  for (let real = 0; real < dur; real += 1 / 240) { const te = clock(real); while (at < cues.length && cues[at][0] <= te) { const nm = cues[at++][1]; if (nm === "drop") dropped = true; out.push([real, nm]); } if (!dropped && real > 2.4) { dropped = true; out.push([real, "drop"]); } }
+  return { dur, cues: out };
+}
 // For tools: draw a single frame of a scene at a given real time onto a 960x540 context.
 export function renderCinemaFrame(c, spec, real) {
   const scene = sceneFor(spec.kind); if (!scene) return;
@@ -2413,6 +2542,25 @@ function impactFrame(c, drawSilhouettes, color = "255,70,60") {
 }
 
 // ---- boss defeat, shot by shot ---------------------------------------------------------------------
+// 2.5D for the side-on shots: floor lines running off to a vanishing point, and a dark foreground layer
+// that slides past faster than everything else.
+function bossFloor(c, kind) {
+  if (kind === "blackbeard") return;
+  const col = { worldbreaker: "255,170,90", warden: "190,130,255", you: "57,217,138" }[kind] || "255,255,255", vx = 480, vy = GROUND - 520;
+  c.save(); c.beginPath(); c.rect(-1500, GROUND - 16, 4500, 600); c.clip(); c.strokeStyle = `rgba(${col},.13)`; c.lineWidth = 2;
+  for (let x = -1400; x <= 2400; x += 110) { c.beginPath(); c.moveTo(vx + (x - vx) * 0.25, GROUND - 16); c.lineTo(vx + (x - vx) * 2.2, GROUND + 520); c.stroke(); }
+  for (let k = 0, y = GROUND - 4; k < 7; k++, y += 10 * Math.pow(1.7, k)) { c.beginPath(); c.moveTo(-1500, y); c.lineTo(3000, y); c.stroke(); }
+  c.restore();
+}
+function bossFore(c, kind, te, cam, sh) {
+  const col = { worldbreaker: "#120a05", warden: "#0a0612", you: "#010804" }[kind] || "#050505";
+  layer(c, cam, sh, 1.55, () => {
+    c.fillStyle = col;
+    for (const [x, w, h] of [[-260, 220, 260], [40, 90, 120], [880, 160, 220], [1220, 260, 300]]) {
+      c.beginPath(); c.moveTo(x - w / 2, H + 200); c.lineTo(x - w * 0.3, H + 200 - h); c.lineTo(x + w * 0.1, H + 200 - h - 40); c.lineTo(x + w / 2, H + 200); c.closePath(); c.fill();
+    }
+  });
+}
 function bossStage(c, kind, te, cam, sh, sink = 0) {
   if (kind === "worldbreaker") bgArena(c, te, cam, sh);
   else if (kind === "warden") bgCave(c, te, cam, sh);

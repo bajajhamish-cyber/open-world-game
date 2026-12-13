@@ -6,10 +6,10 @@
 export const CINEMA_MS = Object.freeze({
   king: 17000,          // the King is beaten in a duel, the crown falls, the winner puts it on
   kingAsleep: 15000,    // the King was standing still: they're asleep, you poke them, then take the crown
-  worldbreaker: 22500,  // Elder Worldbreaker, Cavern Warden and Blackbeard: a full fight, cut like an anime, then the final blow
-  warden: 22500,
+  worldbreaker: 25000,  // Elder Worldbreaker, Cavern Warden and Blackbeard: a full fight, cut like an anime, then the final blow
+  warden: 25000,
   blackbeard: 22500,
-  you: 26000,           // "You": opens on its eye first
+  you: 28000,           // "You": opens on its eye first
   release: 25000,       // Update 50 opens: everyone online fights across the island and finds the sea (can't be skipped)
   swordOfLife: 16000,   // the five one-of-a-kind token buys, shown to the whole server
   swordOfDeath: 16000,

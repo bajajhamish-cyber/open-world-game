@@ -297,6 +297,20 @@ function setupSoundButton() {
   document.addEventListener("pointerdown", (e) => { if (!pop.hidden && !pop.contains(e.target) && e.target !== btn) pop.hidden = true; });
   sync();
 }
+// The music volume bar at the top right: hover the note (tap on phones) for a vertical slider. 60% to start.
+function setupMusicBar() {
+  const wrap = $("musicVol"), range = $("musicVolRange"), pct = $("musicVolPct"); if (!wrap || !range || wrap.dataset.ready) return;
+  wrap.dataset.ready = "1";
+  const show = () => { const st = audio.getSettings(), v = Math.round((st.music ?? 0.6) * 100); range.value = v; pct.textContent = `${v}%`; $("musicVolBtn").textContent = st.muted || v === 0 ? "🔇" : "🎵"; if ($("sndMusic")) $("sndMusic").value = st.music; };
+  range.addEventListener("input", () => { audio.unlock(); audio.setSettings({ music: Number(range.value) / 100 }); show(); });
+  range.addEventListener("keydown", (e) => e.stopPropagation()); // arrow keys move the slider, not you
+  $("musicVolBtn").addEventListener("click", (e) => { e.stopPropagation(); audio.unlock(); wrap.classList.toggle("open"); show(); });
+  wrap.addEventListener("pointerenter", show);
+  wrap.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") { range.blur(); $("musicVolBtn").blur(); wrap.classList.remove("open"); } }); // mouse away = it tucks itself back in
+  document.addEventListener("pointerdown", (e) => { if (!wrap.contains(e.target)) wrap.classList.remove("open"); });
+  $("sndMusic")?.addEventListener("input", show); // the Sound panel's music slider and this one stay in step
+  show();
+}
 addEventListener("pointerdown", () => audio.unlock(), true);
 addEventListener("keydown", () => audio.unlock(), true);
 document.addEventListener("click", (e) => { if (e.target?.closest?.("button")) audio.sfx("click", { gap: 0.05 }); }, true);
@@ -2874,7 +2888,7 @@ export function startGame(u) {
   $("who").textContent = u.displayName || (String(u.email || "").endsWith(CC_EMAIL_DOMAIN) ? String(u.email).split("@")[0] : u.email) || "Player";
   $("mmLegend").hidden = false;
   const guideBtn = $("guideBtn"); if (guideBtn && !guideBtn.dataset.wired) { guideBtn.dataset.wired = "1"; guideBtn.addEventListener("click", () => showTutorial(true)); }
-  setupSoundButton();
+  setupSoundButton(); setupMusicBar();
   resize();
   banner("");
   acc = 0; last = performance.now(); lastFlush = 0;
