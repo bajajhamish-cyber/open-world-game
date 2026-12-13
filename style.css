@@ -482,3 +482,7 @@ body.preRelease #deathScreen .ghostCopy, body:not(.preRelease) #deathScreen .old
 #cinema .cineSkip:hover{background:rgba(40,40,60,.85)}
 #cinema .cineLock{position:absolute;right:18px;bottom:22px;color:rgba(255,255,255,.55);font:700 12px Outfit,system-ui,sans-serif;letter-spacing:.2em;text-transform:uppercase}
 .adminCinemaGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;margin-top:6px}
+#soundPop{position:fixed;z-index:60;display:grid;gap:8px;padding:12px 14px;border-radius:12px;background:rgba(14,18,28,.94);color:#e8eef8;font:600 13px Outfit,system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.4);min-width:210px}
+#soundPop[hidden]{display:none}
+#soundPop label{display:grid;grid-template-columns:62px 1fr;align-items:center;gap:8px}
+#soundPop .sndMute{grid-template-columns:auto 1fr}

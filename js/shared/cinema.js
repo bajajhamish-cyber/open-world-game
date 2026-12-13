@@ -11,11 +11,11 @@ export const CINEMA_MS = Object.freeze({
   blackbeard: 22500,
   you: 26000,           // "You": opens on its eye first
   release: 25000,       // Update 50 opens: everyone online fights across the island and finds the sea (can't be skipped)
-  swordOfLife: 12500,   // the five one-of-a-kind token buys, shown to the whole server
-  swordOfDeath: 12500,
-  godComplex: 13000,
-  dictator: 13000,
-  theOne: 13500,
+  swordOfLife: 16000,   // the five one-of-a-kind token buys, shown to the whole server
+  swordOfDeath: 16000,
+  godComplex: 15500,
+  dictator: 16000,
+  theOne: 16000,
 });
 export const RELEASE_REVEAL_MS = 8200;   // the map reveal that follows the release cinematic (also can't be skipped)
 export const CINEMA_TEAM_MAX = 10;       // the top 10 by damage are in the film (finisher first); everyone who fought watches it

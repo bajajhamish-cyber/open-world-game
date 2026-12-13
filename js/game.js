@@ -1,10 +1,11 @@
 import {
   TILE, MAP_W, MAIN_MAP_W, MAP_H, STEP, RADIUS, T, WORLD_VERSION, GAME_BUILD, levelOf, xpForLevel, generateWorld, setEliteArenasEnabled, moveStep, SHOP, nearShopDoor, ELITE_LAIRS, CITIES, ELITE_ARENA_ENTER_RADIUS, ELITE_ARENA_LOCK_RADIUS,
   E_ARC, E_RANGE, E_COOLDOWN_MS, E_ACTIVE_MS, Q_ANGLE, Q_RANGE, Q_COOLDOWN_MS, WINDUP_MS, POWER_HUB, nearPowerHubDoor, TRADE_HUB, nearTradeHubDoor, TOKEN_CAVE, CAVE_MAP, BOB_NPC, nearTokenCaveDoor, nearTokenCaveExit, insideTokenCave, UNLOCK_LEVELS,
-  ISLAND_X, ISLAND_Y, ISLAND_H, ISLAND, SEA, onIsland, DOCKS, SEA_ISLANDS, WARDEN_ARENA, setCaveRevamped, caveRevamped,
+  ISLAND_X, ISLAND_Y, ISLAND_H, ISLAND, SEA, onIsland, DOCKS, SEA_ISLANDS, WARDEN_ARENA, setCaveRevamped, caveRevamped, SEA_ISLAND_SHALLOW,
 } from "./shared/world.js";
 import { createSea } from "./sea-client.js";
 import { startCinema } from "./cinema.js";
+import * as audio from "./audio.js"; // v50: music and sound effects (all made in the browser)
 import { RELEASE_REVEAL_MS } from "./shared/cinema.js";
 import * as caveUi from "./cave-client.js"; // v50 Caverns revamp
 import { createQuests } from "./quest-client.js";
@@ -247,6 +248,58 @@ const EV_SWING = 0, EV_BEAM = 1, EV_HIT = 2, EV_WIND = 3;
 const EV_FIREBALL = 4, EV_LIGHTNING = 5, EV_SHIELD = 6, EV_BLOCK = 7, EV_FLAME = 8, EV_METEOR = 9;
 const EV_DASH = 10, EV_SNARE = 11, EV_STATIC = 12, EV_GALE = 13, EV_PARRY = 14, EV_SANCTUARY = 15, EV_HEAL = 16, EV_GRAVITY = 17, EV_RIFT = 18, EV_WIND_CANCEL = 19;
 const EV_ELITE_CAST = 20, EV_ELITE_IMPACT = 21, EV_ELITE_PHASE = 22, EV_ELITE_SUMMON = 23, EV_ELITE_DASH = 24, EV_MINION_BOLT = 25, EV_SWORD_THROW = 40;
+
+// ---- v50 sound: which effect goes with which event, how loud by distance, and which music where you are
+const EVENT_SFX = { [EV_SWING]: "swing", [EV_BEAM]: "rift", [EV_WIND]: "windup", [EV_FIREBALL]: "fireball", [EV_SWORD_THROW]: "throw", [EV_LIGHTNING]: "lightning", [EV_SHIELD]: "shield", [EV_BLOCK]: "block",
+  [EV_FLAME]: "flame", [EV_METEOR]: "meteor", [EV_DASH]: "dash", [EV_SNARE]: "snare", [EV_STATIC]: "static", [EV_GALE]: "gale", [EV_PARRY]: "parry", [EV_SANCTUARY]: "sanctuary", [EV_HEAL]: "heal",
+  [EV_GRAVITY]: "gravity", [EV_RIFT]: "rift", [EV_ELITE_CAST]: "bossCast", [EV_ELITE_IMPACT]: "boom", [EV_ELITE_PHASE]: "roar", [EV_ELITE_SUMMON]: "summon", [EV_ELITE_DASH]: "dash", [EV_MINION_BOLT]: "zap",
+  26: "coin", 27: "notify", 28: "roar", 30: "domain", 31: "elites", 32: "soul", 34: "theOne", 35: "petrify", 37: "slash",
+  60: "cannon", 61: "shipHit", 62: "splash", 63: "sink", 64: "chest", 65: "fishCatch", 70: "glitch", 71: "boom", 72: "chest", 73: "splash" };
+const EVENT_AT_3 = new Set([EV_LIGHTNING, EV_ELITE_CAST, EV_ELITE_IMPACT, EV_ELITE_SUMMON, 32, 37, 64, 72]); // these carry x, y at [3], [4]
+const EVENT_EVERYWHERE = new Set([26, 27, 28, 70, 71]); // heard wherever you are
+function entityPos(id) { if (id === me.id) return [me.x, me.y]; const e = remote.get(id), b = e?.buf?.[e.buf.length - 1]; return b ? [b.x, b.y] : null; }
+function eventSound(ev) {
+  try {
+    const k = ev[0], id = ev[1];
+    if (k === EV_HIT) { if (id === me.id) return audio.sfx("hurt", { gap: 0.08 }); const p = entityPos(id); if (!p) return; const d = Math.hypot(p[0] - me.x, p[1] - me.y); return audio.sfx("hit", { vol: Math.max(0, 1 - d / 900), pan: Math.max(-1, Math.min(1, (p[0] - me.x) / 700)) }); }
+    const name = EVENT_SFX[k]; if (!name) return;
+    if (k === 26 && id !== me.id) return;
+    if (EVENT_EVERYWHERE.has(k)) return audio.sfx(name, { vol: 0.8 });
+    let x = EVENT_AT_3.has(k) ? ev[3] : k === EV_ELITE_PHASE ? ev[6] : ev[2], y = EVENT_AT_3.has(k) ? ev[4] : k === EV_ELITE_PHASE ? ev[7] : ev[3];
+    if (!Number.isFinite(x) || !Number.isFinite(y)) { const p = entityPos(id); if (!p) return; [x, y] = p; }
+    const d = Math.hypot(x - me.x, y - me.y), mine = id === me.id, enemy = !mine && !!remote.get(id)?.enemy;
+    const vol = mine ? 1 : Math.max(0, 1 - d / (k === EV_ELITE_IMPACT || k === 30 || k === 34 ? 1400 : 900)) * (enemy ? 0.75 : 0.9);
+    audio.sfx(name, { vol, pan: mine ? 0 : Math.max(-1, Math.min(1, (x - me.x) / 700)), v: k === EV_ELITE_IMPACT ? 0.7 : undefined });
+  } catch {}
+}
+const CAVE_TRACKS = ["grotto", "keeper", "crystal", "fungal", "lake", "ossuary", "warden", "tunnel"];
+let lastZoneCheck = 0;
+function musicZone(tiles, variant, inCave, x = me.x, y = me.y) { // the walkthrough plays the music of wherever it's showing
+  const tx = Math.floor(x / TILE), ty = Math.floor(y / TILE), i = ty * MAP_W + tx, t = tiles?.[i], v = variant?.[i] || 0;
+  if (inCave) return [CAVE_TRACKS[(v >> 2) & 7] || "tunnel", 0];
+  if (t === T.WATER) return ["shallow", 0];
+  if (t === T.DEEP) return ["deep", Math.min(2, v & 3)];
+  if (t === T.NULL_FLOOR) return ["null", 0];
+  return ["land", 0];
+}
+// The Sound button by Guide: music and effects volume, and mute.
+function setupSoundButton() {
+  const guide = $("guideBtn"); if (!guide || $("soundBtn")) return;
+  const btn = document.createElement("button"); btn.className = "chip"; btn.id = "soundBtn"; btn.type = "button"; btn.title = "Music and sound effects";
+  const pop = document.createElement("div"); pop.id = "soundPop"; pop.hidden = true;
+  pop.innerHTML = `<label>Music <input type="range" id="sndMusic" min="0" max="1" step="0.05"></label><label>Effects <input type="range" id="sndSfx" min="0" max="1" step="0.05"></label><label class="sndMute"><input type="checkbox" id="sndMute"> Mute everything</label>`;
+  guide.after(btn); document.body.append(pop);
+  const sync = () => { const st = audio.getSettings(); btn.textContent = st.muted ? "🔇 Sound" : "🔊 Sound"; $("sndMusic").value = st.music; $("sndSfx").value = st.sfx; $("sndMute").checked = st.muted; };
+  btn.addEventListener("click", (e) => { e.stopPropagation(); audio.unlock(); pop.hidden = !pop.hidden; const r = btn.getBoundingClientRect(); pop.style.left = `${r.left}px`; pop.style.top = `${r.bottom + 6}px`; sync(); });
+  $("sndMusic").addEventListener("input", (e) => audio.setSettings({ music: Number(e.target.value) }));
+  $("sndSfx").addEventListener("input", (e) => { audio.setSettings({ sfx: Number(e.target.value) }); audio.sfx("coin", { gap: 0.15 }); });
+  $("sndMute").addEventListener("change", (e) => { audio.setSettings({ muted: e.target.checked }); sync(); });
+  document.addEventListener("pointerdown", (e) => { if (!pop.hidden && !pop.contains(e.target) && e.target !== btn) pop.hidden = true; });
+  sync();
+}
+addEventListener("pointerdown", () => audio.unlock(), true);
+addEventListener("keydown", () => audio.unlock(), true);
+document.addEventListener("click", (e) => { if (e.target?.closest?.("button")) audio.sfx("click", { gap: 0.05 }); }, true);
 const ATK_E = 1, ATK_Q = 2, ABILITY_1 = 3, ABILITY_2 = 4, ABILITY_SHIFT = 5;
 const BEAM_MS = 280, HIT_FLASH_MS = 220, HIT_TEXT_MS = 800;
 const cd = { e: 0, q: 0, a1: 0, a2: 0, shift: 0 };       // local display estimates; server sends authoritative remaining time
@@ -493,10 +546,12 @@ function resetCombat() {
 // "What's New": shown once per account to returning players (the server decides who). Closing it starts the
 // short update walkthrough, so people who already know the game still get shown around the new stuff.
 let introDecided = false, introTimer = 0;
-function showWhatsNew() {
+// Returning players: the walkthrough first, then this page with the details.
+function updateIntro() { if (tour.active) return; showTutorial(true, "update", () => showWhatsNew(true)); }
+function showWhatsNew(afterTour = false) {
   const el = $("whatsNew"); if (!el || !el.hidden) return;
   el.hidden = false;
-  const close = () => { el.hidden = true; send({ t: "whatsNewSeen" }); $("whatsNewClose").removeEventListener("click", close); document.removeEventListener("keydown", onKey); setTimeout(() => { if (!tour.active) showTutorial(true, "update"); }, 300); };
+  const close = () => { el.hidden = true; send({ t: "whatsNewSeen" }); $("whatsNewClose").removeEventListener("click", close); document.removeEventListener("keydown", onKey); if (!afterTour) setTimeout(() => { if (!tour.active) showTutorial(true, "update"); }, 300); };
   const onKey = (e) => { if (e.key === "Escape") close(); };
   $("whatsNewClose").addEventListener("click", close);
   document.addEventListener("keydown", onKey);
@@ -647,13 +702,73 @@ const COMBAT_STOP = { when: () => world.seaOpen,
   copy: "Hit a player or get hit and you're in combat for 15 seconds. While that's running you can't go into buildings or heal, and leaving the game kills you. When you die you turn into a ghost that nobody can see, so you can still look around and chat.",
   draw(now) { tourPulseRing(me.x, me.y, 34, "#ff8a78", now, 3); tourLabel(me.x, me.y - 62, "15 S IN COMBAT", "#ff8a78", 16); },
 };
+// Update walkthrough only: a closer look at the new sea stuff and a trip through the rebuilt Caverns.
+// Cave stops (cave: true) point the camera inside the Caverns even though you're standing on the surface.
+const caveAt = (lx, ly) => [(CAVE_MAP.x0 + lx + 0.5) * TILE, (CAVE_MAP.y0 + ly + 0.5) * TILE];
+const caveBox = (x0, y0, x1, y1) => [(CAVE_MAP.x0 + x0) * TILE, (CAVE_MAP.y0 + y0) * TILE, (CAVE_MAP.x0 + x1) * TILE, (CAVE_MAP.y0 + y1) * TILE];
+const isleAt = (id) => { const i = SEA_ISLANDS.find((q) => q.id === id) || SEA_ISLANDS[0]; return [(i.cx + 0.5) * TILE, (i.cy + 0.5) * TILE, i]; };
+const zoneLabel = (lx, ly, text, sub, color) => { const [x, y] = caveAt(lx, ly); tourLabel(x, y, text, color, 15, sub, true); };
+const FISH_STOP = { when: () => world.seaOpen,
+  title: "Your catch", at: () => [westDock().standX, westDock().standY], w: 900,
+  copy: "Every fish you bring back to a dock goes in your fish book (the Fish book tab at any dock). There are 200 of them. Until you unload, your catch is up for grabs: sink a ship and its fish are yours, and anyone carrying a Legendary or Mythical fish shows up on the sea chart. The Fisherman's Ship has a second seat, so a friend can fish with you.",
+  draw(now) { const d = westDock(); tourPulseRing(d.standX, d.standY, 50, "#9fe8ff", now, 3); tourLabel(d.standX, d.standY - 70, "🐟 FISH BOOK", "#9fe8ff", 18, "unload here to keep your catch"); } };
+const SMALL_ISLE_STOP = { when: () => world.seaOpen,
+  title: "Small islands", at: () => { const [x, y] = isleAt("packs"); return [x + 4 * TILE, y]; }, w: 1500,
+  copy: "Every small island has shallow water round it, so pirates and Blackbeard won't follow you in. Each one has a little dock where you can launch a ship if you get stuck, but you can only unload and put ships away at the four main docks. Die on a small island and you come back there.",
+  draw(now) { const [x, y, i] = isleAt("packs"); tourPulseRing(x, y, (i.r + SEA_ISLAND_SHALLOW) * TILE, "#8fe3ff", now, 3 * TU()); tourPulseRing(i.standX, i.standY, 30, "#ffe9a8", now, 3); tourLabel(i.standX, i.standY - 40, "SMALL DOCK", "#ffe9a8", 14, "launch only"); tourLabel(x, y - (i.r + SEA_ISLAND_SHALLOW) * TILE - 6, "SHALLOW = SAFE", "#8fe3ff", 15); } };
+const NULL_STOP = { when: () => world.seaOpen,
+  title: "The Null Isle", at: () => isleAt("null"), w: 3800,
+  copy: "Right at the far end of the sea. This is where You lives, a rogue AI that got into the game. It repairs itself unless at least 5 people are fighting it, so it's a server-wide job. Beat it and you pick any Eldritch token.",
+  draw(now) { const [x, y, i] = isleAt("null"); tourPulseRing(x, y, i.r * TILE * 1.25, "#7dffb8", now, 3 * TU()); tourLabel(x, y - i.r * TILE * 1.25 - 8 * TU(), "YOU LIVES HERE", "#7dffb8", 20, "bring at least 5 people", true); } };
+const CAVE_DOOR_STOP = { when: () => world.seaOpen,
+  title: "The Eldritch Caverns", at: caveMouth, w: 760,
+  copy: "The Caverns have been rebuilt and they're about three times bigger than before. Here's the way in. Let's have a look inside.",
+  draw(now) { const [x, y] = caveMouth(); tourPulseRing(x, y, TOKEN_CAVE.w * TILE * 0.65, "#c9a4ff", now, 4); tourLabel(x, y - TOKEN_CAVE.h * TILE * 0.7, "ELDRITCH CAVERNS", "#d9c2ff", 22, "press F at the entrance"); } };
+const peek = (lx, ly, r) => { const [x, y] = caveAt(lx, ly); return [x, y, r * TILE]; };
+const caveFog = (...peeks) => caveUi.drawTourFog(ctx, cameraView.left, cameraView.top, innerWidth / cameraView.scale, innerHeight / cameraView.scale, peeks);
+const CAVE_STOP_WHEN = () => world.seaOpen && caveRevamped();
+// Close-ups only, and the fog stays on: the walkthrough never shows how the Caverns join up.
+const CAVE_STOPS = [
+  { when: CAVE_STOP_WHEN, cave: true,
+    title: "Into the Caverns", box: caveBox(0, 62, 46, 88),
+    copy: "Press <kbd>F</kbd> at the cave mouth to go in. You arrive in a tunnel that leads to the Keeper's Hollow, and all of that is a safe zone: enemies can't get in and nobody can hurt you. Everything past it starts out dark, on your screen and on the cave map, until you've been there.",
+    draw(now) { caveFog(peek(2, 75, 4), peek(9, 75, 4), peek(16, 75, 4), peek(22, 75, 4), peek(32, 75, 11)); const [kx, ky] = caveAt(32, 75); tourPulseRing(kx, ky, 10 * TILE, "#c9a4ff", now, 3 * TU()); const [ex, ey] = caveAt(3, 75); tourArrow(ex, ey - 20, now, "#d9c2ff", 22); zoneLabel(32, 62, "KEEPER'S HOLLOW", "safe zone", "#d9c2ff"); zoneLabel(6, 70, "IN", "", "#d9c2ff"); } },
+  { when: CAVE_STOP_WHEN, cave: true,
+    title: "Crystal Galleries", box: caveBox(22, 21, 54, 51),
+    copy: "One of the new areas. Crawlers live here and throw crystal shards. Like every cave enemy, they show you where an attack is going before it lands, so keep an eye on the ground.",
+    draw(now) { caveFog(peek(38, 36, 12)); zoneLabel(38, 22.5, "CRYSTAL GALLERIES", "dodge the shards", "#8fd8ff"); } },
+  { when: CAVE_STOP_WHEN, cave: true,
+    title: "Fungal Hollows", box: caveBox(22, 99, 54, 129),
+    copy: "Mushroom caves full of Shamblers. They leave spore clouds behind, and you don't want to be standing in one.",
+    draw(now) { caveFog(peek(38, 114, 12)); zoneLabel(38, 100.5, "FUNGAL HOLLOWS", "stay out of the spores", "#b6f08a"); } },
+  { when: CAVE_STOP_WHEN, cave: true,
+    title: "Sunken Lake", box: caveBox(82, 17, 118, 51),
+    copy: "An underground lake. Lurkers hang around the shore and pull you in close.",
+    draw(now) { caveFog(peek(100, 34, 15)); zoneLabel(100, 18.5, "SUNKEN LAKE", "Lurkers on the shore", "#7fc4ff"); } },
+  { when: CAVE_STOP_WHEN, cave: true,
+    title: "The Ossuary", box: caveBox(83, 100, 117, 132),
+    copy: "The bone pit. Brutes hit the hardest of anything in the Caverns, so get out of the way when they wind up.",
+    draw(now) { caveFog(peek(100, 116, 14)); zoneLabel(100, 101.5, "THE OSSUARY", "Brutes hit hard", "#f0d7b0"); } },
+  { when: CAVE_STOP_WHEN, cave: true,
+    title: "Hidden spots", box: caveBox(118, 13, 138, 31),
+    copy: "There are six hidden spots off narrow side tunnels. Finding them is up to you. Each has a spring that heals you while you stand in it, and a cache worth 100 points and 100 XP that refills an hour after you open it.",
+    draw(now) { caveFog(peek(128, 22, 5)); const [x, y] = caveAt(128, 22); tourPulseRing(x, y, 5 * TILE, "#9ff5dc", now, 3 * TU()); zoneLabel(128, 15.5, "HIDDEN GROTTO", "spring + cache", "#9ff5dc"); } },
+  { when: CAVE_STOP_WHEN, cave: true,
+    title: "The Cavern Warden", box: caveBox(110, 56, 150, 96),
+    copy: "The Warden has his own arena deep in the Caverns. He can't leave it, and only people inside can fight him. He gets new attacks as his health drops, and if everyone walks out he heals back up after 15 seconds.",
+    draw(now) { caveFog([WARDEN_ARENA.x, WARDEN_ARENA.y, WARDEN_ARENA.wallR + TILE]); tourPulseRing(WARDEN_ARENA.x, WARDEN_ARENA.y, WARDEN_ARENA.r, "#ff7b86", now, 3 * TU()); zoneLabel(130.5, 57.5, "WARDEN'S ARENA", "you have to be inside", "#ff9aa2"); } },
+];
+const SOUND_STOP = { title: "Music and sound", at: () => [me.x, me.y], w: 760,
+  copy: "There's music now. It changes on land, in shallow water, out in the deep, in each part of the Caverns and on the Null Isle. Everything makes a sound too, enemy attacks included. The <b>🔊 Sound</b> button next to Guide has the volume and a mute.",
+  draw(now) { tourPulseRing(me.x, me.y, 34, "#ffd98a", now, 3); tourLabel(me.x, me.y - 62, "🔊 SOUND", "#ffd98a", 18, "button at the top left"); } };
 const UPDATE_STOPS = [
   { title: "Update 50: the sea", at: () => [me.x, me.y], w: 760,
-    copy: "This update added a lot, so here's a quick look at the new stuff. Skip it whenever you like. The full guide is under <b>📖 Guide</b> if you want it later.",
+    copy: "This update added a lot, so here's a look round the new stuff: the sea, the islands and the rebuilt Caverns. Skip it whenever you like. The full guide is under <b>📖 Guide</b> if you want it later.",
     draw(now) { tourPulseRing(me.x, me.y, 34, "#ffffff", now, 3); tourLabel(me.x, me.y - 62, "UPDATE 50", "#ffffff", 22); } },
-  QUEST_STOP, ...SEA_STOPS, CAVE_INSIDE_STOP, COMBAT_STOP,
+  QUEST_STOP, SEA_STOPS[0], SEA_STOPS[1], SEA_STOPS[2], FISH_STOP, SEA_STOPS[3], SEA_STOPS[4], SMALL_ISLE_STOP, SEA_STOPS[5], NULL_STOP,
+  CAVE_DOOR_STOP, ...CAVE_STOPS, SOUND_STOP, COMBAT_STOP,
   { title: "That's it", at: () => [me.x, me.y], w: 900, last: true,
-    copy: "That's everything new. The What's New page has the details, and the Guide button replays the full tour.",
+    copy: "That's the tour. Beating a boss or taking the crown now plays a scene for everyone involved, so look out for those. The What's New page comes up next with all the details, and the Guide button replays the full tour.",
     draw(now) { tourPulseRing(me.x, me.y, 34, "#ffffff", now, 3); tourLabel(me.x, me.y - 62, "GO!", "#ffffff", 26); } },
 ];
 
@@ -894,7 +1009,9 @@ const TOUR_STOPS = [
 ];
 
 function tourTarget(cssW, cssH) {
-  const st = tour.stops[tour.i], [x, y] = st.at();
+  const st = tour.stops[tour.i];
+  if (st.box) { const [x0, y0, x1, y1] = st.box, s = Math.min(cssW / (x1 - x0), cssH * 0.56 / (y1 - y0)); return { x: (x0 + x1) / 2, y: (y0 + y1) / 2 + cssH * 0.13 / s, s }; }
+  const [x, y] = st.at();
   let s = st.fitSea ? Math.min(cssW / (SEA.w * TILE), cssH * 0.54 / (SEA.h * TILE)) * 0.97
     : st.fit ? Math.min(cssW / WORLD_PX_W, cssH * 0.66 / WORLD_PX_H) * 0.97 : cssW / (st.w || 800);
   const yShift = cssH * (st.fitSea ? 0.13 : st.fit ? 0.16 : 0.14) / s; // lift the subject above the docked text card
@@ -906,6 +1023,8 @@ function tourCamera(now, cssW, cssH) {
   const dt = tour.inited ? Math.min(0.1, Math.max(0, (now - tour.lastNow) / 1000)) : 0;
   tour.lastNow = now;
   if (!tour.inited) { tour.cx = me.x; tour.cy = me.y; tour.ls = Math.log(Math.max(1, cssW / 1280, cssH / 800)); tour.inited = true; }
+  const inCave = !!tour.stops[tour.i].cave;
+  if (tour.camCave !== inCave) { tour.cx = tg.x; tour.cy = tg.y; tour.ls = Math.log(tg.s); tour.boost = 1; tour.camCave = inCave; } // the Caverns are far away: cut, don't fly
   const k = 1 - Math.exp(-dt * 2.4);
   const dist = Math.hypot(tg.x - tour.cx, tg.y - tour.cy);
   tour.cx += (tg.x - tour.cx) * k; tour.cy += (tg.y - tour.cy) * k;
@@ -915,17 +1034,23 @@ function tourCamera(now, cssW, cssH) {
   tour.boost += (boostT - tour.boost) * (1 - Math.exp(-dt * 3));
   return { x: tour.cx, y: tour.cy, s: Math.exp(tour.ls) / tour.boost };
 }
-function drawTour(now) { if (tour.active) { ctx.save(); try { tour.stops[tour.i].draw(now); } catch {} ctx.restore(); } }
+function drawTour(now) {
+  if (!tour.active) return;
+  const st = tour.stops[tour.i];
+  ctx.save();
+  try { st.draw(now); } catch { if (st.cave) { ctx.fillStyle = "#07090d"; ctx.fillRect(cameraView.left, cameraView.top, innerWidth / cameraView.scale, innerHeight / cameraView.scale); } } // never let a broken stop show the Caverns unfogged
+  ctx.restore();
+}
 
 // mode "full": the first-time tutorial. mode "update": a short walkthrough of Update 50 for returning players.
-function showTutorial(force = false, mode = "full") {
+function showTutorial(force = false, mode = "full", onDone = null) {
   if (!force && mode === "full") { try { if (localStorage.getItem("ow-tutorial-v3") === "done") return; } catch {} }
   if (tour.active || !ready) return;
   tour.stops = (mode === "update" ? UPDATE_STOPS : TOUR_STOPS).filter((st) => !st.when || st.when());
   const [ax, ay] = openGrassNear(ISLAND_X + 70, ISLAND_Y + 24);
   tour.demo = { trader: openGrassNear(ISLAND_X + 90, ISLAND_Y + 64), enemy: openGrassNear(ISLAND_X + 60, ISLAND_Y + 50), apostle: [ax, ay] };
   keys.clear(); wantAtk = 0;
-  tour.i = 0; tour.inited = false; tour.boost = 1; tour.active = true; tour.suspended = false;
+  tour.i = 0; tour.inited = false; tour.boost = 1; tour.camCave = false; tour.active = true; tour.suspended = false; tour.onDone = onDone;
   send({ t: "tutorial", on: true });
   const wrap = document.createElement("section"); wrap.id = "gameTutorial"; wrap.className = "tourDock"; tour.el = wrap;
   wrap.innerHTML = `<div class="tourCard"><div class="tourTop"><span class="tourEyebrow">${mode === "update" ? "WHAT'S NEW IN UPDATE 50" : "OPEN WORLD FIELD GUIDE"}</span><span class="tourCount"></span></div><h2 class="tourTitle"></h2><p class="tourCopy"></p><div class="tourBar"><i></i></div><div class="tourActions"><button type="button" class="tourSkip">Skip tour</button><span><button type="button" class="tourBack">Back</button><button type="button" class="tourNext">Next</button></span></div></div>`;
@@ -944,6 +1069,7 @@ function showTutorial(force = false, mode = "full") {
     try { localStorage.setItem("ow-tutorial-v3", "done"); } catch {} // the update tour counts too: no full tutorial on top of it later
     send({ t: "tutorial", on: false });
     tour.active = false; tour.suspended = false; tour.el = null; wrap.remove(); keys.clear(); last = performance.now();
+    const after = tour.onDone; tour.onDone = null; if (after) setTimeout(after, 250);
   };
   tour.next = () => { if (tour.i === tour.stops.length - 1) finish(); else { tour.i++; render(); } };
   tour.back = () => { if (tour.i > 0) { tour.i--; render(); } };
@@ -956,6 +1082,7 @@ powerShop.setActionHandler((msg) => send(msg));
 powerShop.onClose(() => { send({ t: "powerShop", on: false }); keys.clear(); last = performance.now(); });
 social.on("close", () => { send({ t: "tradingShop", on: false }); keys.clear(); last = performance.now(); });
 social.on("preview", (kind) => previewCinema(kind)); // admin: test a cinematic on this screen only
+social.on("abilityPreview", (id) => previewAbility(id)); // admin: test a one-time ability's visuals on this screen only
 
 
 // ---- level unlocks (the server enforces these too) ------------------------------------
@@ -1072,7 +1199,7 @@ function handle(m) {
       me.dead = true; me.ghost = true; me.statePending = false; me.hp = 0; me.arenaLock = null; deathInfo = m;
       pending = []; outbox = []; keys.clear(); wantAtk = 0; sea.closePanel();
       shop.closeShop(); powerShop.close(); powerShop.closeTrader(); social.close(); closeTokenCaveShop();
-      $("deathScreen").hidden = false; updateRespawnScreen();
+      $("deathScreen").hidden = false; updateRespawnScreen(); audio.sfx("death");
       break;
     case "respawnResult":
       $("respawnPayBtn").disabled = false;
@@ -1084,7 +1211,7 @@ function handle(m) {
       if (tour.active && tour.el) { tour.suspended = false; tour.el.style.display = ""; tour.stopAt = performance.now(); }
       me.dead = false; me.ghost = false; me.statePending = false; me.x = me.px = m.x; me.y = me.py = m.y; me.hp = m.hp; me.maxHp = m.maxHp; me.arenaLock = null;
       me.pvpSpawnProtectedMs = Math.max(0, Number(m.pvpProtectMs) || 10_000); me.npcSpawnSafe = m.npcSpawnSafe !== false;
-      deathInfo = null; $("deathScreen").hidden = true; pending = []; outbox = []; keys.clear(); resetCombat();
+      deathInfo = null; $("deathScreen").hidden = true; pending = []; outbox = []; keys.clear(); resetCombat(); audio.sfx("respawn");
       banner("");
       { const t = $("toast"); t.textContent = (m.method === "paid" ? "Respawned · 100 Clap Catch points spent. " : "Respawned. ") + "Players cannot attack you for 10 seconds; NPCs completely ignore you until you move."; t.hidden = false; clearTimeout(handle.respawnToast); handle.respawnToast = setTimeout(() => { t.hidden = true; }, 5200); }
       break;
@@ -1093,19 +1220,19 @@ function handle(m) {
       banner(m.m || "Saved Open World progression is temporarily unavailable. Movement remains enabled; purchases and point rewards are paused until it reconnects.");
       break;
     case "whatsNew": { // the update was just released while you were online: after the sea-reveal film
-      const waitFilm = () => { if (sea.isRevealing?.()) setTimeout(waitFilm, 400); else showWhatsNew(); };
-      setTimeout(waitFilm, 600); break;
+      afterIntroFilm(updateIntro); break;
     }
     case "statsReady":
-      if (!introDecided) { introDecided = true; clearTimeout(introTimer); if (m.whatsNew) showWhatsNew(); else setTimeout(() => showTutorial(false), 400); }
-      else if (m.whatsNew) showWhatsNew();
+      // the release film comes first if they missed it (it arrives just before this); everything else waits for it
+      if (!introDecided) { introDecided = true; clearTimeout(introTimer); afterIntroFilm(() => { if (m.whatsNew) updateIntro(); else setTimeout(() => showTutorial(false), 400); }); }
+      else if (m.whatsNew) afterIntroFilm(updateIntro);
       banner(m.localOnly ? "Cloud saving is temporarily unavailable. Your local Open World save is active and will sync when Firebase returns." : "");
       break;
     case "statsLocalOnly":
       banner(m.m || "Cloud saving is temporarily unavailable. Your Open World progress is being kept in the durable game save.");
       break;
     case "crownCeremony": showCrownCeremony(m); break; // (before the v50 release)
-    case "cinema": queueCinema(m); break;           // v50 cinematics: crown, bosses, token items, the release
+    case "cinema": queueCinema(m); if (m.kind === "release" && m.late) afterCinema(() => sea.playReveal?.({ locked: true })); break; // missed the release: film, then the map reveal           // v50 cinematics: crown, bosses, token items, the release
     case "statsCloudSynced":
       banner("");
       break;
@@ -1125,6 +1252,7 @@ function handle(m) {
         const L = levelOf(m.xp), t = $("toast");
         t.textContent = `+${m.gain[0]} pts · +${m.gain[1]} XP` + (was !== null && L > was ? ` · Level up! You're level ${L}` : "");
         t.hidden = false; clearTimeout(handle.tt); handle.tt = setTimeout(() => { t.hidden = true; }, L > was ? 4000 : 2200);
+        audio.sfx(was !== null && L > was ? "levelUp" : "coin");
       }
       break;
     }
@@ -1311,6 +1439,7 @@ function onSnapshot(m) {
   // Server-authored effects: sword attacks, hits, Fireballs, Lightning and Shield blocks.
   if (m.ev) {
     for (const ev of m.ev) {
+      eventSound(ev); // v50 sound
       if (sea.onEvent(ev, m.st)) continue; // v50 sea / You events
       const k = ev[0], id = ev[1];
       if (k === EV_HIT) { hitAt.set(id, m.st); effects.push({ k, id, dmg: ev[2], t0: m.st }); }
@@ -1790,6 +1919,8 @@ function drawCrownMark(x, y, now) {
 let cinemaRun = null;
 const cinemaQueue = [], cinemaAfter = [];
 function cinemaBusy() { return !!cinemaRun || cinemaQueue.length > 0; }
+// What's New / the tour / the tutorial wait until the release film and the map reveal after it are over.
+function afterIntroFilm(fn) { const go = () => { if (cinemaBusy() || sea.isRevealing?.()) setTimeout(go, 400); else fn(); }; setTimeout(go, 300); }
 function afterCinema(fn) { if (cinemaBusy()) cinemaAfter.push(fn); else fn(); }
 function queueCinema(m) {
   const looks = [m.king, m.killer, m.who, ...(Array.isArray(m.team) ? m.team : [])].filter(Boolean).map((x) => x.look?.s || "");
@@ -1823,6 +1954,18 @@ function previewCinema(kind) {
   if (/^creator_|^og_/.test(meActor.look?.s || "")) shop.ensurePictures();
   previewRun = startCinema({ spec, speed: Number(window.__cineSpeed) || 1, onSkip: () => {}, onDone: () => { previewRun = null; } });
   if (!previewRun.skippable) { const lock = document.querySelector("#cinema .cineLock"); if (lock) { lock.outerHTML = `<button type="button" class="cineSkip">Stop test</button>`; document.querySelector("#cinema .cineSkip")?.addEventListener("click", () => previewRun?.stop()); } }
+}
+
+// Admin test of a one-time ability's visuals: drawn here only, around you, against a stand-in target. Nothing is sent.
+function previewAbility(id) {
+  if (clockOffset === null) return;
+  const st = performance.now() + clockOffset, dummy = { name: "Test target", hue: 200, look: { s: "default", a: {} } };
+  audio.sfx({ domainExpansion: "domain", medusasSword: "petrify", powerOfElites: "elites", fullCounter: "soul", theOne: "theOne" }[id], { gap: 0 });
+  if (id === "domainExpansion") effects.push({ k: 30, id: me.id, caster: me.id, t0: st, x: me.x, y: me.y, radius: 520, duration: 3000, preview: true });
+  else if (id === "medusasSword") effects.push({ k: 35, id: -1, caster: me.id, t0: st, x: me.x + 70, y: me.y, dummy });
+  else if (id === "powerOfElites") effects.push({ k: 31, id: me.id, caster: me.id, t0: st, x: me.x, y: me.y, duration: 8000 });
+  else if (id === "fullCounter") { effects.push({ k: 32, id: -1, caster: me.id, t0: st, x: me.x + 80, y: me.y, dummy }); effects.push({ k: 37, id: -1, caster: me.id, t0: st, x: me.x + 80, y: me.y }); }
+  else if (id === "theOne") { effects.push({ k: 34, id: me.id, caster: me.id, t0: st, x: me.x, y: me.y, duration: 1000 }); shakeUntil = performance.now() + 1000; }
 }
 
 // The Crown ceremony. The server freezes everyone for the same window; Skip (or Esc) ends our part of it.
@@ -1957,6 +2100,148 @@ function drawSword(cx, cy, a, hand, length, arm) {
 }
 
 // ---- combat effects ---------------------------------------------------------
+// ---- v50: one-time ability visuals ----------------------------------------------------------------
+// Domain Expansion opens a void full of stars, the five elites arrive in pillars of light, Full Counter cuts and
+// pulls the soul across to the caster, Medusa's Sword turns the target to stone, The One sends out a gold wave.
+// Smooth fades only (no flashing). Test versions (admin) carry `preview` and a `dummy` target.
+const TOKEN_STARS = Array.from({ length: 170 }, (_, i) => ({ r: Math.sqrt(((i * 7919) % 1000) / 1000), a: (i * 2.39996) % (Math.PI * 2), s: 0.8 + ((i * 37) % 10) / 6, tw: (i * 1.7) % 6.28 }));
+const ELITE_HUES = [8, 270, 38, 188, 25];
+const easeOutCubic = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
+// The stand-in target for admin tests: a plain cube (not a real player, so no name or level label).
+function dummyCube(x, y, hue, a = 1) { const sz = RADIUS * 2 + 4; ctx.save(); ctx.globalAlpha *= a; ctx.fillStyle = `hsl(${hue} 60% 55%)`; ctx.fillRect(x - sz / 2, y - sz / 2, sz, sz); ctx.strokeStyle = "rgba(0,0,0,.6)"; ctx.lineWidth = 2; ctx.strokeRect(x - sz / 2, y - sz / 2, sz, sz); ctx.fillStyle = "#14202a"; ctx.fillRect(x - 6, y - 4, 4, 5); ctx.fillRect(x + 2, y - 4, 4, 5); ctx.restore(); }
+function drawDomain(f, age, life) {
+  const R = f.radius || 520, open = Math.min(1, age / 380), close = Math.max(0, (age - life + 280) / 280);
+  const r = R * (0.12 + 0.88 * easeOutCubic(open)) * (1 - 0.9 * close * close), TAU2 = Math.PI * 2;
+  if (r < 2) return;
+  ctx.save();
+  ctx.beginPath(); ctx.arc(f.x, f.y, r, 0, TAU2); ctx.clip();
+  const g = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, r); g.addColorStop(0, "#0d1748"); g.addColorStop(0.55, "#050a26"); g.addColorStop(1, "#01020a");
+  ctx.globalAlpha = 0.93; ctx.fillStyle = g; ctx.fillRect(f.x - r, f.y - r, r * 2, r * 2);
+  ctx.fillStyle = "#eaf1ff";
+  for (const s of TOKEN_STARS) { const d = s.r * r, a = s.a + age * 0.00022 * (1.7 - s.r); ctx.globalAlpha = 0.45 + 0.4 * Math.sin(age * 0.003 + s.tw); ctx.fillRect(f.x + Math.cos(a) * d, f.y + Math.sin(a) * d, s.s, s.s); }
+  ctx.globalCompositeOperation = "lighter"; ctx.lineWidth = 1.5;
+  for (let i = 0; i < 30; i++) { const a = i * 0.2094 + age * 0.0004, k = (age * 0.0007 + i * 0.137) % 1, d0 = r * (1 - k), d1 = Math.max(0, d0 - r * 0.16); ctx.globalAlpha = 0.55 * (1 - k); ctx.strokeStyle = "#9cc0ff"; ctx.beginPath(); ctx.moveTo(f.x + Math.cos(a) * d0, f.y + Math.sin(a) * d0); ctx.lineTo(f.x + Math.cos(a) * d1, f.y + Math.sin(a) * d1); ctx.stroke(); }
+  ctx.globalAlpha = 1;
+  const cg = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, 90); cg.addColorStop(0, "rgba(235,242,255,.9)"); cg.addColorStop(0.3, "rgba(120,160,255,.35)"); cg.addColorStop(1, "rgba(60,80,200,0)");
+  ctx.fillStyle = cg; ctx.beginPath(); ctx.arc(f.x, f.y, 90, 0, TAU2); ctx.fill();
+  ctx.strokeStyle = "rgba(220,235,255,.75)"; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.ellipse(f.x, f.y, 52, 15, age * 0.0012, 0, TAU2); ctx.stroke();
+  ctx.restore();
+  ctx.save(); ctx.globalCompositeOperation = "lighter"; ctx.strokeStyle = "rgba(150,195,255,.3)"; ctx.lineWidth = 16; ctx.beginPath(); ctx.arc(f.x, f.y, r, 0, TAU2); ctx.stroke(); ctx.strokeStyle = "rgba(240,248,255,.95)"; ctx.lineWidth = 3; ctx.stroke(); ctx.restore();
+}
+// The hand sign: index and middle finger crossed, the other fingers curled. Drawn as a cube-style hand.
+function handSign(cx, cy, s, a) {
+  ctx.save(); ctx.globalAlpha = a; ctx.translate(cx, cy);
+  const g = ctx.createRadialGradient(0, -s * 0.2, 0, 0, -s * 0.2, s * 0.9); g.addColorStop(0, "rgba(140,180,255,.45)"); g.addColorStop(1, "rgba(140,180,255,0)"); ctx.fillStyle = g; ctx.fillRect(-s, -s * 1.1, s * 2, s * 2);
+  const part = (x, y, w, h, rot = 0) => { ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.fillStyle = "#f1c9a0"; ctx.fillRect(-w / 2, -h, w, h); ctx.lineWidth = Math.max(2, s * 0.018); ctx.strokeStyle = "#3a2618"; ctx.strokeRect(-w / 2, -h, w, h); ctx.fillStyle = "rgba(0,0,0,.08)"; ctx.fillRect(-w / 2, -h, w * 0.3, h); ctx.restore(); };
+  part(0, s * 0.42, s * 0.5, s * 0.46);                        // palm
+  part(s * 0.17, -s * 0.02, s * 0.15, s * 0.14);               // ring finger, curled
+  part(s * 0.3, s * 0.03, s * 0.13, s * 0.12);                 // little finger, curled
+  part(-s * 0.3, s * 0.3, s * 0.13, s * 0.3, -0.5);            // thumb
+  part(-s * 0.09, -s * 0.02, s * 0.14, s * 0.52, 0.26);        // middle finger: starts left, leans right
+  part(s * 0.06, -s * 0.02, s * 0.14, s * 0.5, -0.26);         // index finger: starts right, leans left, crossing in front
+  ctx.globalCompositeOperation = "lighter"; ctx.strokeStyle = "rgba(160,200,255,.55)"; ctx.lineWidth = 3; ctx.strokeRect(-s * 0.25, -s * 0.04, s * 0.5, s * 0.46);
+  ctx.restore();
+}
+// Screen-space part of the domain: the hand sign, the name, and a countdown for anyone caught inside.
+function drawDomainOverlay(st, cssW, cssH, dpr) {
+  for (const f of effects) {
+    if (f.k !== 30) continue;
+    const life = f.duration || 3000, age = st - f.t0; if (age < 0 || age > life) continue;
+    const caster = f.id === me.id, inside = Math.hypot(me.x - f.x, me.y - f.y) <= (f.radius || 520);
+    if (!caster && !inside && !f.preview) continue;
+    ctx.save(); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const victim = (!caster && inside) || f.preview;
+    if (victim) { const v = ctx.createRadialGradient(cssW / 2, cssH / 2, cssH * 0.35, cssW / 2, cssH / 2, cssH * 0.9); v.addColorStop(0, "rgba(2,4,20,0)"); v.addColorStop(1, "rgba(2,4,20,.55)"); ctx.fillStyle = v; ctx.fillRect(0, 0, cssW, cssH); }
+    const ha = Math.min(1, age / 220) * (1 - Math.max(0, Math.min(1, (age - 1100) / 400)));
+    if (ha > 0) handSign(cssW / 2, cssH * 0.47, Math.min(cssW, cssH) * 0.34 * (0.85 + 0.15 * Math.min(1, age / 300)), ha);
+    const ta = Math.min(1, age / 400) * (1 - Math.max(0, Math.min(1, (age - 1400) / 400)));
+    if (ta > 0) {
+      ctx.globalAlpha = ta; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.font = "900 40px Outfit, system-ui, sans-serif";
+      if ("letterSpacing" in ctx) ctx.letterSpacing = "8px";
+      ctx.lineWidth = 6; ctx.strokeStyle = "rgba(2,4,20,.85)"; ctx.strokeText("DOMAIN EXPANSION", cssW / 2, cssH * 0.22);
+      ctx.fillStyle = "#eaf1ff"; ctx.fillText("DOMAIN EXPANSION", cssW / 2, cssH * 0.22);
+      if ("letterSpacing" in ctx) ctx.letterSpacing = "0px";
+    }
+    if (victim) {
+      const left = Math.max(1, Math.ceil((life - age) / 1000)), k = (age % 1000) / 1000, sc = 1.25 - 0.25 * easeOutCubic(k * 3);
+      ctx.globalAlpha = 1; ctx.save(); ctx.translate(cssW / 2, cssH * 0.68); ctx.scale(sc, sc);
+      ctx.font = "900 92px Outfit, system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.lineWidth = 8; ctx.strokeStyle = "rgba(2,4,20,.85)"; ctx.strokeText(String(left), 0, 0); ctx.fillStyle = "#cfe0ff"; ctx.fillText(String(left), 0, 0); ctx.restore();
+      ctx.font = "700 18px Outfit, system-ui, sans-serif"; ctx.textAlign = "center"; ctx.lineWidth = 4; ctx.strokeStyle = "rgba(2,4,20,.85)";
+      ctx.strokeText("Get out of the circle", cssW / 2, cssH * 0.68 + 66); ctx.fillStyle = "#eaf1ff"; ctx.fillText("Get out of the circle", cssW / 2, cssH * 0.68 + 66);
+    }
+    ctx.restore();
+  }
+}
+function drawEliteCall(f, age, life, where) {
+  const [cx, cy] = where(f.id, f.x, f.y), TAU2 = Math.PI * 2;
+  ctx.save();
+  if (age < 1800) ELITE_HUES.forEach((hue, i) => {
+    const a = (i / 5) * TAU2, px = f.x + Math.cos(a) * 95, py = f.y + Math.sin(a) * 95, t0 = i * 110, k = Math.max(0, Math.min(1, (age - t0) / 500)), out = Math.max(0, Math.min(1, (age - t0 - 900) / 700)), h = 230 * easeOutCubic(k);
+    if (k <= 0) return;
+    ctx.globalAlpha = 1 - out; ctx.globalCompositeOperation = "lighter";
+    const g = ctx.createLinearGradient(px, py, px, py - h); g.addColorStop(0, `hsla(${hue},90%,65%,.85)`); g.addColorStop(1, `hsla(${hue},90%,65%,0)`);
+    ctx.fillStyle = g; ctx.fillRect(px - 17, py - h, 34, h);
+    ctx.strokeStyle = `hsla(${hue},90%,75%,.9)`; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(px, py, 24 + 30 * k, 9 + 10 * k, 0, 0, TAU2); ctx.stroke();
+  });
+  const fade = Math.min(1, age / 400) * Math.min(1, (life - age) / 2000);
+  ctx.globalCompositeOperation = "source-over"; ctx.globalAlpha = 0.45 * fade; ctx.translate(cx, cy); ctx.rotate(age * 0.0012);
+  ctx.setLineDash([10, 8]); ctx.strokeStyle = "#f0e6ff"; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(0, 0, 58, 0, TAU2); ctx.stroke(); ctx.setLineDash([]);
+  ELITE_HUES.forEach((hue, i) => { const a = (i / 5) * TAU2; ctx.fillStyle = `hsl(${hue},90%,62%)`; ctx.beginPath(); ctx.arc(Math.cos(a) * 58, Math.sin(a) * 58, 5, 0, TAU2); ctx.fill(); });
+  ctx.restore();
+}
+function drawSoulTake(f, age, where, st) {
+  const victim = f.dummy || (f.id === me.id ? { name: myName(), hue: 205, look: shop.myLook() } : remote.get(f.id));
+  const [cx, cy] = where(f.caster, f.x - 40, f.y), TAU2 = Math.PI * 2;
+  ctx.save();
+  // the cut: an X across them, and a ring snapping shut
+  const cut = Math.min(1, age / 220), cutFade = 1 - Math.max(0, Math.min(1, (age - 300) / 500));
+  if (cutFade > 0) { ctx.globalAlpha = cutFade; ctx.strokeStyle = "#e6f6ff"; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(f.x - 30, f.y - 30); ctx.lineTo(f.x - 30 + 60 * cut, f.y - 30 + 60 * cut); ctx.moveTo(f.x + 30, f.y - 30); ctx.lineTo(f.x + 30 - 60 * Math.max(0, cut * 1.3 - 0.3), f.y - 30 + 60 * Math.max(0, cut * 1.3 - 0.3)); ctx.stroke();
+    const rr = 70 * (1 - easeOutCubic(age / 350)); if (rr > 2) { ctx.strokeStyle = "rgba(120,190,255,.8)"; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(f.x, f.y, rr, 0, TAU2); ctx.stroke(); } }
+  // the soul comes out, then gets pulled across to whoever did it, on a chain
+  const up = easeOutCubic((age - 200) / 700), pull = Math.max(0, Math.min(1, (age - 1000) / 1000)), gone = Math.max(0, Math.min(1, (age - 2000) / 600));
+  const sx = f.x + (cx - f.x) * pull * pull, sy = f.y - 34 * Math.max(0, up) + (cy - 20 - (f.y - 34)) * pull * pull;
+  if (age > 200 && gone < 1) {
+    ctx.globalAlpha = 0.85 * (1 - gone); ctx.strokeStyle = "#9fd8ff"; ctx.lineWidth = 2; ctx.setLineDash([6, 5]); ctx.beginPath(); ctx.moveTo(cx, cy - 10); ctx.quadraticCurveTo((cx + sx) / 2, Math.min(cy, sy) - 40, sx, sy); ctx.stroke(); ctx.setLineDash([]);
+    if (f.dummy) dummyCube(sx, sy, f.dummy.hue, 0.45 * (1 - gone));
+    else if (victim) { ctx.globalAlpha = 0.45 * (1 - gone); drawPlayer(sx, sy, victim.name || "Soul", victim.hue || 200, 10, 10, false, 0, 1, 0, victim.look, st, "player"); }
+    ctx.globalAlpha = 0.4 * (1 - gone); ctx.fillStyle = "rgba(120,200,255,.5)"; ctx.beginPath(); ctx.ellipse(sx, sy, 16, 22, 0, 0, TAU2); ctx.fill();
+  }
+  if (gone > 0) { ctx.globalAlpha = 1 - gone; ctx.strokeStyle = "#cfeeff"; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(cx, cy, 20 + 50 * gone, 0, TAU2); ctx.stroke(); }
+  const ta = Math.min(1, age / 300) * (1 - Math.max(0, (age - 1800) / 600));
+  ctx.globalAlpha = Math.max(0, ta); ctx.fillStyle = "#d9f7ff"; ctx.font = "bold 13px Outfit, system-ui, sans-serif"; ctx.textAlign = "center"; ctx.lineWidth = 3; ctx.strokeStyle = "rgba(0,0,0,.7)"; ctx.strokeText("SOUL EXTRACTED", f.x, f.y - 70); ctx.fillText("SOUL EXTRACTED", f.x, f.y - 70);
+  ctx.restore();
+}
+function drawOneWave(f, age, life) {
+  const t = age / life, TAU2 = Math.PI * 2, r = 24 + 420 * easeOutCubic(t);
+  ctx.save(); ctx.globalCompositeOperation = "lighter";
+  ctx.globalAlpha = 1 - t; ctx.strokeStyle = "#fff0a6"; ctx.lineWidth = 8; ctx.beginPath(); ctx.arc(f.x, f.y, r, 0, TAU2); ctx.stroke();
+  ctx.globalAlpha = (1 - t) * 0.6; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(f.x, f.y, r * 0.7, 0, TAU2); ctx.stroke();
+  for (let i = 0; i < 12; i++) { const a = i * TAU2 / 12 + 0.2; ctx.globalAlpha = (1 - t) * 0.5; ctx.strokeStyle = "#ffd04a"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(f.x + Math.cos(a) * r * 0.3, f.y + Math.sin(a) * r * 0.3); ctx.lineTo(f.x + Math.cos(a) * r, f.y + Math.sin(a) * r); ctx.stroke(); }
+  ctx.restore();
+}
+function drawStone(f, age, where, st) {
+  const life = 5000, [x, y] = f.dummy ? [f.x, f.y] : where(f.id, f.x, f.y), sz = RADIUS * 2 + 10, crumble = Math.max(0, Math.min(1, (age - life + 600) / 600)), TAU2 = Math.PI * 2;
+  if (f.dummy) dummyCube(x, y, f.dummy.hue);
+  ctx.save();
+  if (crumble <= 0) {
+    const set = Math.min(1, age / 300);
+    ctx.globalAlpha = 0.9 * set; ctx.fillStyle = "#9aa3a0"; ctx.fillRect(x - sz / 2, y - sz / 2, sz, sz);
+    ctx.globalAlpha = set; ctx.strokeStyle = "#5c6461"; ctx.lineWidth = 2; ctx.strokeRect(x - sz / 2, y - sz / 2, sz, sz);
+    ctx.beginPath(); ctx.moveTo(x - 6, y - sz / 2); ctx.lineTo(x - 2, y - 4); ctx.lineTo(x - 9, y + 5); ctx.moveTo(x - 2, y - 4); ctx.lineTo(x + 8, y + 2); ctx.lineTo(x + 6, y + sz / 2); ctx.stroke();
+  } else for (let i = 0; i < 9; i++) { const gx = (i % 3) - 1, gy = Math.floor(i / 3) - 1, p = sz / 3; ctx.globalAlpha = 1 - crumble; ctx.fillStyle = "#9aa3a0"; ctx.fillRect(x + gx * p - p / 2 + gx * 14 * crumble, y + gy * p - p / 2 + 30 * crumble * crumble, p - 1, p - 1); }
+  const left = 1 - age / life; ctx.globalAlpha = 0.8 * (1 - crumble); ctx.strokeStyle = "#e5fff6"; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(x, y, sz * 0.85, -Math.PI / 2, -Math.PI / 2 + TAU2 * left); ctx.stroke();
+  ctx.globalAlpha = Math.min(1, age / 300) * (1 - crumble); ctx.fillStyle = "#e5fff6"; ctx.font = "bold 12px Outfit, system-ui, sans-serif"; ctx.textAlign = "center"; ctx.lineWidth = 3; ctx.strokeStyle = "rgba(0,0,0,.7)"; ctx.strokeText("PETRIFIED", x, y - sz - 8); ctx.fillText("PETRIFIED", x, y - sz - 8);
+  ctx.restore();
+}
+function drawCounterCut(f, age) {
+  const t = Math.min(1, age / 480), k = Math.min(1, age / 140);
+  ctx.save(); ctx.globalAlpha = 1 - t; ctx.strokeStyle = "#cfeeff"; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.moveTo(f.x - 34, f.y + 28); ctx.lineTo(f.x - 34 + 68 * k, f.y + 28 - 56 * k); ctx.moveTo(f.x - 34, f.y - 28); ctx.lineTo(f.x - 34 + 68 * k, f.y - 28 + 56 * k); ctx.stroke();
+  ctx.fillStyle = "#e6f6ff"; for (let i = 0; i < 8; i++) { const a = i * 0.785, d = 10 + 40 * t; ctx.fillRect(f.x + Math.cos(a) * d - 1.5, f.y + Math.sin(a) * d - 1.5, 3, 3); }
+  ctx.restore();
+}
+
 function drawEffects(st, rt, rx, ry) {
   // `st` = server time now (my own events are shown at once), `rt` = server time as other
   // players are drawn (a little in the past, so their events line up with their bodies)
@@ -2183,7 +2468,7 @@ function drawEffects(st, rt, rx, ry) {
       ctx.lineTo(f.endX, f.endY); ctx.stroke();
       ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2; ctx.stroke();
       ctx.fillStyle = "rgba(125,245,255,.32)"; ctx.beginPath(); ctx.arc(f.endX, f.endY, 18 + 12 * t, 0, Math.PI * 2); ctx.fill(); ctx.restore();
-    } else { // damage number floating up from the player who got hit
+    } else if (f.k < 30 || f.k > 37) { // damage number floating up from the player who got hit (token effects are drawn below)
       const e = f.id === me.id ? null : remote.get(f.id);
       if (f.id !== me.id && !e) continue;
       const [px, py] = where(f.id, 0, 0);
@@ -2193,26 +2478,18 @@ function drawEffects(st, rt, rx, ry) {
       ctx.strokeText(`-${f.dmg}`, px, ty); ctx.fillText(`-${f.dmg}`, px, ty);
     }
   }
-  // Token abilities: domain telegraph, elite summon aura, soul extraction and petrification.
+  // Token abilities (v50 visuals, see drawDomain and friends above).
   for (const f of effects) {
-    const age=(f.caster===me.id||f.id===me.id?st:rt)-f.t0, t=Math.max(0,Math.min(1,age/(f.duration||2600)));
-    if (f.k===34) {
-      ctx.save(); ctx.globalAlpha=1-t; ctx.strokeStyle="#fff0a6"; ctx.shadowColor="#ffcf62"; ctx.shadowBlur=28; ctx.lineWidth=6; ctx.beginPath(); ctx.arc(f.x,f.y,24+260*t,0,Math.PI*2); ctx.stroke(); ctx.globalAlpha=(1-t)*.65; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(f.x,f.y,12+170*t,0,Math.PI*2); ctx.stroke(); ctx.restore();
-    } else if (f.k===30 || f.k===31) {
-      ctx.save(); ctx.globalAlpha=f.k===30?(.2+.25*Math.sin(age/110)):.25; ctx.fillStyle=f.k===30?"#8c5cff":"#d8c6ff"; ctx.strokeStyle=f.k===30?"#e3d5ff":"#fff"; ctx.lineWidth=4;
-      ctx.beginPath(); ctx.arc(f.x,f.y,f.k===30?f.radius:130,0,Math.PI*2); ctx.fill(); ctx.stroke(); ctx.restore();
-    } else if (f.k===32) {
-      const victim=f.id===me.id?{name:myName(),hue:205,look:shop.myLook()}:remote.get(f.id);
-      ctx.save(); ctx.globalAlpha=1-t; const fade=ctx.createLinearGradient(f.x,f.y-35,f.x,f.y+28); fade.addColorStop(0,"rgba(3,6,14,.96)"); fade.addColorStop(.52,"rgba(8,13,25,.76)"); fade.addColorStop(1,"rgba(8,13,25,.08)");
-      ctx.fillStyle=fade; ctx.beginPath(); ctx.arc(f.x,f.y-19,10,0,Math.PI*2); ctx.fill(); ctx.fillRect(f.x-11,f.y-10,22,38);
-      if(victim){ctx.globalAlpha=.38*(1-t);drawPlayer(f.x,f.y-25-age*.055,victim.name||"Soul",victim.hue||200,10,10,false,0,1,0,victim.look,st,"player");}
-      ctx.globalAlpha=.45*(1-t); ctx.fillStyle="rgba(110,205,255,.45)"; ctx.strokeStyle="#d9f7ff"; ctx.lineWidth=1.5; ctx.beginPath(); ctx.ellipse(f.x,f.y-27-age*.055,12,18,0,0,Math.PI*2); ctx.fill(); ctx.stroke();
-      ctx.globalAlpha=.8*(1-t); ctx.fillStyle="#d9f7ff"; ctx.font="bold 12px Outfit"; ctx.textAlign="center"; ctx.fillText("SOUL EXTRACTED",f.x,f.y-60-age*.03); ctx.restore();
-    } else if (f.k===35) {
-      ctx.save(); ctx.globalAlpha=1-t*.55; ctx.fillStyle="#a9c9c5"; ctx.strokeStyle="#e5fff6"; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(f.x,f.y,17+Math.sin(age/80)*2,0,Math.PI*2); ctx.fill(); ctx.stroke(); ctx.restore();
-    } else if (f.k===37) {
-      ctx.save(); ctx.globalAlpha=1-t; ctx.strokeStyle="#a8eaff"; ctx.shadowColor="#78d9ff"; ctx.shadowBlur=18; ctx.lineWidth=5; ctx.beginPath(); ctx.moveTo(f.x-36,f.y+30); ctx.lineTo(f.x+36,f.y-30); ctx.moveTo(f.x-22,f.y+34); ctx.lineTo(f.x+42,f.y-20); ctx.stroke(); ctx.restore();
-    }
+    if (f.k !== 30 && f.k !== 31 && f.k !== 32 && f.k !== 34 && f.k !== 35 && f.k !== 37) continue;
+    const age = (f.caster === me.id || f.id === me.id ? st : rt) - f.t0;
+    const life = f.k === 30 ? (f.duration || 3000) : f.k === 31 ? (f.duration || 30000) : f.k === 32 ? 2600 : f.k === 34 ? (f.duration || 1000) : f.k === 35 ? 5000 : 480;
+    if (age < 0 || age > life) continue;
+    if (f.k === 30) drawDomain(f, age, life);
+    else if (f.k === 31) drawEliteCall(f, age, life, where);
+    else if (f.k === 32) drawSoulTake(f, age, where, st);
+    else if (f.k === 34) drawOneWave(f, age, life);
+    else if (f.k === 35) drawStone(f, age, where, st);
+    else drawCounterCut(f, age);
   }
   effects = keep;
 }
@@ -2225,7 +2502,8 @@ function render(now, alpha) {
   if (tourCam) s = tourCam.s;
   const S = s * dpr;
   const vw = cssW / s, vh = cssH / s;
-  const inCaveMap = insideTokenCave(me.x, me.y);
+  const reallyInCave = insideTokenCave(me.x, me.y);
+  const inCaveMap = tour.active && tour.stops[tour.i] ? !!tour.stops[tour.i].cave : reallyInCave; // a cave stop in the walkthrough shows the Caverns
   // v50: the camera stays on the island until the sea is revealed, then the whole sea is in bounds.
   const mapBounds = inCaveMap ? CAVE_MAP : world.seaOpen ? SEA : ISLAND;
   const mapLeft = mapBounds.x0 * TILE, mapTop = mapBounds.y0 * TILE;
@@ -2312,7 +2590,8 @@ function render(now, alpha) {
   if (clockOffset !== null && !inCaveMap && world.seaOpen) sea.drawShips(ctx, rt, now, left, top, vw, vh); // hulls under their crews
   let ei = 0;
   if (!inCaveMap && TOKEN_CAVE.centerX < left + vw && TOKEN_CAVE.centerX > left && TOKEN_CAVE.centerY < top + vh && TOKEN_CAVE.centerY > top) drawEldritchCaveEntrance(now);
-  if (inCaveMap && caveRevamped()) { caveUi.drawCaveOverlay(ctx, now, left, top, vw, vh); caveUi.revealCave(left, top, vw, vh, now); caveUi.updateZoneBanner(tiles, variant, me.x, me.y); }
+  if (now - lastZoneCheck > 400 && ready) { lastZoneCheck = now; const [zone, lvl] = musicZone(tiles, variant, inCaveMap, tourCam ? cx : me.x, tourCam ? cy : me.y); audio.setZone(zone, lvl); }
+  if (inCaveMap && caveRevamped()) { caveUi.drawCaveOverlay(ctx, now, left, top, vw, vh); if (reallyInCave && !tourCam) { caveUi.revealCave(left, top, vw, vh, now); caveUi.updateZoneBanner(tiles, variant, me.x, me.y); } }
   else caveUi.updateZoneBanner(tiles, variant, -1e9, -1e9);
   if (inCaveMap && CAVE_MAP.keeperX < left+vw && CAVE_MAP.keeperX > left && CAVE_MAP.keeperY < top+vh && CAVE_MAP.keeperY > top) { drawPlayer(CAVE_MAP.keeperX,CAVE_MAP.keeperY-3,"Eldritch Keeper",135,100,100,false,0,1,0,undefined,now,"tokenShopkeeper"); }
   const rowStart = Math.max(mapBounds.y0, y0 - 2), rowEnd = Math.min(mapBounds.y0 + mapBounds.h - 1, y1 + 2);
@@ -2385,7 +2664,8 @@ function render(now, alpha) {
 
   // Switch between independent surface and cavern minimaps.
   ctx.restore(); // release the active-map world clip before drawing the UI minimap
-  drawMinimaps({ inCaveMap, now, left, top, vw, vh, rx, ry, ents });
+  drawMinimaps({ inCaveMap: reallyInCave, now, left, top, vw, vh, rx, ry, ents });
+  if (clockOffset !== null) drawDomainOverlay(st, cssW, cssH, dpr);
   const inAnyShop = shop.isOpen() || powerShop.isOpen() || powerShop.isTraderOpen() || social.isOpen() || tokenCaveOpen || keeperDialogueOpen || bobDialogueOpen;
   const near = ready && !inAnyShop && nearShopDoor(me.x, me.y);
   if (near !== nearShown) { nearShown = near; $("enterPrompt").hidden = !near; }
@@ -2594,6 +2874,7 @@ export function startGame(u) {
   $("who").textContent = u.displayName || (String(u.email || "").endsWith(CC_EMAIL_DOMAIN) ? String(u.email).split("@")[0] : u.email) || "Player";
   $("mmLegend").hidden = false;
   const guideBtn = $("guideBtn"); if (guideBtn && !guideBtn.dataset.wired) { guideBtn.dataset.wired = "1"; guideBtn.addEventListener("click", () => showTutorial(true)); }
+  setupSoundButton();
   resize();
   banner("");
   acc = 0; last = performance.now(); lastFlush = 0;

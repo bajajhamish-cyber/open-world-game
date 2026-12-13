@@ -4,7 +4,7 @@ import { API_URL } from "../config.js";
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 let user = null, open = false, tab = "friends", state = null, busy = false, refreshing = false, note = "", targetInventory = null, targetInventoryFor = "", selectedFriend = "";
-const listeners = { open: [], close: [], preview: [] };
+const listeners = { open: [], close: [], preview: [], abilityPreview: [] };
 const SOCIAL_REFRESH_MS = 30_000; // reduce repeated Firestore reads while keeping the Friends list fresh
 let refreshTimer = null;
 const fire = (what, ...args) => listeners[what].forEach(fn => { try { fn(...args); } catch (e) { console.error(e); } });
@@ -102,6 +102,10 @@ function adminRows() {
     <div class="adminInventoryRemove"><h4>Test the cinematics</h4>
       <p class="muted small">Plays on your screen only. Nobody else sees it and nothing in the game changes. Works before the update is out too.</p>
       <div class="adminCinemaGrid">${[["king","Take the crown"],["kingAsleep","Crown (King asleep)"],["worldbreaker","Elder Worldbreaker"],["warden","Cavern Warden"],["blackbeard","Blackbeard"],["you","You"],["release","Update 50 release"],["swordOfLife","Sword of Life"],["swordOfDeath","Sword of Death"],["godComplex","God Complex"],["dictator","The Dictator"],["theOne","The One"]].map(([k,label])=>`<button type="button" class="secondary smallBtn" data-cinema-preview="${k}">${label}</button>`).join("")}</div>
+    </div>
+    <div class="adminInventoryRemove"><h4>Test the one-time abilities</h4>
+      <p class="muted small">Shows the effect around you, on your screen only. It doesn't use anything up or hurt anyone.</p>
+      <div class="adminCinemaGrid">${[["domainExpansion","Domain Expansion"],["medusasSword","Medusa's Sword"],["powerOfElites","Power of the Elites"],["fullCounter","Full Counter"],["theOne","The One (wave)"]].map(([k,label])=>`<button type="button" class="secondary smallBtn" data-ability-preview="${k}">${label}</button>`).join("")}</div>
     </div>
     <div class="adminInventoryRemove"><h4>Remove inventory</h4>
       <p class="muted small">Remove inventory from one player or everyone. Online players update now; older offline saves are cleaned on their next login.</p>
@@ -250,6 +254,7 @@ function render() {
   };
   if (adminRemoveKind) { adminRemoveKind.addEventListener("change", syncAdminRemoveId); syncAdminRemoveId(); }
   document.querySelectorAll("[data-cinema-preview]").forEach((b) => b.addEventListener("click", () => fire("preview", b.dataset.cinemaPreview)));
+  document.querySelectorAll("[data-ability-preview]").forEach((b) => b.addEventListener("click", () => { fire("abilityPreview", b.dataset.abilityPreview); close(); }));
   const adminRemove = $("adminRemoveForm");
   if (adminRemove) adminRemove.addEventListener("submit", e => {
     e.preventDefault();

@@ -292,3 +292,22 @@ export function drawCaveCreature(ctx, x, y, name, R, hue, now, phase, ux, uy) {
   }
   ctx.restore();
 }
+
+// The update walkthrough shows a few spots inside the Caverns from the surface. It must never give away the
+// layout: everything you haven't explored yourself stays black, apart from the one spot each stop is about
+// (peeks: [x, y, r] in world pixels). Showing a stop doesn't count as exploring it either.
+export function drawTourFog(ctx, left, top, vw, vh, peeks = []) {
+  const x0 = Math.max(0, Math.floor(left / TILE) - CAVE_MAP.x0), x1 = Math.min(W - 1, Math.floor((left + vw) / TILE) - CAVE_MAP.x0);
+  const y0 = Math.max(0, Math.floor(top / TILE) - CAVE_MAP.y0), y1 = Math.min(Hh - 1, Math.floor((top + vh) / TILE) - CAVE_MAP.y0);
+  const feather = 2 * TILE;
+  ctx.save(); ctx.fillStyle = "#07090d";
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+    if (seen[y * W + x]) continue;
+    const px = (CAVE_MAP.x0 + x + 0.5) * TILE, py = (CAVE_MAP.y0 + y + 0.5) * TILE;
+    let a = 1;
+    for (const [qx, qy, r] of peeks) { const d = Math.hypot(px - qx, py - qy) - r; if (d <= 0) { a = 0; break; } a = Math.min(a, d / feather); }
+    if (a <= 0) continue;
+    ctx.globalAlpha = Math.min(1, a); ctx.fillRect((CAVE_MAP.x0 + x) * TILE - 0.5, (CAVE_MAP.y0 + y) * TILE - 0.5, TILE + 1, TILE + 1);
+  }
+  ctx.restore();
+}
