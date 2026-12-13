@@ -2,11 +2,14 @@
 // Everything that matters is enforced by the server (it only honours these messages from the verified
 // bajajhamish account). This file is just the panel, the little HUD strip and the control hooks.
 //
-//   P ........ open/close the panel (the first time it also sends you into spectator mode)
+//   The panel opens and closes with a typed letter sequence; only a hash of it is kept here, and nothing on screen
+//   points to it. The first open also sends you into spectator mode.
 //   CLICK .... while spectating, left-click any enemy in the world to become it (v49: no more enemy list)
 //   WASD ..... fly (spectating) / walk (possessing)       mouse ... aim
 //   E / left-click ... swing    Q / right-click ... jab   R ... special / ground slam   Shift ... dash
 const ATK_E = 1, ATK_Q = 2, ABILITY_1 = 3, ABILITY_SHIFT = 5;
+const SEQ_LEN = 7, SEQ_HASH = 3111913318;
+function seqHash(str) { let h = 2166136261; for (const ch of str) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; } return h; }
 
 const CSS = `
 body.admActive #abilities{display:none !important}
@@ -42,7 +45,7 @@ export function createAdmin({ send, setAtk, resetPrediction, toast }) {
     isAdmin: false, mode: 0, bodyId: 0, bodyName: "", bodyKind: "", special: null, god: false, mercy: false,
     types: [], panelOpen: false,
   };
-  let panel = null, hud = null, built = false;
+  let panel = null, hud = null, built = false, typed = "";
 
   function build() {
     if (built) return; built = true;
@@ -61,7 +64,7 @@ export function createAdmin({ send, setAtk, resetPrediction, toast }) {
   function renderPanel() {
     if (!built || !st.panelOpen) return;
     const modeText = st.mode === 0 ? "Playing normally" : st.mode === 1 ? "Spectating (invisible)" : `Possessing <b>${esc(st.bodyName)}</b>`;
-    let html = `<h3>🎭 Troll panel <button data-act="close" title="Close (P)">✕</button></h3>
+    let html = `<h3>🎭 Troll panel <button data-act="close" title="Close">✕</button></h3>
       <div class="admSub">Mode: ${modeText}</div>`;
     if (st.mode === 0) {
       html += `<div class="admRow"><button class="admGo" data-act="spec-on">Leave my body &amp; spectate</button></div>`;
@@ -79,13 +82,16 @@ export function createAdmin({ send, setAtk, resetPrediction, toast }) {
         <div class="admGrid">${st.types.map((t) => `<button data-spawn="${esc(t.id)}">${esc(t.label)}</button>`).join("")}</div>
         <h4>Controls</h4>
         <div class="admKeys"><kbd>WASD</kbd> move/fly · mouse aims<br><kbd>E</kbd> / left-click swing · <kbd>Q</kbd> / right-click jab<br>
-        <kbd>R</kbd> special or ground slam · <kbd>Shift</kbd> dash · <kbd>P</kbd> panel<br>
+        <kbd>R</kbd> special or ground slam · <kbd>Shift</kbd> dash<br>
         Elites aren't leashed: walk them straight out of their ring.</div>`;
     }
+    html += `<h4>World</h4><div class="admRow"><button class="admGo" data-act="sea-on">🌊 Reveal the sea</button><button class="admDanger" data-act="sea-off">Hide the sea</button></div><div class="admRow"><button class="admGo" data-act="blackbeard">☠ Summon Blackbeard</button></div>
+      <div class="admKeys">Revealing zooms everyone's camera out over the ocean, opens the four docks and the three islands. Hiding it stows every ship (nothing is lost) and returns sailors to the island.</div>`;
     html += `<div id="admErr"></div>`;
     panel.innerHTML = html;
   }
 
+  function confirmSea() { try { return window.confirm("Hide the sea again? Every ship goes back to its owner's harbour."); } catch { return true; } }
   function setErr(text) { const el = panel && panel.querySelector("#admErr"); if (el) el.textContent = text || ""; }
 
   function onPanelClick(e) {
@@ -94,6 +100,9 @@ export function createAdmin({ send, setAtk, resetPrediction, toast }) {
     if (b.dataset.act === "spec-on") return send({ t: "admSpec", on: true });
     if (b.dataset.act === "spec-off") return send({ t: "admSpec", on: false });
     if (b.dataset.act === "release") return send({ t: "admRelease" });
+    if (b.dataset.act === "sea-on") return send({ t: "admSea", on: true });
+    if (b.dataset.act === "blackbeard") return send({ t: "admBlackbeard" });
+    if (b.dataset.act === "sea-off") { if (confirmSea()) send({ t: "admSea", on: false }); return; }
     if (b.dataset.spawn) return send({ t: "admPossess", spawn: b.dataset.spawn });
   }
   function onPanelChange(e) {
@@ -113,8 +122,8 @@ export function createAdmin({ send, setAtk, resetPrediction, toast }) {
     if (!built) return;
     document.body.classList.toggle("admActive", st.mode >= 1);
     hud.hidden = st.mode === 0;
-    if (st.mode === 1) hud.innerHTML = `👻 <b>SPECTATING</b> · click an enemy to become it · WASD to fly · <b>P</b> panel`;
-    else if (st.mode === 2) hud.innerHTML = `🎭 You are <b>${esc(st.bodyName)}</b> · E/Q attack · R special · Shift dash · <b>P</b> panel`;
+    if (st.mode === 1) hud.innerHTML = `👻 <b>SPECTATING</b> · click an enemy to become it · WASD to fly`;
+    else if (st.mode === 2) hud.innerHTML = `🎭 You are <b>${esc(st.bodyName)}</b> · E/Q attack · R special · Shift dash`;
   }
 
   return {
@@ -128,13 +137,14 @@ export function createAdmin({ send, setAtk, resetPrediction, toast }) {
     // Returns true when the key was consumed by the admin layer.
     onKey(e) {
       if (!st.isAdmin) return false;
-      if (e.code === "KeyP" && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        e.preventDefault();
-        if (e.repeat) return true;
-        const open = !st.panelOpen;
-        setPanel(open);
-        if (open && st.mode === 0) send({ t: "admSpec", on: true }); // first open = leave your body behind
-        return true;
+      if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && /^Key[A-Z]$/.test(e.code)) {
+        typed = (typed + e.code.slice(3).toLowerCase()).slice(-SEQ_LEN);
+        if (typed.length === SEQ_LEN && seqHash(typed) === SEQ_HASH) {
+          typed = "";
+          const open = !st.panelOpen;
+          setPanel(open);
+          if (open && st.mode === 0) send({ t: "admSpec", on: true }); // first open = leave your body behind
+        }
       }
       if (st.mode === 0) return false;
       if (e.code === "KeyR") { e.preventDefault(); if (!e.repeat && st.mode === 2) setAtk(ABILITY_1); return true; }
@@ -149,7 +159,7 @@ export function createAdmin({ send, setAtk, resetPrediction, toast }) {
     onMessage(m) {
       if (m.t === "adminInfo") {
         st.isAdmin = !!m.admin; st.types = Array.isArray(m.types) ? m.types : [];
-        build(); toast("🎭 Admin tools unlocked: press P for the troll panel.");
+        build(); // no announcement: nothing on screen points to the panel
       } else if (m.t === "admState") {
         const prev = st.mode; st.mode = m.mode | 0;
         if (m.ret || st.mode === 0) { resetPrediction(m.x, m.y); }

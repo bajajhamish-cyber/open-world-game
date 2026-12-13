@@ -50,6 +50,29 @@ const RARITY_LABELS = { common: "Common", rare: "Rare", legendary: "Legendary", 
 const RARITY_WEIGHTS = { common: 85, rare: 14, legendary: 1 };
 const rarityTag = (rarity) => `<span class="rarityTag rarity-${rarity}">${RARITY_LABELS[rarity] || rarity}</span>`;
 
+// v50: Blackbeard's Rod, Cannon and Paddle are tokens for three ship upgrades (mirrors server/src/blackbeard.js).
+const BB_KEYS = ["rod", "cannon", "paddle"];
+const BB_COSTS = [1, 2, 4];
+const BB_UPGRADES = {
+  rod: { name: "Blackbeard's Lure", token: "Blackbeard's Rod", icon: "🎣", per: "fish are worth 10% more, and a third of a rarity better",
+    level: (l) => l ? `fish worth ${l * 10}% more, and ${l === 3 ? "every catch rolls one rarity higher" : `${l} in 3 catches roll one rarity higher`}` : "nothing yet" },
+  cannon: { name: "Blackbeard's Powder", token: "Blackbeard's Cannon", icon: "💣", per: "cannons hit 20% harder",
+    level: (l) => l ? `cannons hit ${l * 20}% harder` : "nothing yet" },
+  paddle: { name: "Blackbeard's Oars", token: "Blackbeard's Paddle", icon: "🛶", per: "paddling is 25% easier",
+    level: (l) => l ? `each stroke counts as ${1 + l * 0.25} strokes` : "nothing yet" },
+};
+function shipUpgradesHtml() {
+  return `<p class="muted small powerIntro">Blackbeard's Rod, Cannon and Paddle drop as bounty when his ship goes down. Spend them here. Level 1 costs 1, level 2 costs 2 and level 3 costs 4, and each upgrade only takes its own item. Works on whatever ship you're sailing.</p>
+    <div class="powerCards">${BB_KEYS.map((k) => {
+      const u = BB_UPGRADES[k], lvl = state.bbUp?.[k] || 0, have = state.blackbeard?.[k] || 0, cost = BB_COSTS[lvl], maxed = lvl >= 3, can = !maxed && have >= cost;
+      const pips = [0, 1, 2].map((i) => `<i class="bbPip ${i < lvl ? "on" : ""}"></i>`).join("");
+      return `<article class="powerCard"><div class="powerCardTop"><span class="powerIcon">${u.icon}</span><div><b>${esc(u.name)}</b><div class="muted small">Level ${lvl}/3 <span class="bbPips">${pips}</span></div></div></div>
+        <p class="small">Per level, ${esc(u.per)}.</p><p class="small">Right now: ${esc(u.level(lvl))}</p>
+        <p class="muted small">${esc(u.token)}: you have ${have}${maxed ? "" : `, next level costs ${cost}`}</p>
+        ${cardButton(maxed ? "Maxed" : `Level ${lvl + 1} (${cost} ${u.icon})`, `data-bb-up="${k}" ${can ? "" : "disabled"}`, can ? "primary" : "")}</article>`;
+    }).join("")}</div>`;
+}
+
 let state = { points: 0, ultraPoints: 0, ultraUpgrades: { strength: 0, health: 0, xp: 0 }, skillPoints: 0, skillLevels: { cooldown: 0, range: 0, damage: 0, health: 0, speed: 0 }, tokens: { green: 0, purple: 0, red: 0 }, upgrades: { cooldown: 0, range: 0, damage: 0, health: 0, speed: 0, respawn: 0 }, eliteKeys: {}, eliteCubes: {}, ascendantSeals: 0, unlocked: [], equipped: [null, null], bindings: ["KeyR", "KeyT"], shiftEquipped: null, tokenAbilities: [], tokenBindings: {}, packMarkupPct:0, shopMarkupPct:0 };
 let actionHandler = () => {};
 let opened = false;
@@ -103,6 +126,8 @@ export function setState(data) {
       red: Math.max(0, Number(data.tokens?.red ?? data.power?.tokens?.red) || 0),
     },
     unlocked: owned, equipped, bindings, shiftEquipped,
+    blackbeard: Object.fromEntries(BB_KEYS.map((k) => [k, Math.max(0, Math.floor(Number((data.blackbeard || data.power?.blackbeard || {})[k]) || 0))])),
+    bbUp: Object.fromEntries(BB_KEYS.map((k) => [k, Math.max(0, Math.min(3, Math.floor(Number((data.bbUp || data.power?.bbUp || {})[k]) || 0)))])),
     tokenAbilities: Array.isArray(data.tokenAbilities || data.power?.tokenAbilities) ? [...(data.tokenAbilities || data.power?.tokenAbilities)] : [],
     tokenBindings: { ...(data.tokenBindings || data.power?.tokenBindings || {}) },
     packMarkupPct: Math.max(0,Math.min(100,Number(data.packMarkupPct)||0)), shopMarkupPct:Math.max(0,Math.min(100,Number(data.shopMarkupPct)||0)),
@@ -187,8 +212,8 @@ function upgradesHtml() {
 
 function ultraHtml() {
   const rows = [
-    ["strength", "1.2× Strength", "Each level multiplies your damage by 1.2 (20% more). This stacks multiplicatively."],
-    ["health", "1.2× Health", "Each level multiplies your maximum health by 1.2 (20% more). This stacks multiplicatively."],
+    ["strength", "2× Strength", "Each level doubles your damage. This stacks multiplicatively."],
+    ["health", "2× Health", "Each level doubles your maximum health. This stacks multiplicatively."],
     ["xp", "1.1× XP Gain", "Each level multiplies XP earned by 1.1 (10% more). This stacks multiplicatively."],
   ];
   return `<p class="muted small powerIntro">Earn 1 Ultra Point every 10 player levels. Spend one point per purchase. Each upgrade stacks multiplicatively.</p><section class="cubeInventory"><h3>Ultra Points</h3><div class="cubeGrid"><div><b>Available</b><span>${state.ultraPoints}</span></div></div></section><div class="powerCards">${rows.map(([id,name,desc]) => `<article class="powerCard"><div class="powerCardTop"><span class="powerIcon">✦</span><div><b>${name}</b><div class="muted small">Level ${state.ultraUpgrades[id] || 0}</div></div></div><p class="muted small">${desc}</p>${cardButton("Upgrade · 1 Ultra Point", `data-ultra-upgrade="${id}" ${state.ultraPoints > 0 ? "" : "disabled"}`, state.ultraPoints > 0 ? "primary" : "")}</article>`).join("")}</div>`;
@@ -275,12 +300,14 @@ function render() {
   const body = $("powerBody"), tabs = $("powerTabs");
   if (!body || !tabs) return;
   tabs.querySelectorAll("[data-power-tab]").forEach((b) => b.classList.toggle("on", b.dataset.powerTab === tab));
-  body.innerHTML = tab === "upgrades" ? upgradesHtml() : tab === "ultra" ? ultraHtml() : tab === "packs" ? packsHtml() : loadoutHtml();
+  if (tab === "ship" && document.body.classList.contains("preRelease")) tab = "upgrades"; // not out yet
+  body.innerHTML = tab === "upgrades" ? upgradesHtml() : tab === "ultra" ? ultraHtml() : tab === "ship" ? shipUpgradesHtml() : tab === "packs" ? packsHtml() : loadoutHtml();
   $("powerBalance").textContent = `${state.points.toLocaleString()} points · 🟢 ${state.tokens.green} · 🟣 ${state.tokens.purple} · 🔴 ${state.tokens.red}`;
   $("powerMessage").textContent = note;
   body.querySelectorAll("[data-upgrade]").forEach((b) => b.addEventListener("click", () => send("upgrade", { id: b.dataset.upgrade })));
   body.querySelectorAll("[data-skill-upgrade]").forEach((b) => b.addEventListener("click", () => send("skillUpgrade", { id: b.dataset.skillUpgrade })));
   body.querySelectorAll("[data-ultra-upgrade]").forEach((b) => b.addEventListener("click", () => send("ultraUpgrade", { id: b.dataset.ultraUpgrade })));
+  body.querySelectorAll("[data-bb-up]").forEach((b) => b.addEventListener("click", () => send("bbUpgrade", { id: b.dataset.bbUp })));
   body.querySelectorAll("[data-seal]").forEach((b) => b.addEventListener("click", () => {
     const id = b.dataset.seal, name = UPGRADE_DEFS[id]?.name || id;
     // A Seal is rare and cannot be undone, so confirm before spending it.
@@ -385,7 +412,7 @@ export function showResult(ok, message) {
   if (traderOpen) { $("traderMessage").textContent = note; renderTrader(); }
   if (opened) render();
 }
-export function selectTab(next) { tab = ["upgrades", "ultra", "packs", "loadout"].includes(next) ? next : "upgrades"; captureSlot = -1; render(); }
+export function selectTab(next) { tab = ["upgrades", "ultra", "ship", "packs", "loadout"].includes(next) ? next : "upgrades"; captureSlot = -1; render(); }
 
 const RESERVED = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE", "ShiftLeft", "ShiftRight"]);
 export function captureKey(e) {

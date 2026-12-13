@@ -186,7 +186,7 @@ function render() {
   else if (tab === "packs") body.innerHTML = packsHtml();
   else body.innerHTML = wardrobeHtml();
   if (shop.optionCEnabled !== false || shop.optionCStatusAvailable === false) {
-    body.insertAdjacentHTML("afterbegin", `<div class="optionCSafeNotice"><b>🧯 Option C is ON — cross-game purchases are paused</b><p>Weekly accessory purchases, community-pool contributions and Clap Catch skin-pack rolls are unavailable. You can still browse the shop and wear cosmetics you already own. Open World points, upgrades, ability packs and rewards are unaffected.</p></div>`);
+    body.insertAdjacentHTML("afterbegin", `<div class="optionCSafeNotice"><b>🧯 Option C is ON: cross-game purchases are paused</b><p>Weekly accessory purchases, community-pool contributions and Clap Catch skin-pack rolls are unavailable. You can still browse the shop and wear cosmetics you already own. Open World points, upgrades, ability packs and rewards are unaffected.</p></div>`);
   }
   // little animated pictures
   body.querySelectorAll("canvas[data-acc]").forEach((cv) => drawAccPreview(cv, { id: cv.dataset.acc, slot: cv.dataset.slot }, me && me.capColor));

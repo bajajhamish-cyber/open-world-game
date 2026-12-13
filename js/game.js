@@ -1,7 +1,13 @@
 import {
-  TILE, MAP_W, MAIN_MAP_W, MAP_H, STEP, RADIUS, T, WORLD_VERSION, levelOf, xpForLevel, generateWorld, setEliteArenasEnabled, moveStep, SHOP, nearShopDoor, ELITE_LAIRS, CITIES, ELITE_ARENA_ENTER_RADIUS, ELITE_ARENA_LOCK_RADIUS,
+  TILE, MAP_W, MAIN_MAP_W, MAP_H, STEP, RADIUS, T, WORLD_VERSION, GAME_BUILD, levelOf, xpForLevel, generateWorld, setEliteArenasEnabled, moveStep, SHOP, nearShopDoor, ELITE_LAIRS, CITIES, ELITE_ARENA_ENTER_RADIUS, ELITE_ARENA_LOCK_RADIUS,
   E_ARC, E_RANGE, E_COOLDOWN_MS, E_ACTIVE_MS, Q_ANGLE, Q_RANGE, Q_COOLDOWN_MS, WINDUP_MS, POWER_HUB, nearPowerHubDoor, TRADE_HUB, nearTradeHubDoor, TOKEN_CAVE, CAVE_MAP, BOB_NPC, nearTokenCaveDoor, nearTokenCaveExit, insideTokenCave, UNLOCK_LEVELS,
+  ISLAND_X, ISLAND_Y, ISLAND_H, ISLAND, SEA, onIsland, DOCKS, SEA_ISLANDS, WARDEN_ARENA, setCaveRevamped, caveRevamped,
 } from "./shared/world.js";
+import { createSea } from "./sea-client.js";
+import { startCinema } from "./cinema.js";
+import { RELEASE_REVEAL_MS } from "./shared/cinema.js";
+import * as caveUi from "./cave-client.js"; // v50 Caverns revamp
+import { createQuests } from "./quest-client.js";
 import { WS_URL, CC_EMAIL_DOMAIN } from "../config.js";
 import { samplePosition } from "./shared/interpolation.js";
 import { drawLook } from "./cc-acc.js";
@@ -46,7 +52,7 @@ for (let ty = 0; ty < MAP_H; ty++) {
   const row = worldPropsByRow[ty];
   for (let tx = 0; tx < MAP_W; tx++) {
     const i = ty * MAP_W + tx, type = tiles[i];
-    if (type === T.TREE || type === T.ROCK || type === T.ARENA_PILLAR) {
+    if (type === T.TREE || type === T.ROCK || type === T.ARENA_PILLAR || type === T.PALM) {
       row.push({ tx, type, variant: variant[i] });
     }
   }
@@ -58,7 +64,7 @@ function syncMegaBossArena(active) {
   for (const row of worldPropsByRow) row.length = 0;
   for (let ty = 0; ty < MAP_H; ty++) for (let tx = 0; tx < MAP_W; tx++) {
     const i = ty * MAP_W + tx, type = tiles[i];
-    if (type === T.TREE || type === T.ROCK || type === T.ARENA_PILLAR) worldPropsByRow[ty].push({ tx, type, variant: variant[i] });
+    if (type === T.TREE || type === T.ROCK || type === T.ARENA_PILLAR || type === T.PALM) worldPropsByRow[ty].push({ tx, type, variant: variant[i] });
   }
   groundChunkCache.clear();
 }
@@ -123,6 +129,8 @@ const MM_PALETTE = [
   [79,157,79],[196,189,176],[169,136,95],[36,96,44],[125,127,133],[170,80,60],
   [74,163,216],[238,222,186],[196,62,62],[100,194,210],[42,130,158],[203,153,107],
   [123,77,48],[70,78,88],[38,43,54],[102,91,82],[61,65,73],[25,29,37],
+  [47,143,201],[24,82,140],[232,211,155],[160,116,74],[60,150,70],[200,120,200],[20,32,30], // v50: water, deep, sand, pier, palm, stall, Null floor
+  [30,70,130],[140,220,245],[200,90,190], // v50 Caverns: underground lake, crystals, giant mushrooms
 ];
 function makeMinimapBase(bounds, scale, offsetX, offsetY) {
   const canvas = document.createElement("canvas");
@@ -137,15 +145,26 @@ function makeMinimapBase(bounds, scale, offsetX, offsetY) {
   }
   return canvas;
 }
-const mmBase = makeMinimapBase({ x0: 0, y0: 0, w: MAIN_MAP_W, h: MAP_H }, 1, 10, 10);
-const caveMmBase = makeMinimapBase(CAVE_MAP, 2, 10, 0);
+const mmBase = makeMinimapBase({ x0: ISLAND_X, y0: ISLAND_Y, w: MAIN_MAP_W, h: ISLAND_H }, 1, 10, 10);
+const mmX = (x) => 10 + x / TILE - ISLAND_X, mmY = (y) => 10 + y / TILE - ISLAND_Y; // world px -> island minimap px
+let caveMmBase = makeMinimapBase(CAVE_MAP, caveUi.CAVE_MM.scale, caveUi.CAVE_MM.ox, caveUi.CAVE_MM.oy); // hidden under fog until explored
+// v50 release gate: revealing the sea releases the whole update. Before that the Caverns are the old ones,
+// and quests, ghosts, What's New and the Ship upgrades tab stay hidden.
+function setReleased(open) {
+  open = !!open;
+  const was = !!world.seaOpen;
+  world.seaOpen = open;
+  if (setCaveRevamped(world, open)) { groundChunkCache.clear(); caveMmBase = makeMinimapBase(CAVE_MAP, caveUi.CAVE_MM.scale, caveUi.CAVE_MM.ox, caveUi.CAVE_MM.oy); }
+  document.body.classList.toggle("preRelease", !open);
+  if (was !== open) quests.refresh?.();
+}
 
 function drawMinimaps({ inCaveMap, now, left, top, vw, vh, rx, ry, ents }) {
   mmCanvas.hidden = inCaveMap;
   caveMmCanvas.hidden = !inCaveMap;
   const legend = $("mmLegend");
   if (legend) legend.innerHTML = inCaveMap
-    ? '<i class="caveExitDot"></i>Exit <i class="caveKeeperDot"></i>Keeper <i class="caveBossDot"></i>Warden'
+    ? '<i class="caveExitDot"></i>Exit <i class="caveKeeperDot"></i>Keeper <i class="caveBossDot"></i>Warden' + (caveRevamped() ? ' <i style="background:#7dffd8"></i>Spring <i style="background:#ffd166"></i>Cache' : '')
     : '<i></i>Clap Shop <i class="powerDot"></i>Power Plaza <i class="socialDot"></i>Friends & Trading <i class="traderDot"></i>Global Trader <i class="eliteDot"></i>Elite Lairs <i class="caveExitDot"></i>Cave';
 
   const drawDot = (c, x, y, color, radius = 2) => {
@@ -164,43 +183,38 @@ function drawMinimaps({ inCaveMap, now, left, top, vw, vh, rx, ry, ents }) {
     if (sub) { c.textAlign = "right"; c.fillStyle = "#c3ccd5"; c.fillText(sub, 146, 12); }
   };
 
+  if (!inCaveMap && sea.open && !onIsland(rx, ry)) { // v50: out at sea the minimap becomes a chart of the whole sea
+    mmCtx.clearRect(0, 0, MM_SIZE, MM_SIZE);
+    sea.drawSeaChart(mmCtx, MM_SIZE, me, rx, ry, now);
+    return;
+  }
   if (!inCaveMap) {
     mmCtx.clearRect(0, 0, MM_SIZE, MM_SIZE);
     mmCtx.drawImage(mmBase, 0, 0);
     title(mmCtx, "OVERWORLD", "SURFACE MAP");
     mmCtx.strokeStyle = "rgba(255,255,255,.78)"; mmCtx.lineWidth = 1;
-    mmCtx.strokeRect(10 + left / TILE, 10 + top / TILE, vw / TILE, vh / TILE);
-    for (const en of ents) if (!en.me) drawDot(mmCtx, 10 + en.x / TILE, 10 + en.y / TILE, en.e?.enemy ? "#ff5d5d" : "#8de4ff", 1.8);
-    const pin = (x,y,color,seed=0) => drawPulse(mmCtx, 10 + x / TILE, 10 + y / TILE, color, seed);
+    mmCtx.strokeRect(mmX(left), mmY(top), vw / TILE, vh / TILE);
+    for (const en of ents) if (!en.me) drawDot(mmCtx, mmX(en.x), mmY(en.y), en.e?.enemy ? "#ff5d5d" : "#8de4ff", 1.8);
+    const pin = (x,y,color,seed=0) => drawPulse(mmCtx, mmX(x), mmY(y), color, seed);
     pin(SHOP.doorX, SHOP.doorY, "#f2b84b", 0);
     pin(POWER_HUB.doorX, POWER_HUB.doorY, "#5ed7e8", 180);
     pin(TRADE_HUB.doorX, TRADE_HUB.doorY, "#e6b47f", 360);
     pin(TOKEN_CAVE.doorX, TOKEN_CAVE.doorY, "#c6e7d1", 540);
-    drawDot(mmCtx, 10 + BOB_NPC.x / TILE, 10 + BOB_NPC.y / TILE, "#f4d28c", 2.4);
+    drawDot(mmCtx, mmX(BOB_NPC.x), mmY(BOB_NPC.y), "#f4d28c", 2.4);
     for (const d of activeDomains) {
       mmCtx.save(); mmCtx.strokeStyle = "rgba(180,135,255,.95)"; mmCtx.fillStyle = "rgba(145,95,220,.18)"; mmCtx.lineWidth = 1.2;
-      mmCtx.beginPath(); mmCtx.arc(10 + d[0] / TILE, 10 + d[1] / TILE, d[2] / TILE, 0, Math.PI * 2); mmCtx.fill(); mmCtx.stroke(); mmCtx.restore();
+      mmCtx.beginPath(); mmCtx.arc(mmX(d[0]), mmY(d[1]), d[2] / TILE, 0, Math.PI * 2); mmCtx.fill(); mmCtx.stroke(); mmCtx.restore();
     }
-    for (const drop of cubeDrops) drawDot(mmCtx, 10 + drop[1] / TILE, 10 + drop[2] / TILE, "#9cecff", 1.7);
-    if (globalTrader) drawPulse(mmCtx, 10 + globalTrader.x / TILE, 10 + globalTrader.y / TILE, "#ffd166", 720);
-    for (const lair of ELITE_LAIRS) drawDot(mmCtx, 10 + lair.x + .5, 10 + lair.y + .5, lair.accent, 2.2);
-    if (bossState) drawPulse(mmCtx, 10 + bossState.x / TILE, 10 + bossState.y / TILE, "#ff5b67", 900);
-    if (ready) drawDot(mmCtx, 10 + rx / TILE, 10 + ry / TILE, "#ffffff", 2.8);
+    for (const drop of cubeDrops) drawDot(mmCtx, mmX(drop[1]), mmY(drop[2]), "#9cecff", 1.7);
+    if (globalTrader) drawPulse(mmCtx, mmX(globalTrader.x), mmY(globalTrader.y), "#ffd166", 720);
+    for (const lair of ELITE_LAIRS) drawDot(mmCtx, 10 + lair.x - ISLAND_X + .5, 10 + lair.y - ISLAND_Y + .5, lair.accent, 2.2);
+    if (bossState) drawPulse(mmCtx, mmX(bossState.x), mmY(bossState.y), "#ff5b67", 900);
+    if (ready) drawDot(mmCtx, mmX(rx), mmY(ry), "#ffffff", 2.8);
     return;
   }
 
-  caveMmCtx.clearRect(0, 0, MM_SIZE, MM_SIZE);
-  caveMmCtx.drawImage(caveMmBase, 0, 0);
-  title(caveMmCtx, "ELDRITCH CAVERNS", "UNDERGROUND");
-  const caveX = (x) => 10 + (x / TILE - CAVE_MAP.x0) * 2;
-  const caveY = (y) => (y / TILE - CAVE_MAP.y0) * 2;
-  caveMmCtx.strokeStyle = "rgba(255,255,255,.78)"; caveMmCtx.lineWidth = 1;
-  caveMmCtx.strokeRect(caveX(left), caveY(top), (vw / TILE) * 2, (vh / TILE) * 2);
-  for (const en of ents) if (!en.me) drawDot(caveMmCtx, caveX(en.x), caveY(en.y), en.e?.enemy ? "#ff5d5d" : "#8de4ff", 2.1);
-  drawPulse(caveMmCtx, caveX(CAVE_MAP.exitX), caveY(CAVE_MAP.exitY), "#8ce5a1", 0);
-  drawPulse(caveMmCtx, caveX(CAVE_MAP.keeperX), caveY(CAVE_MAP.keeperY), "#c49aff", 360);
-  drawPulse(caveMmCtx, caveX(CAVE_MAP.bossX), caveY(CAVE_MAP.bossY), "#ff6578", 720);
-  if (ready) drawDot(caveMmCtx, caveX(rx), caveY(ry), "#ffffff", 3);
+  // v50: fog of war. Only the parts of the Caverns you've already had on screen are shown.
+  caveUi.drawCaveMinimap(caveMmCtx, caveMmBase, { left, top, vw, vh, rx, ry, ents, ready, drawDot, drawPulse, title });
 }
 
 // ---- state ------------------------------------------------------------------
@@ -251,6 +265,26 @@ const admin = createAdmin({
   resetPrediction: (x, y) => { pending = []; outbox = []; if (Number.isFinite(x) && Number.isFinite(y)) { me.x = me.px = x; me.y = me.py = y; } err.x = err.y = 0; keys.clear(); },
   toast: (text) => { const t = $("toast"); t.textContent = text; t.hidden = false; clearTimeout(handle.admToast); handle.admToast = setTimeout(() => { t.hidden = true; }, 4200); },
 });
+// v50: the sea (ships, docks, islands, You). Presentation only; the server owns every rule.
+const sea = createSea({
+  send: (o) => send(o), tiles, variant: world.variant,
+  toast: (text) => { const t = $("toast"); t.textContent = text; t.hidden = false; clearTimeout(handle.seaToast); handle.seaToast = setTimeout(() => { t.hidden = true; }, 4600); },
+  setSeaOpen: (open) => setReleased(open),
+  getPoints: () => stats?.points || 0,
+  resetPrediction: (x, y, soft) => {
+    pending = []; outbox = [];
+    if (Number.isFinite(x) && Number.isFinite(y)) { me.x = x; me.y = y; if (!soft) { me.px = x; me.py = y; err.x = err.y = 0; } }
+  },
+  onShopRefused: (which) => { if (which === "clap") shop.closeShop(); else if (which === "power") powerShop.close(); else if (which === "trading") social.close(); else if (which === "token") closeTokenCaveShop(); },
+  panelChanged: (open) => { if (open) { keys.clear(); wantAtk = 0; } },
+  setAtk: (code) => { wantAtk = code; },
+  getStats: () => stats,
+  setVirtualKey: (code, down) => { if (down) keys.add(code); else keys.delete(code); }, // mobile steering pad
+  cinemaBusy: () => cinemaBusy(), afterCinema: (fn) => afterCinema(fn),
+});
+const quests = createQuests({ panelChanged: (open) => { if (open) { keys.clear(); wantAtk = 0; } }, released: () => !!world.seaOpen }); // v50 quest chain (shown once the update is released)
+// v50 mobile: aboard a ship, a quick tap on the water fires your cannon at that spot.
+const tapAim = { x: 0, y: 0, until: 0 }, tapStart = { id: null, x: 0, y: 0, t: 0 };
 // v49: click-to-possess. While an admin is spectating, find the enemy under a screen point. This only looks at the
 // enemies the client already has (the `remote` map), so there is no server polling and no list to rebuild.
 const ADMIN_PICK_KINDS = new Set(["normal", "apostle", "elite", "boss", "megaBoss", "minion"]);
@@ -277,8 +311,9 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   if (powerShop.captureKey(e)) return;
-  if (!running || social.isOpen() || shop.isOpen() || powerShop.isOpen() || tokenCaveOpen || bobDialogueOpen || bobCutsceneOpen || (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA"))) return;
+  if (!running || social.isOpen() || shop.isOpen() || powerShop.isOpen() || tokenCaveOpen || bobDialogueOpen || bobCutsceneOpen || sea.isOpen() || quests.isOpen() || (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA"))) return;
   if (admin.onKey(e)) return;
+  if (sea.onKey(e)) return; // v50: SPACE rows when you're a paddler
   if (e.code.startsWith("Arrow")) e.preventDefault();
   if (e.code === "KeyE") { if (!e.repeat) wantAtk = ATK_E; }
   else if (e.code === "KeyQ") { if (!e.repeat) wantAtk = ATK_Q; }
@@ -306,6 +341,7 @@ canvas.addEventListener("pointerdown", (e) => {
   }
   const adminAtk = admin.mouseAttack(e); if (adminAtk) { e.preventDefault(); wantAtk = adminAtk; return; }
   if (e.pointerType !== "touch" || touch.id !== null) return;
+  tapStart.id = e.pointerId; tapStart.x = e.clientX; tapStart.y = e.clientY; tapStart.t = performance.now();
   touch.id = e.pointerId; touch.ox = e.clientX; touch.oy = e.clientY; touch.dx = touch.dy = 0;
   canvas.setPointerCapture(e.pointerId);
 });
@@ -321,7 +357,18 @@ canvas.addEventListener("pointermove", (e) => {
   touch.dx = ax > 0.38 ? 1 : ax < -0.38 ? -1 : 0;
   touch.dy = ay > 0.38 ? 1 : ay < -0.38 ? -1 : 0;
 });
-const endTouch = (e) => { if (e.pointerId === touch.id) { touch.id = null; touch.dx = touch.dy = 0; } };
+const endTouch = (e) => {
+  if (e.pointerId === touch.id) { touch.id = null; touch.dx = touch.dy = 0; }
+  // A short, still tap while aboard = fire the cannon (whichever button slot holds it) at the tapped spot.
+  if (e.type === "pointerup" && e.pointerId === tapStart.id && sea.aboard && performance.now() - tapStart.t < 260 && Math.hypot(e.clientX - tapStart.x, e.clientY - tapStart.y) < 14) {
+    const slot = sea.cannonSlot();
+    if (slot >= 0) {
+      tapAim.x = cameraView.left + e.clientX / cameraView.scale; tapAim.y = cameraView.top + e.clientY / cameraView.scale; tapAim.until = performance.now() + 250;
+      wantAtk = [ATK_E, ATK_Q, ABILITY_1][slot];
+    }
+  }
+  if (e.pointerId === tapStart.id) tapStart.id = null;
+};
 canvas.addEventListener("pointerup", endTouch);
 canvas.addEventListener("pointercancel", endTouch);
 
@@ -339,6 +386,7 @@ function readDir() {
 // world-space target using the same camera transform as the renderer. Touch
 // controls keep their familiar movement-facing behaviour.
 function readAim() {
+  if (performance.now() < tapAim.until) { const dx = tapAim.x - me.x, dy = tapAim.y - me.y, len = Math.hypot(dx, dy); if (len > 0.001) return [dx / len, dy / len]; }
   if (mouseAim.active && touch.id === null) {
     const targetX = cameraView.left + mouseAim.x / cameraView.scale;
     const targetY = cameraView.top + mouseAim.y / cameraView.scale;
@@ -364,6 +412,24 @@ function banner(text) {
   b.textContent = text || "";
   b.hidden = !text;
 }
+// The server runs a different build from this page. If the server is newer, re-download every file this page
+// loaded (bypassing the browser and GitHub Pages caches) and reload once. If the server is OLDER (the site was
+// uploaded before the server finished deploying), wait and reconnect instead of looping.
+function updateMismatch(serverBuild, serverVer) {
+  if ((serverBuild && serverBuild < GAME_BUILD) || (!serverBuild && serverVer < WORLD_VERSION)) {
+    ready = false; setStatus("Updating", false); banner("The server is updating. Reconnecting in a moment…");
+    try { ws?.close(); } catch {}
+    return;
+  }
+  const key = "owBuildRefresh:" + serverBuild;
+  let tries = 0; try { tries = Number(sessionStorage.getItem(key)) || 0; sessionStorage.setItem(key, String(tries + 1)); } catch {}
+  if (tries >= 2) return die("The game was updated. Press Ctrl+Shift+R (or Cmd+Shift+R) to load the new version.");
+  fatal = true; ready = false; setStatus("Updating", false); banner("A new update is out. Loading it…");
+  const urls = new Set([location.href.split("#")[0]]);
+  try { for (const r of performance.getEntriesByType("resource")) { const u = new URL(r.name); if (u.origin === location.origin && /\.(js|css|html)$/.test(u.pathname)) urls.add(u.href); } } catch {}
+  Promise.all([...urls].map((u) => fetch(u, { cache: "reload" }).catch(() => {}))).finally(() => setTimeout(() => location.reload(), 300));
+}
+
 function die(text) { // unrecoverable: stop reconnecting and tell the player
   fatal = true;
   ready = false;
@@ -424,11 +490,13 @@ function resetCombat() {
   wantAtk = 0;
 }
 
-// "What's New": shown once per account to returning players (the server decides who).
+// "What's New": shown once per account to returning players (the server decides who). Closing it starts the
+// short update walkthrough, so people who already know the game still get shown around the new stuff.
+let introDecided = false, introTimer = 0;
 function showWhatsNew() {
   const el = $("whatsNew"); if (!el || !el.hidden) return;
   el.hidden = false;
-  const close = () => { el.hidden = true; send({ t: "whatsNewSeen" }); $("whatsNewClose").removeEventListener("click", close); document.removeEventListener("keydown", onKey); };
+  const close = () => { el.hidden = true; send({ t: "whatsNewSeen" }); $("whatsNewClose").removeEventListener("click", close); document.removeEventListener("keydown", onKey); setTimeout(() => { if (!tour.active) showTutorial(true, "update"); }, 300); };
   const onKey = (e) => { if (e.key === "Escape") close(); };
   $("whatsNewClose").addEventListener("click", close);
   document.addEventListener("keydown", onKey);
@@ -446,8 +514,8 @@ let stats = null;
 // the tour plays so NPCs and other players cannot kill you mid-guide.
 const wpx = (tx, ty) => [(tx + 0.5) * TILE, (ty + 0.5) * TILE];
 const hubMid = (h) => [(h.x0 + h.w / 2) * TILE, (h.y0 + h.h / 2) * TILE];
-const WORLD_PX_W = MAP_W * TILE, WORLD_PX_H = MAP_H * TILE;
-const CENTER_PX = [Math.floor(MAIN_MAP_W / 2) * TILE, Math.floor(MAP_H / 2) * TILE];
+const WORLD_PX_W = MAIN_MAP_W * TILE, WORLD_PX_H = ISLAND_H * TILE; // the tour frames the island
+const CENTER_PX = [(ISLAND_X + Math.floor(MAIN_MAP_W / 2)) * TILE, (ISLAND_Y + Math.floor(ISLAND_H / 2)) * TILE];
 const APOSTLE_CITY_MARGIN_TILES = 20; // keep in step with the server's Apostle spawn rule
 const lairById = (id) => ELITE_LAIRS.find((l) => l.id === id);
 const fountainPx = (c) => [(c.x + 15 + 0.5 + 1) * TILE, (c.y + 15 + 0.5 + 1) * TILE]; // centre of a city's plaza fountain
@@ -533,6 +601,62 @@ function tourPath(ax, ay, bx, by, now, color, glyph) { // dotted curve with smal
   glyph(px, py);
 }
 
+// v50: stops about the sea, quests and the rebuilt Caverns. Used by the full tutorial and by the
+// update walkthrough that returning players get. Stops with when() only show if it returns true.
+const seaMid = () => [(SEA.w / 2) * TILE, (SEA.h / 2) * TILE];
+const westDock = () => DOCKS.find((d) => d.id === "west") || DOCKS[0];
+const caveMouth = () => wpx(TOKEN_CAVE.x0 + TOKEN_CAVE.w / 2, TOKEN_CAVE.y0 + TOKEN_CAVE.h / 2);
+const QUEST_STOP = { when: () => world.seaOpen,
+  title: "Quests", at: () => [me.x, me.y], w: 760,
+  copy: "There are 150 quests to work through. Your current one is in the top right corner, and clicking it opens the quest log. Each one pays points and XP, and only things you do after reaching a quest count towards it.",
+  draw(now) { tourPulseRing(me.x, me.y, 34, "#ffd27a", now, 3); tourLabel(me.x, me.y - 62, "QUEST LOG: TOP RIGHT", "#ffd27a", 16); },
+};
+const SEA_STOPS = [
+  { when: () => world.seaOpen,
+    title: "The sea", at: seaMid, fitSea: true,
+    copy: "The island sits in an ocean now. It's shallow near the coast and deep further out, where the pirates and the best fish are. Each road off the island ends at one of four docks.",
+    draw(now) { for (const d of DOCKS) { tourPulseRing(d.standX, d.standY, 90, "#7fd0ff", now, 3 * TU()); tourLabel(d.standX, d.standY - 30 * TU(), d.name.toUpperCase(), "#7fd0ff", 14, "", true); } } },
+  { when: () => world.seaOpen,
+    title: "Getting a ship", at: () => [westDock().standX, westDock().standY], w: 900,
+    copy: "Press <kbd>F</kbd> at a dock. You can roll a ship for 5,000 points (rarer ships are faster and tougher), launch one you own, or put it away again. A ship that sinks is gone for good, so be careful with the good ones.",
+    draw(now) { const d = westDock(); tourPulseRing(d.standX, d.standY, 50, "#ffe9a8", now, 3); tourKeycap(d.standX, d.standY - 70, "F"); } },
+  { when: () => world.seaOpen,
+    title: "Sailing and fishing", at: () => [westDock().shipX - 260, westDock().shipY], w: 1000,
+    copy: "The captain steers with <kbd>W</kbd> to sail, <kbd>A</kbd> and <kbd>D</kbd> to turn and <kbd>S</kbd> to brake. Friends can hop on as gunners, fishers or paddlers. Fishing fills the hold with points and XP, and you cash it in by unloading at a dock. If someone sinks you first, they take the lot. Your fish go in your fish book (the Fish book tab at any dock) when you unload, so a big catch makes you a target until you get it home.",
+    draw(now) { const d = westDock(); tourLabel(d.shipX - 260, d.shipY - 60, "W  A  S  D", "#ffffff", 18, "captain steers"); } },
+  { when: () => world.seaOpen,
+    title: "Treasure", at: seaMid, fitSea: true,
+    copy: "Every 5 minutes a chest pops up somewhere in the deep sea and everyone gets told roughly where. Grab it and get it back to a dock. Chests have doubloons for the Shipwright, ship cosmetics, map pieces, and every now and then a rare ship. Cursed chests show you on everyone's map until you dock.",
+    draw(now) { const [x, y] = wpx(290, 205); tourPulseRing(x, y, 40 * TILE, "#ffd166", now, 3 * TU()); tourLabel(x, y - 40 * TILE - 8 * TU(), "💰 DEEP SEA", "#ffd166", 16, "chests show up out here", true); } },
+  { when: () => world.seaOpen,
+    title: "The islands", at: seaMid, fitSea: true,
+    copy: "Fortune Isle has the Pack Stall, where points and levels get rolled for the whole server. Legends Isle has the leaderboards. The Null Isle, way out east, is where You lives. It takes a big group and a lot of time to beat.",
+    draw(now) { for (const isle of SEA_ISLANDS) { const x = (isle.cx + 0.5) * TILE, y = (isle.cy + 0.5) * TILE; tourPulseRing(x, y, isle.r * TILE * 1.6, isle.id === "null" ? "#7dffb8" : "#ffe9a8", now, 3 * TU()); tourLabel(x, y - isle.r * TILE * 1.6 - 10 * TU(), isle.name.toUpperCase(), isle.id === "null" ? "#7dffb8" : "#ffe9a8", 15, "", true); } } },
+  { when: () => world.seaOpen,
+    title: "Blackbeard's Ship", at: seaMid, fitSea: true,
+    copy: "Every so often Blackbeard's Ship shows up in the deep sea, and everyone hears about it. It takes three attackers to stop it repairing. Ships with fewer than three players aboard get an NPC gunner who counts as one, so two of you can do it. The ship that does the most damage gets his Rod, Cannon or Paddle, which you spend in Power Plaza on ship upgrades. The captain has to get it back to a dock first though.",
+    draw(now) { const [x, y] = wpx(285, 45); tourPulseRing(x, y, 30 * TILE, "#ff6b5e", now, 3 * TU()); tourLabel(x, y + 30 * TILE + 46 * TU(), "☠ BLACKBEARD", "#ff6b5e", 16, "bring a friend or two", true); } },
+];
+const CAVE_INSIDE_STOP = { when: () => world.seaOpen,
+  title: "Inside the Caverns", at: caveMouth, w: 760,
+  copy: "The Caverns got rebuilt and they're a lot bigger. You arrive in a safe tunnel that leads to the Keeper, and nothing can hurt you there. Past that, every area has its own enemies, the Cavern Warden waits in his arena at the far end, and the hidden corners have healing springs and loot. The cave map fills in as you explore.",
+  draw(now) { const [x, y] = caveMouth(); tourPulseRing(x, y, TOKEN_CAVE.w * TILE * 0.65, "#c9a4ff", now, 4); tourLabel(x, y - TOKEN_CAVE.h * TILE * 0.7, "ELDRITCH CAVERNS", "#d9c2ff", 22, "press F at the entrance"); },
+};
+const COMBAT_STOP = { when: () => world.seaOpen,
+  title: "Fighting players", at: () => [me.x, me.y], w: 760,
+  copy: "Hit a player or get hit and you're in combat for 15 seconds. While that's running you can't go into buildings or heal, and leaving the game kills you. When you die you turn into a ghost that nobody can see, so you can still look around and chat.",
+  draw(now) { tourPulseRing(me.x, me.y, 34, "#ff8a78", now, 3); tourLabel(me.x, me.y - 62, "15 S IN COMBAT", "#ff8a78", 16); },
+};
+const UPDATE_STOPS = [
+  { title: "Update 50: the sea", at: () => [me.x, me.y], w: 760,
+    copy: "This update added a lot, so here's a quick look at the new stuff. Skip it whenever you like. The full guide is under <b>📖 Guide</b> if you want it later.",
+    draw(now) { tourPulseRing(me.x, me.y, 34, "#ffffff", now, 3); tourLabel(me.x, me.y - 62, "UPDATE 50", "#ffffff", 22); } },
+  QUEST_STOP, ...SEA_STOPS, CAVE_INSIDE_STOP, COMBAT_STOP,
+  { title: "That's it", at: () => [me.x, me.y], w: 900, last: true,
+    copy: "That's everything new. The What's New page has the details, and the Guide button replays the full tour.",
+    draw(now) { tourPulseRing(me.x, me.y, 34, "#ffffff", now, 3); tourLabel(me.x, me.y - 62, "GO!", "#ffffff", 26); } },
+];
+
 const TOUR_STOPS = [
   { // 1
     title: "Welcome to Open World", at: () => CENTER_PX, fit: true,
@@ -553,6 +677,7 @@ const TOUR_STOPS = [
       ctx.fillText("SWING", me.x - 70, me.y + 104); ctx.fillText("JAB", me.x + 70, me.y + 104); ctx.restore();
     },
   },
+  QUEST_STOP,
   { // 3
     title: "Ashford · the Clap Shop", at: () => hubMid(SHOP), w: 1000,
     copy: "Ashford is where you'll find the <b>Clap Shop</b>. Walk to the door and press <kbd>F</kbd> to go in. It shows the skins and accessories from your linked Clap Catch account, and you can wear them in the world.",
@@ -687,7 +812,7 @@ const TOUR_STOPS = [
   },
   { // 15
     title: "The Elder Worldbreaker", at: () => CENTER_PX, w: 1500,
-    copy: "The Elder Worldbreaker has <b>1,493,360 HP</b> (20× its previous health), two phases and powerful area attacks. It can be summoned at a town fountain with one of every Elite Cube, but the whole server can summon it only <b>twice per ACT day</b>. Everyone can join the fight. The player who deals the most damage earns <b>one token</b>—Green, Purple or Red, each with an equal 1-in-3 chance—plus <b>two independently rolled Elite Cubes</b>. The Elder Seal is no longer a boss reward, although previously earned Seals can still be redeemed in Power Plaza.",
+    copy: "The Elder Worldbreaker has <b>1,493,360 HP</b> (20× its previous health), two phases and powerful area attacks. It can be summoned at a town fountain with one of every Elite Cube, but the whole server can summon it only <b>twice per ACT day</b>. Everyone can join the fight. The player who deals the most damage earns <b>one token</b> (Green, Purple or Red, 1 in 3 each) plus <b>two independently rolled Elite Cubes</b>. The Elder Seal is no longer a boss reward, although previously earned Seals can still be redeemed in Power Plaza.",
     draw(now) {
       const [x, y] = CENTER_PX;
       tourPulseRing(x, y, 120, "#ffc34d", now, 6);
@@ -697,7 +822,7 @@ const TOUR_STOPS = [
   },
   { // 15b
     title: "Waking it up", at: () => CENTER_PX, fit: true,
-    copy: "Bring <b>one of each of the five Elite Cubes</b> to any town fountain and press <kbd>F</kbd>. The cubes are spent and the Elder Worldbreaker rises in the centre of the map. The two-summon limit is shared by the entire server and resets at midnight Canberra time (ACT). You can join another player’s summon too—deal the most damage to win the token and two cubes.",
+    copy: "Bring <b>one of each of the five Elite Cubes</b> to any town fountain and press <kbd>F</kbd>. The cubes are spent and the Elder Worldbreaker rises in the centre of the map. The two-summon limit is shared by the entire server and resets at midnight Canberra time (ACT). You can join someone else's summon too. Whoever deals the most damage wins the token and two cubes.",
     draw(now) {
       const [cx, cy] = CENTER_PX;
       for (const c of CITIES) {
@@ -712,7 +837,7 @@ const TOUR_STOPS = [
   },
   { // 17
     title: "The Eldritch Caverns entrance", at: () => wpx(TOKEN_CAVE.x0 + TOKEN_CAVE.w / 2, TOKEN_CAVE.y0 + TOKEN_CAVE.h / 2), w: 760,
-    copy: "The old Keeper/Vault site at the northern edge of the overworld is now a natural cave mouth, marked CAVE on your surface minimap. Walk into the opening and press <kbd>F</kbd> to enter the separate <b>Eldritch Caverns</b> map. Follow its branching paths to the Keeper sanctuary and the Cavern Warden boss arena. The Keeper's Green, Purple and Red wares are optional. This is a shared, combat-enabled area—not a safe zone—so other players can still attack you. Return to the marked west cave exit and press <kbd>F</kbd> to return to the exact overworld cave entrance.",
+    copy: "The old Keeper/Vault site at the northern edge of the overworld is now a natural cave mouth, marked CAVE on your surface minimap. Walk into the opening and press <kbd>F</kbd> to enter the separate <b>Eldritch Caverns</b> map. The Keeper inside sells Green, Purple and Red token wares, which are optional. To leave, walk back to the cave mouth on the west side and press <kbd>F</kbd>.",
     draw(now) {
       const [x, y] = wpx(TOKEN_CAVE.x0 + TOKEN_CAVE.w / 2, TOKEN_CAVE.y0 + TOKEN_CAVE.h / 2);
       tourPulseRing(x, y, TOKEN_CAVE.w * TILE * 0.65, "#b8d6bd", now, 4);
@@ -720,6 +845,7 @@ const TOUR_STOPS = [
       tourArrow(TOKEN_CAVE.doorX, TOKEN_CAVE.doorY, now, "#c7ebce", 24);
     },
   },
+  CAVE_INSIDE_STOP,
   { // 18
     title: "Green tokens · the unique swords", at: () => wpx(TOKEN_CAVE.x0 + TOKEN_CAVE.w / 2, TOKEN_CAVE.y0 + TOKEN_CAVE.h / 2), w: 900,
     copy: "Each sword costs <b>1 Green token</b>. <b>Sword of Life:</b> stab an ordinary NPC enemy to recruit it as a temporary follower. It follows you and attacks hostile players who come near; followers do not stay with you after you leave the game. Elites, Eldritch bosses and Apostles are immune. <b>Sword of Death:</b> your player kills make the victim wait <b>2× longer</b> to respawn and make instant respawn cost <b>10×</b>. Only one of each sword exists server-wide. Buying a sword another player owns takes it from them, and swords can also be traded.",
@@ -759,17 +885,19 @@ const TOUR_STOPS = [
       tourLabel(TRADE_HUB.doorX, TRADE_HUB.y0 * TILE - 75, "FRIENDS & TRADING", "#e6b47f", 23, "tokens · cubes · keys · swords · charges");
     },
   },
+  ...SEA_STOPS,
   { // 22
     title: "You're ready", at: () => [me.x, me.y], w: 900, last: true,
-    copy: "Fight enemies for points, hunt Apostles for keys, summon elites, then trade your cubes for power. You can replay this guide any time from the <b>📖 Guide</b> button at the top left. Good luck out there.",
+    copy: "Fight enemies for points, hunt Apostles for keys, summon elites, then take to the sea once you've got a few points saved. You can replay this guide any time from the <b>📖 Guide</b> button at the top left. Have fun.",
     draw(now) { tourPulseRing(me.x, me.y, 34, "#ffffff", now, 3); tourLabel(me.x, me.y - 62, "GO!", "#ffffff", 26); },
   },
 ];
 
 function tourTarget(cssW, cssH) {
-  const st = TOUR_STOPS[tour.i], [x, y] = st.at();
-  let s = st.fit ? Math.min(cssW / WORLD_PX_W, cssH * 0.66 / WORLD_PX_H) * 0.97 : cssW / (st.w || 800);
-  const yShift = cssH * (st.fit ? 0.16 : 0.14) / s; // lift the subject above the docked text card
+  const st = tour.stops[tour.i], [x, y] = st.at();
+  let s = st.fitSea ? Math.min(cssW / (SEA.w * TILE), cssH * 0.54 / (SEA.h * TILE)) * 0.97
+    : st.fit ? Math.min(cssW / WORLD_PX_W, cssH * 0.66 / WORLD_PX_H) * 0.97 : cssW / (st.w || 800);
+  const yShift = cssH * (st.fitSea ? 0.13 : st.fit ? 0.16 : 0.14) / s; // lift the subject above the docked text card
   return { x, y: y + yShift, s };
 }
 // Called by render() each frame while the tour is open: eases the camera toward the current stop.
@@ -787,22 +915,24 @@ function tourCamera(now, cssW, cssH) {
   tour.boost += (boostT - tour.boost) * (1 - Math.exp(-dt * 3));
   return { x: tour.cx, y: tour.cy, s: Math.exp(tour.ls) / tour.boost };
 }
-function drawTour(now) { if (tour.active) { ctx.save(); try { TOUR_STOPS[tour.i].draw(now); } catch {} ctx.restore(); } }
+function drawTour(now) { if (tour.active) { ctx.save(); try { tour.stops[tour.i].draw(now); } catch {} ctx.restore(); } }
 
-function showTutorial(force = false) {
-  if (!force) { try { if (localStorage.getItem("ow-tutorial-v3") === "done") return; } catch {} }
+// mode "full": the first-time tutorial. mode "update": a short walkthrough of Update 50 for returning players.
+function showTutorial(force = false, mode = "full") {
+  if (!force && mode === "full") { try { if (localStorage.getItem("ow-tutorial-v3") === "done") return; } catch {} }
   if (tour.active || !ready) return;
-  const [ax, ay] = openGrassNear(70, 24);
-  tour.demo = { trader: openGrassNear(90, 64), enemy: openGrassNear(60, 50), apostle: [ax, ay] };
+  tour.stops = (mode === "update" ? UPDATE_STOPS : TOUR_STOPS).filter((st) => !st.when || st.when());
+  const [ax, ay] = openGrassNear(ISLAND_X + 70, ISLAND_Y + 24);
+  tour.demo = { trader: openGrassNear(ISLAND_X + 90, ISLAND_Y + 64), enemy: openGrassNear(ISLAND_X + 60, ISLAND_Y + 50), apostle: [ax, ay] };
   keys.clear(); wantAtk = 0;
   tour.i = 0; tour.inited = false; tour.boost = 1; tour.active = true; tour.suspended = false;
   send({ t: "tutorial", on: true });
   const wrap = document.createElement("section"); wrap.id = "gameTutorial"; wrap.className = "tourDock"; tour.el = wrap;
-  wrap.innerHTML = `<div class="tourCard"><div class="tourTop"><span class="tourEyebrow">OPEN WORLD FIELD GUIDE</span><span class="tourCount"></span></div><h2 class="tourTitle"></h2><p class="tourCopy"></p><div class="tourBar"><i></i></div><div class="tourActions"><button type="button" class="tourSkip">Skip tour</button><span><button type="button" class="tourBack">Back</button><button type="button" class="tourNext">Next</button></span></div></div>`;
+  wrap.innerHTML = `<div class="tourCard"><div class="tourTop"><span class="tourEyebrow">${mode === "update" ? "WHAT'S NEW IN UPDATE 50" : "OPEN WORLD FIELD GUIDE"}</span><span class="tourCount"></span></div><h2 class="tourTitle"></h2><p class="tourCopy"></p><div class="tourBar"><i></i></div><div class="tourActions"><button type="button" class="tourSkip">Skip tour</button><span><button type="button" class="tourBack">Back</button><button type="button" class="tourNext">Next</button></span></div></div>`;
   document.body.appendChild(wrap);
   const $q = (s) => wrap.querySelector(s);
   const render = () => {
-    const st = TOUR_STOPS[tour.i], n = TOUR_STOPS.length;
+    const st = tour.stops[tour.i], n = tour.stops.length;
     $q(".tourCount").textContent = `${tour.i + 1} / ${n}`;
     $q(".tourTitle").textContent = st.title; $q(".tourCopy").innerHTML = st.copy;
     $q(".tourBar i").style.width = `${((tour.i + 1) / n) * 100}%`;
@@ -811,11 +941,11 @@ function showTutorial(force = false) {
     tour.stopAt = performance.now();
   };
   const finish = () => {
-    try { localStorage.setItem("ow-tutorial-v3", "done"); } catch {}
+    try { localStorage.setItem("ow-tutorial-v3", "done"); } catch {} // the update tour counts too: no full tutorial on top of it later
     send({ t: "tutorial", on: false });
     tour.active = false; tour.suspended = false; tour.el = null; wrap.remove(); keys.clear(); last = performance.now();
   };
-  tour.next = () => { if (tour.i === TOUR_STOPS.length - 1) finish(); else { tour.i++; render(); } };
+  tour.next = () => { if (tour.i === tour.stops.length - 1) finish(); else { tour.i++; render(); } };
   tour.back = () => { if (tour.i > 0) { tour.i--; render(); } };
   tour.finish = finish;
   $q(".tourNext").addEventListener("click", tour.next); $q(".tourBack").addEventListener("click", tour.back); $q(".tourSkip").addEventListener("click", finish);
@@ -825,6 +955,7 @@ function showTutorial(force = false) {
 powerShop.setActionHandler((msg) => send(msg));
 powerShop.onClose(() => { send({ t: "powerShop", on: false }); keys.clear(); last = performance.now(); });
 social.on("close", () => { send({ t: "tradingShop", on: false }); keys.clear(); last = performance.now(); });
+social.on("preview", (kind) => previewCinema(kind)); // admin: test a cinematic on this screen only
 
 
 // ---- level unlocks (the server enforces these too) ------------------------------------
@@ -904,11 +1035,14 @@ window.addEventListener("keydown", (e) => { // Enter opens the chat box from the
 applyLocks();
 let nameCol = "#fff";
 function handle(m) {
+  if (sea.handle(m)) return; // v50 sea / island / You messages
+  if (quests.handle(m)) return; // v50 quests
   switch (m.t) {
     case "welcome":
-      if (m.ver !== WORLD_VERSION) return die("The game was updated. Refresh the page to continue.");
+      if (m.ver !== WORLD_VERSION || (m.build !== undefined && m.build !== GAME_BUILD)) return updateMismatch(Number(m.build) || 0, Number(m.ver) || 0);
       me.id = m.id; me.x = me.px = m.x; me.y = me.py = m.y; me.hp = m.hp; me.maxHp = m.maxHp;
-      me.dead = false; me.statePending = !!m.stateLoading; me.arenaLock = null; me.activeEliteLairs = new Set(); deathInfo = null; $("deathScreen").hidden = true;
+      me.dead = false; me.ghost = false; me.statePending = !!m.stateLoading; me.arenaLock = null; me.activeEliteLairs = new Set(); deathInfo = null; $("deathScreen").hidden = true;
+      setReleased(!!m.sea);
       shop.closeShop(); // a fresh connection starts outside the shop
       powerShop.close(); powerShop.closeTrader();
       social.close();
@@ -918,7 +1052,9 @@ function handle(m) {
       ready = true; retry = 0;
       setStatus("Online", true);
       banner("");
-      setTimeout(() => showTutorial(false), 400);
+      // Wait for the saved stats to decide: a returning player gets What's New and then the update tour,
+      // a new player gets the full tutorial. If stats never arrive, fall back to the tutorial check.
+      introDecided = false; clearTimeout(introTimer); introTimer = setTimeout(() => { if (!introDecided) { introDecided = true; showTutorial(false); } }, 8000);
       break;
     case "s": onSnapshot(m); break;
     case "adminInfo": case "admState": case "admList": case "admError": admin.onMessage(m); break;
@@ -933,8 +1069,8 @@ function handle(m) {
       me.statePending = false; me.dead = false; break;
     case "death":
       if (tour.active && tour.el) { tour.suspended = true; tour.el.style.display = "none"; }
-      me.dead = true; me.statePending = false; me.hp = 0; me.arenaLock = null; deathInfo = m;
-      pending = []; outbox = []; keys.clear(); wantAtk = 0;
+      me.dead = true; me.ghost = true; me.statePending = false; me.hp = 0; me.arenaLock = null; deathInfo = m;
+      pending = []; outbox = []; keys.clear(); wantAtk = 0; sea.closePanel();
       shop.closeShop(); powerShop.close(); powerShop.closeTrader(); social.close(); closeTokenCaveShop();
       $("deathScreen").hidden = false; updateRespawnScreen();
       break;
@@ -946,7 +1082,7 @@ function handle(m) {
       break;
     case "respawned":
       if (tour.active && tour.el) { tour.suspended = false; tour.el.style.display = ""; tour.stopAt = performance.now(); }
-      me.dead = false; me.statePending = false; me.x = me.px = m.x; me.y = me.py = m.y; me.hp = m.hp; me.maxHp = m.maxHp; me.arenaLock = null;
+      me.dead = false; me.ghost = false; me.statePending = false; me.x = me.px = m.x; me.y = me.py = m.y; me.hp = m.hp; me.maxHp = m.maxHp; me.arenaLock = null;
       me.pvpSpawnProtectedMs = Math.max(0, Number(m.pvpProtectMs) || 10_000); me.npcSpawnSafe = m.npcSpawnSafe !== false;
       deathInfo = null; $("deathScreen").hidden = true; pending = []; outbox = []; keys.clear(); resetCombat();
       banner("");
@@ -956,14 +1092,20 @@ function handle(m) {
     case "statsUnavailable":
       banner(m.m || "Saved Open World progression is temporarily unavailable. Movement remains enabled; purchases and point rewards are paused until it reconnects.");
       break;
+    case "whatsNew": { // the update was just released while you were online: after the sea-reveal film
+      const waitFilm = () => { if (sea.isRevealing?.()) setTimeout(waitFilm, 400); else showWhatsNew(); };
+      setTimeout(waitFilm, 600); break;
+    }
     case "statsReady":
-      if (m.whatsNew) showWhatsNew();
+      if (!introDecided) { introDecided = true; clearTimeout(introTimer); if (m.whatsNew) showWhatsNew(); else setTimeout(() => showTutorial(false), 400); }
+      else if (m.whatsNew) showWhatsNew();
       banner(m.localOnly ? "Cloud saving is temporarily unavailable. Your local Open World save is active and will sync when Firebase returns." : "");
       break;
     case "statsLocalOnly":
       banner(m.m || "Cloud saving is temporarily unavailable. Your Open World progress is being kept in the durable game save.");
       break;
-    case "crownCeremony": showCrownCeremony(m); break;
+    case "crownCeremony": showCrownCeremony(m); break; // (before the v50 release)
+    case "cinema": queueCinema(m); break;           // v50 cinematics: crown, bosses, token items, the release
     case "statsCloudSynced":
       banner("");
       break;
@@ -971,6 +1113,7 @@ function handle(m) {
       const was = stats ? levelOf(stats.xp) : null;
       stats = { points: m.points, xp: m.xp, power: m.power || { upgrades: {}, unlocked: [], equipped: [null, null], bindings: ["KeyR", "KeyT"], shiftEquipped: null } };
       if (m.maxHp) me.maxHp = m.maxHp;
+      quests.onStats(m.power?.quest);
       me.speedScale = Math.min(2.5, 1 + statUpgradePower("speed") * 0.02)
         * (stats.power?.permanent?.includes("godComplex") ? 2 : 1)
         * ((Number(stats.power?.theOneUntil) || 0) > Date.now() ? 3 : 1);
@@ -1009,8 +1152,14 @@ function handle(m) {
         cubeDrops = [];
         globalTrader = null;
       }
+      if (m.on && m.caches) caveUi.setCacheState(m.caches);
       closeKeeperDialogue();
       closeTokenCaveShop();
+      break;
+    }
+    case "caveCache": { // v50: a relic cache was opened
+      caveUi.setCacheState({ ...(caveUi.cacheState?.() || {}), [m.id]: m.until });
+      const toast = $("toast"); if (toast && m.m) { toast.textContent = m.m; toast.hidden = false; clearTimeout(toast._caveT); toast._caveT = setTimeout(() => { toast.hidden = true; }, 4000); }
       break;
     }
     case "packRoll": powerShop.showPackRoll(m.pack, m.reward, !!m.premium); break;
@@ -1031,8 +1180,8 @@ function updateRespawnScreen() {
   const button = $("respawnPayBtn");
   if (optionCBlocked) {
     $("respawnBalance").textContent = deathInfo.optionCStatusAvailable === false
-      ? "Option C status unavailable — paid respawn is paused for safety."
-      : "Option C is ON — paid Clap Catch-point respawn is paused.";
+      ? "Option C status unavailable, so paid respawn is paused for now."
+      : "Option C is ON. Paid Clap Catch-point respawn is paused.";
     button.disabled = true;
     button.textContent = "Paid respawn paused · Option C";
     $("respawnMessage").textContent = `Wait ${remaining} seconds for your free respawn. No Clap Catch points will be deducted.`;
@@ -1101,6 +1250,7 @@ function onSnapshot(m) {
   if (!globalTrader && powerShop.isTraderOpen()) powerShop.closeTrader();
 
   admin.onSnapshot(m);
+  sea.onSnapshot(m, me);
   // reconcile my own player
   const ox = me.x, oy = me.y;
   me.x = m.me[0]; me.y = m.me[1];
@@ -1118,7 +1268,7 @@ function onSnapshot(m) {
     toast.hidden = false; clearTimeout(handle.arenaToast); handle.arenaToast = setTimeout(() => { toast.hidden = true; }, 6500);
   }
   if (Array.isArray(m.dead) && m.dead.length >= 2) {
-    me.dead = true;
+    me.dead = true; me.ghost = true;
     if (!deathInfo || Number(deathInfo.diedAt) !== Number(m.dead[0])) deathInfo = { diedAt: m.dead[0], freeAt: m.dead[1], fee: 100, linked: false, ccPoints: null };
     $("deathScreen").hidden = false; updateRespawnScreen();
   }
@@ -1129,7 +1279,7 @@ function onSnapshot(m) {
   if (m.ack >= atkSeq.a2) cd.a2 = now + (m.me[6] || 0);
   if (m.ack >= atkSeq.shift) cd.shift = now + (m.me[9] || 0);
   while (pending.length && pending[0].seq <= m.ack) pending.shift();
-  if (admin.active) pending.length = 0; // the server owns a flying/possessing admin: no local prediction
+  if (admin.active || sea.aboard) pending.length = 0; // the server owns a flying admin and a ship's crew: no local prediction
   for (const inp of pending) {
     if (Number.isFinite(inp.fx) && Number.isFinite(inp.fy)) { me.fx = inp.fx; me.fy = inp.fy; }
     moveStep(world, me, inp.dx, inp.dy);
@@ -1161,6 +1311,7 @@ function onSnapshot(m) {
   // Server-authored effects: sword attacks, hits, Fireballs, Lightning and Shield blocks.
   if (m.ev) {
     for (const ev of m.ev) {
+      if (sea.onEvent(ev, m.st)) continue; // v50 sea / You events
       const k = ev[0], id = ev[1];
       if (k === EV_HIT) { hitAt.set(id, m.st); effects.push({ k, id, dmg: ev[2], t0: m.st }); }
       else if (k === EV_WIND) effects.push({ k, id, t0: m.st, which: ev[2], fx: ev[3], fy: ev[4], range: ev[5], angle: ev[6] });
@@ -1171,7 +1322,7 @@ function onSnapshot(m) {
         }
       }
       else if (k === EV_SWING) effects.push({ k, id, t0: m.st, x: ev[2], y: ev[3], fx: ev[4], fy: ev[5], range: ev[6], angle: ev[7] });
-      else if (k === EV_FIREBALL || k === EV_SWORD_THROW) effects.push({ k, id, t0: m.st, x: ev[2], y: ev[3], fx: ev[4], fy: ev[5], range: ev[6] });
+      else if (k === EV_FIREBALL || k === EV_SWORD_THROW) effects.push({ k, id, t0: m.st, x: ev[2], y: ev[3], fx: ev[4], fy: ev[5], range: ev[6], kind: ev[7] || 0 });
       else if (k === EV_LIGHTNING) effects.push({ k, id: ev[2], caster: id, t0: m.st, x: ev[3], y: ev[4] });
       else if (k === EV_SHIELD) effects.push({ k, id, t0: m.st, x: ev[2], y: ev[3], duration: ev[4] });
       else if (k === EV_BLOCK) effects.push({ k, id, t0: m.st, x: ev[2], y: ev[3] });
@@ -1231,7 +1382,18 @@ function simStep() {
   me.px = me.x; me.py = me.y;
   if (tour.active) { wantAtk = 0; return; } // hold still during the tutorial
   if (performance.now() < crownWatchUntil) { wantAtk = 0; return; } // the Crown ceremony freezes everyone, exactly like the server
-  if (!ready || me.dead || me.statePending || shop.isOpen() || powerShop.isOpen() || powerShop.isTraderOpen() || social.isOpen()) { wantAtk = 0; return; }
+  if (!ready || me.statePending || shop.isOpen() || powerShop.isOpen() || powerShop.isTraderOpen() || social.isOpen() || sea.isOpen() || quests.isOpen()) { wantAtk = 0; return; }
+  if (me.dead && !world.seaOpen) { wantAtk = 0; return; } // before the v50 release a downed player just waits
+  if (me.dead) { // v50: a downed player is a ghost that can drift around (predicted with the same movement code)
+    wantAtk = 0;
+    const [gdx, gdy] = readDir();
+    if (!gdx && !gdy) return;
+    seq++; me.ghost = true;
+    moveStep(world, me, gdx, gdy);
+    pending.push({ seq, dx: gdx, dy: gdy, fx: me.fx, fy: me.fy }); if (pending.length > 300) pending.shift();
+    outbox.push([seq, gdx, gdy, 0, me.fx, me.fy]);
+    return;
+  }
   const [dx, dy] = readDir();
   const [aimX, aimY] = readAim();
   let atk = wantAtk;
@@ -1246,7 +1408,7 @@ function simStep() {
   seq++;
   me.fx = aimX; me.fy = aimY;
   const oldArenaLock = me.arenaLock;
-  const adminOn = admin.active;
+  const adminOn = admin.active || !!sea.aboard; // aboard a ship the server moves you (no local prediction)
   if (!adminOn) moveStep(world, me, dx, dy);
   if (!oldArenaLock && me.arenaLock) {
     const lair = ELITE_LAIRS.find((item) => item.id === me.arenaLock);
@@ -1307,7 +1469,9 @@ const solid = (tx, ty, t) => tx >= 0 && ty >= 0 && tx < MAP_W && ty < MAP_H && t
 function drawGround(tx, ty, target = ctx) {
   const g = target;
   const i = ty * MAP_W + tx, t = tiles[i], v = variant[i];
+  if (t >= T.WATER && sea.drawGroundTile(g, tiles, tx, ty, t, v)) return; // v50 sea tiles
   const x = tx * TILE, y = ty * TILE, s = TILE + 1; // +1 hides hairline seams between tiles
+  if (t >= T.CAVE_FLOOR && caveUi.drawCaveTile(g, t, v, x, y, tx, ty)) return; // v50: region-tinted Caverns
   if (t === T.GRASS || t === T.TREE || t === T.ROCK) {
     g.fillStyle = GRASS[t === T.GRASS ? v : 0];
     g.fillRect(x, y, s, s);
@@ -1621,6 +1785,46 @@ function drawCrownMark(x, y, now) {
   ctx.restore();
 }
 
+// v50 cinematics. The server freezes everyone watching for the same window and nobody watching can be hurt;
+// skipping ends our part of it (and our protection). Several in a row play one after another.
+let cinemaRun = null;
+const cinemaQueue = [], cinemaAfter = [];
+function cinemaBusy() { return !!cinemaRun || cinemaQueue.length > 0; }
+function afterCinema(fn) { if (cinemaBusy()) cinemaAfter.push(fn); else fn(); }
+function queueCinema(m) {
+  const looks = [m.king, m.killer, m.who, ...(Array.isArray(m.team) ? m.team : [])].filter(Boolean).map((x) => x.look?.s || "");
+  if (looks.some((id) => /^creator_|^og_/.test(id))) shop.ensurePictures();
+  const ms = Math.max(1000, Math.min(60000, Number(m.ms) || 10000)) + (m.kind === "release" ? RELEASE_REVEAL_MS : 0);
+  crownWatchUntil = Math.max(crownWatchUntil, performance.now() + ms); wantAtk = 0; keys.clear();
+  cinemaQueue.push(m);
+  if (!cinemaRun) nextCinema();
+}
+function nextCinema() {
+  const m = cinemaQueue.shift();
+  if (!m) { cinemaRun = null; for (const fn of cinemaAfter.splice(0)) { try { fn(); } catch {} } return; }
+  cinemaRun = startCinema({
+    spec: m, speed: Number(window.__cineSpeed) || 1,
+    onSkip: () => { send({ t: "crownSkip" }); crownWatchUntil = 0; cinemaQueue.length = 0; }, // skipping gives up the protection for the rest too
+    onDone: () => { cinemaRun = null; keys.clear(); nextCinema(); },
+  });
+}
+
+// Admin test of a cinematic: this screen only, no server involvement (nobody is frozen or protected).
+// Stars you; the other parts are filled from players near you, or stand-ins if you're alone.
+let previewRun = null;
+function previewCinema(kind) {
+  if (previewRun || cinemaBusy()) return;
+  const meActor = { name: myName(), hue: 205, look: shop.myLook() };
+  const others = [...remote.values()].filter((e) => !e.enemy && e.name).slice(0, 7).map((e) => ({ name: e.name, hue: e.hue, look: e.look }));
+  const fill = ["Kai", "Mira", "Jax", "Noor"].map((name, i) => ({ name, hue: 40 + i * 70, look: { s: "default", a: {} } }));
+  const crew = [meActor, ...(others.length ? others : fill)];
+  const kings = others[0] || fill[0];
+  const spec = { kind, team: crew, more: 0, king: kings, killer: meActor, who: meActor, prev: kind === "dictator" || kind === "swordOfDeath" ? kings.name : null };
+  if (/^creator_|^og_/.test(meActor.look?.s || "")) shop.ensurePictures();
+  previewRun = startCinema({ spec, speed: Number(window.__cineSpeed) || 1, onSkip: () => {}, onDone: () => { previewRun = null; } });
+  if (!previewRun.skippable) { const lock = document.querySelector("#cinema .cineLock"); if (lock) { lock.outerHTML = `<button type="button" class="cineSkip">Stop test</button>`; document.querySelector("#cinema .cineSkip")?.addEventListener("click", () => previewRun?.stop()); } }
+}
+
 // The Crown ceremony. The server freezes everyone for the same window; Skip (or Esc) ends our part of it.
 function showCrownCeremony(m) {
   const el = $("crownCeremony"); if (!el) return;
@@ -1647,7 +1851,7 @@ function drawPlayer(x, y, name, hue, hp, maxHp, isMe, fx, fy, flash, look, now, 
   const eliteAlly = kind === "minion" && / Ally$/.test(name);
   const eliteBaseName = eliteAlly ? name.replace(/ Ally$/, "") : name;
   const eliteScale = kind === "elite" || eliteAlly ? ({ Ravager: 1.48, Spellguard: 1.48, Veteran: 1.50, Windrunner: 1.38, Stonebreaker: 1.90 }[eliteBaseName] || 1.4) : 1;
-  const R = kind === "theOne" ? RADIUS * 2 : kind === "megaBoss" ? RADIUS * 3.2 : kind === "boss" ? RADIUS * 1.9 : kind === "elite" || eliteAlly ? RADIUS * eliteScale : kind === "apostle" ? RADIUS * 1.28 : kind === "bobKid" ? RADIUS * 0.8 : RADIUS;
+  const R = kind === "theOne" ? RADIUS * 2 : kind === "megaBoss" ? RADIUS * 3.2 : kind === "caveBoss" && caveRevamped() ? RADIUS * 2.3 : kind === "cave" && caveRevamped() ? RADIUS * caveUi.caveScale(name) : kind === "boss" ? RADIUS * 1.9 : kind === "elite" || eliteAlly ? RADIUS * eliteScale : kind === "apostle" ? RADIUS * 1.28 : kind === "bobKid" ? RADIUS * 0.8 : RADIUS;
   if (kind === "theOne") { ctx.save(); ctx.globalAlpha=.34+Math.sin((now||0)/100)*.1; ctx.fillStyle="#ffe98a"; circle(x,y,R*2.15); ctx.globalAlpha=.95; ctx.strokeStyle="#fff7c2"; ctx.lineWidth=3; ctx.beginPath(); ctx.arc(x,y,R*1.65,0,Math.PI*2); ctx.stroke(); ctx.restore(); }
   else if(kind === "tokenShopkeeper"){ctx.save();ctx.globalAlpha=.28+Math.sin((now||0)/260)*.08;ctx.fillStyle="#8de0a5";circle(x,y,R+13);ctx.globalAlpha=.9;ctx.strokeStyle="#d8ffe0";ctx.lineWidth=2;ctx.beginPath();ctx.arc(x,y,R+11,0,Math.PI*2);ctx.stroke();ctx.restore();}
   if (spawnProtected && kind === "player") {
@@ -1666,9 +1870,10 @@ function drawPlayer(x, y, name, hue, hp, maxHp, isMe, fx, fy, flash, look, now, 
     if (phase >= 2) { ctx.globalAlpha = 0.8; ctx.strokeStyle = `hsl(${hue} 100% 82%)`; ctx.lineWidth = 3; ctx.setLineDash([7, 4]); ctx.beginPath(); ctx.arc(x, y, R + 13 + Math.sin((now || 0) / 100) * 2, 0, Math.PI * 2); ctx.stroke(); }
     ctx.restore();
   }
+  if ((kind === "cave" || kind === "caveBoss") && caveRevamped()) caveUi.drawCaveAura(ctx, x, y, name, R, hue, now || 0, phase);
   ctx.fillStyle = "rgba(0,0,0,.22)"; ctx.fillRect(x - R, y + R - 2, 2 * R, 6);
   if (kind === "elite" || eliteAlly) drawEliteArt(x, y, eliteBaseName, R, fx, fy, now || 0);
-  else if (kind === "minion") {
+  else if (kind === "minion" && !String(name).startsWith("Echo of ")) {
     ctx.save(); ctx.translate(x, y);
     const pulse = 1 + Math.sin((now || 0) / 115) * 0.06;
     ctx.globalAlpha = 0.25; ctx.fillStyle = `hsl(${hue} 95% 70%)`; circle(0, 0, R * 1.65 * pulse); ctx.globalAlpha = 1;
@@ -1683,7 +1888,10 @@ function drawPlayer(x, y, name, hue, hp, maxHp, isMe, fx, fy, flash, look, now, 
       ctx.fillStyle = "#f5eaff"; circle(0, 0, 3.5);
     }
     ctx.restore();
-  } else drawLook(ctx, look, x - R, y - R, 2 * R, `hsl(${hue} 70% 55%)`, now || 0);
+  } else {
+    drawLook(ctx, look, x - R, y - R, 2 * R, `hsl(${hue} 70% 55%)`, now || 0);
+    if (kind === "minion") { ctx.fillStyle = "rgba(57,217,138,.32)"; ctx.fillRect(x - R, y - R, 2 * R, 2 * R); } // v50: an Echo made by You
+  }
   if (flash > 0) { ctx.fillStyle = `rgba(255,40,40,${0.75 * flash})`; ctx.fillRect(x - R, y - R, 2 * R, 2 * R); }
   ctx.lineWidth = isMe ? 2.5 : 1.5;
   ctx.lineJoin = "miter";
@@ -1695,6 +1903,7 @@ function drawPlayer(x, y, name, hue, hp, maxHp, isMe, fx, fy, flash, look, now, 
   for (const side of [-1, 1]) {
     ctx.fillRect(x + ux * 5 - uy * 4.5 * side - 1.8, y + uy * 5 + ux * 4.5 * side - 1.8, 3.6, 3.6);
   }
+  if ((kind === "cave" || kind === "caveBoss") && caveRevamped()) caveUi.drawCaveCreature(ctx, x, y, name, R, hue, now || 0, phase, ux, uy); // v50: each cave enemy looks like what it is
 
   // Bob and Bob's Kid are friendly NPCs: no health bar, just a clear name plate above their heads
   if (kind === "bob" || kind === "bobKid") {
@@ -1703,7 +1912,7 @@ function drawPlayer(x, y, name, hue, hp, maxHp, isMe, fx, fy, flash, look, now, 
   }
 
   // health bar above the head
-  const bw = kind === "megaBoss" ? 120 : kind === "boss" ? 88 : kind === "elite" ? 68 : kind === "apostle" ? 52 : 40, bh = kind === "boss" || kind === "megaBoss" || kind === "elite" ? 10 : 8, bx = x - bw / 2, by = y - R - (kind === "boss" || kind === "megaBoss" ? 30 : kind === "elite" ? 24 : 18);
+  const bw = kind === "megaBoss" ? 120 : kind === "boss" || kind === "caveBoss" ? 88 : kind === "elite" ? 68 : kind === "apostle" ? 52 : 40, bh = kind === "boss" || kind === "megaBoss" || kind === "elite" ? 10 : 8, bx = x - bw / 2, by = y - R - (kind === "boss" || kind === "megaBoss" ? 30 : kind === "elite" ? 24 : 18);
   hp = Math.max(0, Math.min(hp, maxHp)); // never show more than the maximum, e.g. 33/20
   const ratio = Math.max(0, Math.min(1, hp / maxHp));
   ctx.fillStyle = "rgba(0,0,0,.7)"; ctx.fillRect(bx - 1.5, by - 1.5, bw + 3, bh + 3);
@@ -1809,6 +2018,7 @@ function drawEffects(st, rt, rx, ry) {
       const distance = Math.min(f.range, age * 0.42);
       const px = f.x + f.fx * distance, py = f.y + f.fy * distance;
       const spin = age / 55, ang = Math.atan2(f.fy, f.fx) + spin;
+      if (f.kind === 1) { caveUi.drawShard(ctx, px, py, Math.atan2(f.fy, f.fx)); continue; } // a Crystal Crawler's shard
       ctx.save(); ctx.translate(px, py); ctx.rotate(ang);
       ctx.globalAlpha = Math.max(0, 1 - t * 0.25);
       ctx.fillStyle = "rgba(120,255,214,.18)"; circle(0, 0, 16);
@@ -1902,6 +2112,7 @@ function drawEffects(st, rt, rx, ry) {
       ctx.save(); ctx.globalAlpha = 1 - t; ctx.strokeStyle = "#9cf4ff"; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.arc(px, py, 12 + 18 * t, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
     } else if (f.k === EV_ELITE_CAST) {
+      if (caveUi.drawCaveCast(ctx, f, t, age)) continue; // v50 Caverns moves
       const colors = { crusher: "#ff5948", stormcaller: "#c18aff", duelist: "#ffd27a", afterimage: "#73f4ff", earthshatter: "#d6a16a", worldbreaker: "#ffcf57" };
       const color = colors[f.type] || "#ffffff";
       ctx.save(); ctx.globalAlpha = 0.2 + 0.65 * t; ctx.strokeStyle = color; ctx.fillStyle = `${color}22`; ctx.lineWidth = 4;
@@ -1941,7 +2152,7 @@ function drawEffects(st, rt, rx, ry) {
       }
       ctx.restore();
     } else if (f.k === EV_ELITE_IMPACT) {
-      const colors = { 1: "#ff5748", 2: "#c18aff", 3: "#ffd27a", 4: "#73f4ff", 5: "#d6a16a", 6: "#92faff", 7: "#ffcf57", 8: "#fff0a0" };
+      const colors = { 1: "#ff5748", 2: "#c18aff", 3: "#ffd27a", 4: "#73f4ff", 5: "#d6a16a", 6: "#92faff", 7: "#ffcf57", 8: "#fff0a0", ...caveUi.CAVE_IMPACT_COLORS };
       const color = colors[f.type] || "#ffffff", radius = f.radius || 100;
       ctx.save(); ctx.globalAlpha = 0.85 * (1 - t); ctx.strokeStyle = color; ctx.fillStyle = `${color}22`; ctx.lineWidth = 5;
       const expansion = radius * (0.25 + 0.75 * t);
@@ -1952,7 +2163,7 @@ function drawEffects(st, rt, rx, ry) {
       ctx.save(); ctx.globalAlpha = Math.min(1, (1 - t) * 1.6); ctx.strokeStyle = "#ffe7a0"; ctx.lineWidth = 6;
       const radius = 38 + 150 * t; ctx.beginPath(); ctx.arc(f.x, f.y, radius, 0, Math.PI * 2); ctx.stroke();
       ctx.fillStyle = "#fff2bd"; ctx.textAlign = "center"; ctx.font = "900 20px Outfit, system-ui, sans-serif";
-      ctx.strokeStyle = "rgba(20,12,5,.9)"; ctx.lineWidth = 4; ctx.strokeText(`${f.name || "ELITE"} · PHASE II`, f.x, f.y - 78 - 24 * t); ctx.fillText(`${f.name || "ELITE"} · PHASE II`, f.x, f.y - 78 - 24 * t); ctx.restore();
+      ctx.strokeStyle = "rgba(20,12,5,.9)"; ctx.lineWidth = 4; ctx.strokeText(`${f.name || "ELITE"} · PHASE ${f.phase >= 3 ? "III" : "II"}`, f.x, f.y - 78 - 24 * t); ctx.fillText(`${f.name || "ELITE"} · PHASE ${f.phase >= 3 ? "III" : "II"}`, f.x, f.y - 78 - 24 * t); ctx.restore();
     } else if (f.k === EV_ELITE_SUMMON) {
       ctx.save(); ctx.globalAlpha = 1 - t; ctx.strokeStyle = `hsl(${f.hue || 280} 95% 78%)`; ctx.lineWidth = 4;
       const radius = 12 + 48 * t; ctx.beginPath(); ctx.arc(f.x, f.y, radius, 0, Math.PI * 2); ctx.stroke();
@@ -2015,7 +2226,8 @@ function render(now, alpha) {
   const S = s * dpr;
   const vw = cssW / s, vh = cssH / s;
   const inCaveMap = insideTokenCave(me.x, me.y);
-  const mapBounds = inCaveMap ? CAVE_MAP : { x0: 0, y0: 0, w: MAIN_MAP_W + 10, h: MAP_H };
+  // v50: the camera stays on the island until the sea is revealed, then the whole sea is in bounds.
+  const mapBounds = inCaveMap ? CAVE_MAP : world.seaOpen ? SEA : ISLAND;
   const mapLeft = mapBounds.x0 * TILE, mapTop = mapBounds.y0 * TILE;
   const mapWidth = mapBounds.w * TILE, mapHeight = mapBounds.h * TILE;
   const mapRight = mapLeft + mapWidth, mapBottom = mapTop + mapHeight;
@@ -2026,6 +2238,9 @@ function render(now, alpha) {
   if (admin.mode === 2 && clockOffset !== null) { // possessing: follow the body exactly as everybody else sees it
     const body = remote.get(admin.bodyId);
     if (body) { const [bx, by] = samplePos(body, now + clockOffset - INTERP_MS); rx = bx; ry = by; }
+  }
+  if (sea.aboard && clockOffset !== null) { // aboard: ride the ship at the same smoothed time the ship is drawn at
+    const pos = sea.aboardRenderPos(now + clockOffset - INTERP_MS); if (pos) { rx = pos[0]; ry = pos[1]; }
   }
 
   let cx = vw >= mapWidth ? mapLeft + mapWidth / 2 : Math.min(Math.max(rx, mapLeft + vw / 2), mapRight - vw / 2);
@@ -2058,8 +2273,10 @@ function render(now, alpha) {
       ctx.drawImage(getGroundChunk(cx, cy), cx * GROUND_CHUNK_PX, cy * GROUND_CHUNK_PX);
     }
   }
+  if (world.seaOpen && !inCaveMap) sea.drawWaves(ctx, tiles, now, x0, y0, x1, y1);
   for (const d of activeDomains) { ctx.save(); ctx.fillStyle="rgba(105,70,190,.12)"; ctx.strokeStyle="rgba(190,155,255,.95)"; ctx.lineWidth=4; ctx.beginPath(); ctx.arc(d[0],d[1],d[2],0,Math.PI*2); ctx.fill(); ctx.stroke(); ctx.restore(); }
   drawEliteArenaDecorations(now, left, top, vw, vh);
+  if (!inCaveMap) sea.drawDecor(ctx, now, left, top, vw, vh);
 
   if (SHOP.x0 * TILE < left + vw + 100 && (SHOP.x0 + SHOP.w) * TILE > left - 100 && SHOP.y0 * TILE < top + vh + 60 && (SHOP.doorTy + 1) * TILE > top - 60) drawShopSign(now);
   if (POWER_HUB.x0 * TILE < left + vw + 100 && (POWER_HUB.x0 + POWER_HUB.w) * TILE > left - 100 && POWER_HUB.y0 * TILE < top + vh + 60 && (POWER_HUB.doorTy + 1) * TILE > top - 60) drawPowerSign(now);
@@ -2092,18 +2309,32 @@ function render(now, alpha) {
     }
   }
   ents.sort((a, b) => a.y - b.y);
+  if (clockOffset !== null && !inCaveMap && world.seaOpen) sea.drawShips(ctx, rt, now, left, top, vw, vh); // hulls under their crews
   let ei = 0;
   if (!inCaveMap && TOKEN_CAVE.centerX < left + vw && TOKEN_CAVE.centerX > left && TOKEN_CAVE.centerY < top + vh && TOKEN_CAVE.centerY > top) drawEldritchCaveEntrance(now);
-  if (inCaveMap && CAVE_MAP.keeperX < left+vw && CAVE_MAP.keeperX > left && CAVE_MAP.keeperY < top+vh && CAVE_MAP.keeperY > top) { drawPlayer(CAVE_MAP.keeperX,CAVE_MAP.keeperY-3,"Eldritch Keeper",135,100,100,false,0,1,0,undefined,now,"tokenShopkeeper"); ctx.save(); ctx.fillStyle="#c5f0cc"; ctx.font="bold 13px Outfit,system-ui"; ctx.textAlign="center"; ctx.fillText("KEEPER SANCTUARY",CAVE_MAP.keeperX,CAVE_MAP.keeperY-46); ctx.restore(); }
+  if (inCaveMap && caveRevamped()) { caveUi.drawCaveOverlay(ctx, now, left, top, vw, vh); caveUi.revealCave(left, top, vw, vh, now); caveUi.updateZoneBanner(tiles, variant, me.x, me.y); }
+  else caveUi.updateZoneBanner(tiles, variant, -1e9, -1e9);
+  if (inCaveMap && CAVE_MAP.keeperX < left+vw && CAVE_MAP.keeperX > left && CAVE_MAP.keeperY < top+vh && CAVE_MAP.keeperY > top) { drawPlayer(CAVE_MAP.keeperX,CAVE_MAP.keeperY-3,"Eldritch Keeper",135,100,100,false,0,1,0,undefined,now,"tokenShopkeeper"); }
   const rowStart = Math.max(mapBounds.y0, y0 - 2), rowEnd = Math.min(mapBounds.y0 + mapBounds.h - 1, y1 + 2);
   const adminHoverId = admin.canPick && mouseAim.active ? adminPickAt(mouseAim.x, mouseAim.y) : 0; // v49: enemy under the cursor
   const wantCursor = adminHoverId ? "pointer" : "";
   if (canvas.style.cursor !== wantCursor) canvas.style.cursor = wantCursor;
   const drawEnt = (en) => {
     if (en.me && crownInfo && crownInfo.id && crownInfo.id === me.id) drawCrownMark(en.x, en.y - RADIUS - 34, now);
-    if (en.me) drawPlayer(en.x, en.y, (stats ? `Lv ${levelOf(stats.xp)} ` : "") + myName(), 205, me.hp, me.maxHp, true, me.fx, me.fy, flashOf(me.id, st), shop.myLook(), now, theOneIds.has(me.id)?"theOne":"player", (me.pvpSpawnProtectedMs > 0 || me.npcSpawnSafe));
+    if (en.me) {
+      const ghostMe = me.dead && world.seaOpen;
+      if (ghostMe) { ctx.save(); ctx.globalAlpha = 0.42; } // v50: you're a ghost (nobody else can see you)
+      const crewScale = sea.aboard ? 0.8 : 1;
+      if (crewScale !== 1) { ctx.save(); ctx.translate(en.x, en.y); ctx.scale(crewScale, crewScale); ctx.translate(-en.x, -en.y); }
+      drawPlayer(en.x, en.y, (ghostMe ? "👻 " : "") + (stats ? `Lv ${levelOf(stats.xp)} ` : "") + myName(), me.dead ? 190 : 205, me.dead ? 0 : me.hp, me.maxHp, true, me.fx, me.fy, flashOf(me.id, st), shop.myLook(), now, theOneIds.has(me.id)?"theOne":"player", (me.pvpSpawnProtectedMs > 0 || me.npcSpawnSafe));
+      if (crewScale !== 1) ctx.restore();
+      if (ghostMe) ctx.restore();
+    }
+    else if (en.e.kind === "you") sea.drawYou(ctx, en.x, en.y, en.e.hp, en.e.maxHp, en.fx, en.fy, now, en.e.phase || 1, shop.myLook(), drawLook); // "You" wears YOUR outfit
     else {
       const kind = en.e.kind || "normal";
+      const crew = sea.crewRole(en.id);
+      if (crew) { ctx.save(); ctx.translate(en.x, en.y); ctx.scale(0.8, 0.8); ctx.translate(-en.x, -en.y); }
       nameCol = kind === "boss" || kind === "megaBoss" ? "#ffcf68" : kind === "elite" || kind === "apostle" ? `hsl(${en.e.hue} 85% 78%)` : en.e.enemy ? "#ff8a78" : "#fff";
       const bobY = kind === "bob" ? ((now / 1000) % 2.2 < 0.9 ? Math.abs(Math.sin(((now / 1000) % 2.2) / 0.45 * Math.PI)) * 6 : 0) : 0;
       if (crownInfo && crownInfo.id && crownInfo.id === en.id) drawCrownMark(en.x, en.y - RADIUS - 34, now);
@@ -2119,6 +2350,7 @@ function render(now, alpha) {
       if (en.e.dead && !en.e.enemy) {
         ctx.save(); ctx.fillStyle = "rgba(9,12,19,.35)"; ctx.beginPath(); ctx.arc(en.x, en.y, RADIUS + 7, 0, Math.PI * 2); ctx.fill(); ctx.restore();
       }
+      if (crew) ctx.restore();
       nameCol = "#fff";
     }
   };
@@ -2129,6 +2361,7 @@ function render(now, alpha) {
       if (prop.type === T.TREE) drawTree(px, py, prop.variant);
       else if (prop.type === T.ROCK) drawRock(px, py, prop.variant);
       else if (prop.type === T.ARENA_PILLAR) drawArenaPillar(px, py, prop.variant);
+      else if (prop.type === T.PALM) sea.drawPalm(ctx, px, py, prop.variant, now);
     }
     const rowBottom = (ty + 1) * TILE;
     while (ei < ents.length && ents[ei].y < rowBottom) drawEnt(ents[ei++]);
@@ -2136,6 +2369,7 @@ function render(now, alpha) {
   while (ei < ents.length) drawEnt(ents[ei++]);
 
   if (clockOffset !== null) drawEffects(st, rt, rx, ry);
+  if (clockOffset !== null && !inCaveMap && world.seaOpen) { sea.drawShipLabels(ctx); sea.drawEffects(ctx, rt, now); }
 
   // Elite cubes dropped by defeated champions can be collected by walking over them.
   for (const drop of cubeDrops) {
@@ -2170,6 +2404,8 @@ function render(now, alpha) {
   if (nearBob) $("talkBobBtn").querySelector("span").textContent = bobState === "kid" ? "Talk to Bob's Kid" : "Talk to Bob";
   const nearTrader = ready && !inAnyShop && !!globalTrader && Date.now() < globalTrader.expiresAt && Math.hypot(me.x - globalTrader.x, me.y - globalTrader.y) <= 125;
   $("enterTraderPrompt").hidden = !nearTrader;
+  sea.updatePrompt(me, me.dead, !ready || inAnyShop || sea.isOpen() || tour.active);
+  sea.updateHud(me, now);
 }
 let nearShown = false, nearPowerShown = false, nearTradeShown = false;
 const myName = () => user.displayName || String(user.email || "You").split("@")[0];
@@ -2299,7 +2535,9 @@ window.addEventListener("keydown", (e) => {
     e.preventDefault(); const target=Number($("fullCounterTarget")?.value)||tokenTargetId; send({t:"tokenUse",id,targetId:target}); return;
   }
   if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA")) return;
+  if (sea.isOpen()) { if (e.code === "Escape" || e.code === "KeyF") sea.closePanel(); return; }
   if (powerShop.actionForKey(e.code)) return; // a custom ability binding takes priority over the F door shortcut
+  if (e.code === "KeyF" && sea.pressF()) return; // v50: docks, ships and island stalls
   if (e.code === "KeyF") { if (Math.hypot(me.x-BOB_NPC.x,me.y-BOB_NPC.y)<=125) { openBobDialogue(); return; } const keeperX=CAVE_MAP.keeperX, keeperY=CAVE_MAP.keeperY; if (insideTokenCave(me.x,me.y) && Math.hypot(me.x-keeperX,me.y-keeperY)<=135) { openKeeperDialogue(); return; } const fountain = CITIES.some(c => Math.hypot(me.x - (c.x + 16) * TILE, me.y - (c.y + 16) * TILE) <= 3.5 * TILE); const lair = ELITE_LAIRS.find(l => Math.hypot(me.x - (l.x + .5) * TILE, me.y - (l.y + .5) * TILE) <= 9.5 * TILE); if (fountain) send({ t: "fountain" }); else if (lair) send({ t: "eliteSummon", id: lair.id }); else if (globalTrader && Date.now() < globalTrader.expiresAt && Math.hypot(me.x - globalTrader.x, me.y - globalTrader.y) <= 125) enterGlobalTrader(); else if (nearTradeHubDoor(me.x, me.y)) enterTradingPlaza(); else if (nearPowerHubDoor(me.x, me.y)) enterPowerPlaza(); else if (nearTokenCaveDoor(me.x, me.y)) { if (featureOpen("cave", "The Eldritch Caverns")) send({t:"tokenCave",on:true}); } else if (insideTokenCave(me.x,me.y)) send({t:"tokenCave",on:true}); else enterShop(); }
    else if (e.code === "Escape" && document.getElementById("globalTrader") && !document.getElementById("globalTrader").hidden) powerShop.closeTrader();
    else if (e.code === "Escape" && powerShop.isOpen()) powerShop.close();
@@ -2315,10 +2553,12 @@ const abEls = [[$("abE"), "e", () => weaponCooldownMs(true)], [$ ("abQ"), "q", (
 const abShown = [-1, -1, -1, -1, -1];
 function updateCooldowns(now) {
   powerShop.updateHud();
+  sea.applyItemButtons($); // v50: aboard a ship E / Q / R become your role's items
   abEls.forEach(([el, k, getTotal], i) => {
     if (el.hidden) return;
-    const total = Math.max(1, getTotal());
-    const left = ready ? Math.max(0, cd[k] - now) : 0;
+    const item = sea.aboard && i <= 2 ? sea.itemCooldown(i, now) : null; // v50: aboard, the buttons show item cooldowns
+    const total = item ? item.total : Math.max(1, getTotal());
+    const left = item ? item.left : ready ? Math.max(0, cd[k] - now) : 0;
     const pct = Math.round(Math.min(1, left / total) * 100);
     if (pct === abShown[i]) return;
     abShown[i] = pct;
