@@ -326,8 +326,8 @@ label.check { flex-direction: row; align-items: flex-start; gap: 8px; color: var
 @media (max-width: 480px) { .ccLine { font-size: 17px; } .ccNew { font-size: 23px; } .ccCrown svg { width: 120px; height: 80px; } }
 
 /* What's New page: shown once to returning players. */
-#whatsNew[hidden] { display: none !important; }
-#whatsNew { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 18px; background: rgba(5,8,14,.72); backdrop-filter: blur(3px); }
+#whatsNew[hidden], #whatsNewMurk[hidden] { display: none !important; }
+#whatsNew, #whatsNewMurk { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 18px; background: rgba(5,8,14,.72); backdrop-filter: blur(3px); }
 .wnCard { width: min(520px, 100%); max-height: min(86vh, 720px); display: flex; flex-direction: column; padding: 24px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); color: var(--text); box-shadow: 0 18px 70px rgba(0,0,0,.55); }
 .wnEyebrow { margin: 0; color: var(--lantern); font-size: 10px; font-weight: 900; letter-spacing: .2em; }
 .wnCard h2 { margin: 2px 0 8px; font: 900 28px Outfit, sans-serif; }
@@ -337,9 +337,9 @@ label.check { flex-direction: row; align-items: flex-start; gap: 8px; color: var
 .wnBody h3:first-child { margin-top: 0; }
 .wnBody ul { margin: 0; padding-left: 18px; }
 .wnBody li { margin: 3px 0; }
-#whatsNewClose { width: 100%; min-height: 44px; border: 0; border-radius: 10px; background: var(--lantern); color: #1a1405; font: 800 14px Outfit, sans-serif; cursor: pointer; }
-#whatsNewClose:hover { filter: brightness(1.08); }
-#whatsNewClose:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+#whatsNewClose, #whatsNewMurkClose { width: 100%; min-height: 44px; border: 0; border-radius: 10px; background: var(--lantern); color: #1a1405; font: 800 14px Outfit, sans-serif; cursor: pointer; }
+#whatsNewClose:hover, #whatsNewMurkClose:hover { filter: brightness(1.08); }
+#whatsNewClose:focus-visible, #whatsNewMurkClose:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 @media (max-width: 480px) { .wnCard { padding: 18px 15px; } .wnCard h2 { font-size: 24px; } }
 
 /* Death / respawn screen. The timer is server-persisted, so reconnecting cannot reset it. */

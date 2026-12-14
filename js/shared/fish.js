@@ -401,11 +401,11 @@ export const FISH_BOOK_REWARDS = Object.freeze([
 ]);
 export const FISH_BOOK_COMPLETE = Object.freeze({ points: 50000, xp: 50000, doubloons: 150 });
 
-// ---- v50 Exotic fish: five, rarer than Mythical. They aren't in the fish book; they have their own collection.
+// ---- v50 Exotic fish: six, rarer than Mythical. They aren't in the fish book; they have their own collection.
 // Three can only be hooked on a rod (0.01% of the fish you hook) or taken off a real player who hooked one by
 // sinking them. The other two only turn up in the hold of an NPC fishing boat (0.1% of them carry one), or off a
 // player who already took one that way. Unloading one at a dock pays 10,000 points and 5,000 XP (split between
-// the crew like the rest of the hold); having docked all five pays 100,000 points and 100,000 XP once.
+// the crew like the rest of the hold); having docked all six pays 100,000 points and 100,000 XP once.
 export const EXOTIC_FISH = Object.freeze([
   { id: "megamouth", name: "Starlit Megamouth", emoji: "🦈", from: "rod" },
   { id: "oarfish", name: "Crowned Oarfish", emoji: "🐉", from: "rod" },

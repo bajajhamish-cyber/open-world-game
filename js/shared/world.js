@@ -7,20 +7,30 @@
 
 // Bumped on every release that changes how the server and the page talk. A page with a different build
 // hard-refreshes itself (re-downloading every file past the browser cache) before it plays.
-export const GAME_BUILD = 5033;
+export const GAME_BUILD = 5038;
 export const WORLD_VERSION = 36; // v50: the island now sits in an open sea (hidden until an admin reveals it)
 // ---- levels (from XP) ------------------------------------------------------------
-// Total XP needed to REACH a level: level 1 = 0, level 2 = 200, level 3 = 600, level 4 = 1200, level 5 = 2000...
-// (v50: each level needs 200 more XP than the one before, twice the old curve's 100. Levels are always worked out
-// from XP, so everyone's level was recalculated on the new curve.)
-export const xpForLevel = (L) => 100 * L * (L - 1);
+// Total XP needed to REACH a level. Going from level k to k+1 costs 200 x k, and that cost DOUBLES every 20 levels
+// on top (x2 from level 21, x4 from 41, x8 from 61...). Level 2 = 200, level 3 = 600, level 21 = 42,000,
+// level 41 = 286,000, level 100 = 8,822,000... Levels are always worked out from XP, so everyone's level follows the curve.
+export const LEVEL_STEP_BASE = 200, LEVEL_DOUBLE_EVERY = 20;
+export const levelStepCost = (k) => LEVEL_STEP_BASE * k * 2 ** Math.floor((k - 1) / LEVEL_DOUBLE_EVERY); // k -> k+1
+const XP_TABLE = [0, 0];
+for (let L = 2; L <= 640; L++) XP_TABLE[L] = XP_TABLE[L - 1] + levelStepCost(L - 1);
+export function xpForLevel(L) {
+  L = Math.floor(Number(L) || 0);
+  if (L <= 1) return 0;
+  if (L < XP_TABLE.length) return XP_TABLE[L];
+  let t = XP_TABLE[XP_TABLE.length - 1];
+  for (let k = XP_TABLE.length - 1; k < L; k++) t += levelStepCost(k);
+  return t;
+}
 export function levelOf(xp) {
   const total = Math.max(0, Number(xp) || 0);
-  let level = Math.max(1, Math.floor((1 + Math.sqrt(1 + 0.04 * total)) / 2));
-  // Correct floating-point rounding at exact level boundaries.
-  while (level > 1 && total < xpForLevel(level)) level--;
-  while (total >= xpForLevel(level + 1)) level++;
-  return level;
+  if (total >= XP_TABLE[XP_TABLE.length - 1]) { let L = XP_TABLE.length - 1; while (total >= xpForLevel(L + 1)) L++; return L; }
+  let lo = 1, hi = XP_TABLE.length - 1; // largest L with XP_TABLE[L] <= total
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (XP_TABLE[mid] <= total) lo = mid; else hi = mid - 1; }
+  return lo;
 }
 
 export const WORLD_SEED = 1337;

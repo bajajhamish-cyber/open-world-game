@@ -1185,7 +1185,7 @@ export function createSea(d) {
             html += `<div class="shipRow" title="${esc(def.blurb)}"><canvas data-preview="${s.type}" width="220" height="100"></canvas>
               <div class="meta">${st.renaming === s.id
                 ? `<span class="renameRow"><input data-rename-input maxlength="18" placeholder="Name this ship" value="${esc(s.name || "")}"><button data-rename-save="${s.id}" class="mini">Save</button><button data-rename-cancel class="mini ghostBtn">✕</button></span>`
-                : `<b style="color:${RARITY_COLOR[def.rarity]}">${esc(shipLabel(m.ships, s))} <button class="pen" data-rename="${s.id}" title="Name this ship">✏️</button></b>`}<small>${s.name ? `${esc(def.name)} · ` : ""}${def.rarity === "chest" ? "chest-only" : def.rarity} · hull ${fmt(Math.round(def.hp * (1 + 0.1 * (s.up?.hull || 0))))} · ${def.slots.length} crew${ups ? ` · <span class="pips">${"●".repeat(ups)}</span>` : ""}</small></div>
+                : `<b style="color:${RARITY_COLOR[def.rarity]}">${esc(shipLabel(m.ships, s))} <button class="pen" data-rename="${s.id}" title="Name this ship">✏️</button>${deployed ? "" : `<button class="pen" data-scrap="${s.id}" title="Delete this ship">🗑</button>`}</b>`}<small>${s.name ? `${esc(def.name)} · ` : ""}${def.rarity === "chest" ? "chest-only" : def.rarity} · hull ${fmt(Math.round(def.hp * (1 + 0.1 * (s.up?.hull || 0))))} · ${def.slots.length} crew${ups ? ` · <span class="pips">${"●".repeat(ups)}</span>` : ""}</small></div>
               <button data-deploy="${s.id}" ${m.deployed && !deployed ? `title="Your ship that's out gets called home first"` : ""}>${deployed ? "Bring it here" : "Launch"}</button></div>`;
           }
           html += `</div>`;
@@ -1210,6 +1210,11 @@ export function createSea(d) {
       if (a === "stow" || a === "leave") closePanel();
     }));
     panelEl.querySelectorAll("[data-deploy]").forEach((b) => b.addEventListener("click", () => { d.send({ t: "sea", a: "deploy", inv: b.dataset.deploy }); }));
+    panelEl.querySelectorAll("[data-scrap]").forEach((b) => b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const s = (st.lastPanel?.ships || []).find((x) => x.id === b.dataset.scrap), label = s ? shipLabel(st.lastPanel.ships, s) : "this ship";
+      if (window.confirm(`Delete ${label} for good?\n\nThis can't be undone.`)) d.send({ t: "sea", a: "scrap", inv: b.dataset.scrap });
+    }));
     panelEl.querySelectorAll("[data-rename]").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); st.renaming = b.dataset.rename; renderDockPanel(); const i = panelEl.querySelector("[data-rename-input]"); i?.focus(); i?.select(); }));
     panelEl.querySelector("[data-rename-cancel]")?.addEventListener("click", () => { st.renaming = null; renderDockPanel(); });
     const saveName = () => { const i = panelEl.querySelector("[data-rename-input]"), b = panelEl.querySelector("[data-rename-save]"); if (!i || !b) return; d.send({ t: "sea", a: "name", inv: b.dataset.renameSave, name: i.value }); st.renaming = null; };
@@ -1317,12 +1322,12 @@ export function createSea(d) {
   // Exotic fish: their own collection, not part of the 200-fish book.
   function exoticPageHtml(pw, caught, pages, tierFish) {
     const col = pw.exotics || {}, got = EXOTIC_FISH.filter((f) => col[f.id] > 0).length, c = EXOTIC_TIER.color;
-    let h = `<div class="hint2">Exotic fish are rarer than Mythical and have their own collection. Each one you bring home to a dock is worth ${fmt(EXOTIC_REWARD.points)} points and ${fmt(EXOTIC_REWARD.xp)} XP. Three are only ever caught on a rod at sea, and you'll have to fight them in. Two only turn up in the hold of an NPC fishing boat. The last one lives in the deep murk under the Caverns. Either way, if someone sinks you before you dock, it's theirs.</div>
+    let h = `<div class="hint2">Exotic fish are rarer than Mythical and have their own collection. Each one you bring home to a dock is worth ${fmt(EXOTIC_REWARD.points)} points and ${fmt(EXOTIC_REWARD.xp)} XP. Three are only ever caught on a rod at sea, and you'll have to fight them in. Two only turn up in the hold of an NPC fishing boat. The last one is only caught on a rod in the deep murk, out west in the Murk, and it fights the hardest. Whichever one you have, if someone sinks you before you dock, it's theirs.</div>
       <div class="listHead" style="margin-top:8px"><b>📖 ${caught} / ${FISH.length} caught</b><small>${(pages >> FISH_TIERS.length) & 1 ? "Book complete ✓" : `Whole book: +${fmt(FISH_BOOK_COMPLETE.points)} pts, 🪙 ${FISH_BOOK_COMPLETE.doubloons}`}</small></div>
       ${bookTabsHtml(pw, Array.isArray(pw.fishBook) ? pw.fishBook : [], pages, tierFish, FISH_TIERS.length)}
-      <div class="listHead" style="margin-top:6px"><b style="color:${c}">${EXOTIC_TIER.name} · ${got} / ${EXOTIC_FISH.length}</b><small>${pw.exoticsDone ? "Collection complete ✓" : `All five: +${fmt(EXOTIC_COLLECTION.points)} pts, +${fmt(EXOTIC_COLLECTION.xp)} XP`}</small></div><div class="fishGrid">`;
+      <div class="listHead" style="margin-top:6px"><b style="color:${c}">${EXOTIC_TIER.name} · ${got} / ${EXOTIC_FISH.length}</b><small>${pw.exoticsDone ? "Collection complete ✓" : `All ${EXOTIC_FISH.length}: +${fmt(EXOTIC_COLLECTION.points)} pts, +${fmt(EXOTIC_COLLECTION.xp)} XP`}</small></div><div class="fishGrid">`;
     for (const f of EXOTIC_FISH) {
-      const n = col[f.id] || 0, where = f.from === "rod" ? "caught on a rod" : "NPC fishing boats";
+      const n = col[f.id] || 0, where = f.from === "rod" ? "caught on a rod" : f.from === "murky" ? "rod, deep murk" : "NPC fishing boats";
       h += n ? `<div class="fishCell" style="border-color:${c}"><span class="fe">${f.emoji}</span><b style="color:${c}">${esc(f.name)}</b><small>×${fmt(n)} · ${where}</small></div>`
         : `<div class="fishCell unknown"><span class="fe">❔</span><b>???</b><small>${where}</small></div>`;
     }

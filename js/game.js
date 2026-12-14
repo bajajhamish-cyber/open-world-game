@@ -591,15 +591,26 @@ function resetCombat() {
 // short update walkthrough, so people who already know the game still get shown around the new stuff.
 let introDecided = false, introTimer = 0;
 // Returning players: the walkthrough first, then this page with the details.
-function updateIntro() { if (tour.active) return; showTutorial(true, "update", () => showWhatsNew(true)); }
-function showWhatsNew(afterTour = false) {
-  const el = $("whatsNew"); if (!el || !el.hidden) return;
+const WN_SEA = 50, WN_MURK = 51;
+const WN_PAGES = { sea: ["whatsNew", "whatsNewClose", WN_SEA, "update"], murk: ["whatsNewMurk", "whatsNewMurkClose", WN_MURK, "murk"] };
+// Returning players: each walkthrough first, then its page. seen = the newest page they've already closed.
+function updateIntro(seen = 0) {
+  if (tour.active) return;
+  const murk = () => showTutorial(true, "murk", () => showWhatsNew("murk", true));
+  if ((Number(seen) || 0) < WN_SEA) showTutorial(true, "update", () => showWhatsNew("sea", true, murk));
+  else if ((Number(seen) || 0) < WN_MURK) murk();
+}
+function showWhatsNew(which = "sea", afterTour = false, then = null) {
+  const [id, btnId, v, mode] = WN_PAGES[which] || WN_PAGES.sea;
+  const el = $(id), btn = $(btnId); if (!el || !btn || !el.hidden) return;
+  if (which === "sea") btn.textContent = then ? "Next: the Murk update" : afterTour ? "Start playing" : "Show me around";
   el.hidden = false;
-  const close = () => { el.hidden = true; send({ t: "whatsNewSeen" }); $("whatsNewClose").removeEventListener("click", close); document.removeEventListener("keydown", onKey); if (!afterTour) setTimeout(() => { if (!tour.active) showTutorial(true, "update"); }, 300); };
+  const close = () => { el.hidden = true; send({ t: "whatsNewSeen", v }); btn.removeEventListener("click", close); document.removeEventListener("keydown", onKey);
+    if (then) setTimeout(then, 300); else if (!afterTour) setTimeout(() => { if (!tour.active) showTutorial(true, mode); }, 300); };
   const onKey = (e) => { if (e.key === "Escape") close(); };
-  $("whatsNewClose").addEventListener("click", close);
+  btn.addEventListener("click", close);
   document.addEventListener("keydown", onKey);
-  $("whatsNewClose").focus();
+  btn.focus();
 }
 
 function send(obj) {
@@ -754,7 +765,7 @@ const isleAt = (id) => { const i = SEA_ISLANDS.find((q) => q.id === id) || SEA_I
 const zoneLabel = (lx, ly, text, sub, color) => { const [x, y] = caveAt(lx, ly); tourLabel(x, y, text, color, 15, sub, true); };
 const FISH_STOP = { when: () => world.seaOpen,
   title: "Your catch", at: () => [westDock().standX, westDock().standY], w: 900,
-  copy: "Every fish you bring back to a dock goes in your fish book (the Fish book tab at any dock). There are 200 at sea and 128 more in the Murk. Until you unload, your catch is up for grabs: sink a ship and its fish are yours, and anyone carrying a Legendary or Mythical fish shows up on the sea chart. Big fish fight back: mash <kbd>Space</kbd> to reel them in. There are also 6 Exotic fish worth 10,000 points each, and the Fishing Rod in Power Plaza makes the fights easier.",
+  copy: "Every fish you bring back to a dock goes in your fish book (the Fish book tab at any dock). There are 200 of them. Until you unload, your catch is up for grabs: sink a ship and its fish are yours, and anyone carrying a Legendary or Mythical fish shows up on the sea chart.",
   draw(now) { const d = westDock(); tourPulseRing(d.standX, d.standY, 50, "#9fe8ff", now, 3); tourLabel(d.standX, d.standY - 70, "🐟 FISH BOOK", "#9fe8ff", 18, "unload here to keep your catch"); } };
 const SMALL_ISLE_STOP = { when: () => world.seaOpen,
   title: "Small islands", at: () => { const [x, y] = isleAt("packs"); return [x + 4 * TILE, y]; }, w: 1500,
@@ -799,7 +810,7 @@ const CAVE_STOPS = [
     draw(now) { caveFog(peek(128, 22, 5)); const [x, y] = caveAt(128, 22); tourPulseRing(x, y, 5 * TILE, "#9ff5dc", now, 3 * TU()); zoneLabel(128, 15.5, "HIDDEN GROTTO", "spring + cache", "#9ff5dc"); } },
   { when: CAVE_STOP_WHEN, cave: true,
     title: "The Cavern Warden", box: caveBox(110, 56, 150, 96),
-    copy: "The Warden has his own arena deep in the Caverns. He can't leave it, and only people inside can fight him. He gets new attacks as his health drops, raises Wards you have to break, and only shows up twice a day. Whoever does the most damage gets a random Eldritch token.",
+    copy: "The Warden has his own arena deep in the Caverns. He can't leave it, and only people inside can fight him. If everyone leaves, he heals back up.",
     draw(now) { caveFog([WARDEN_ARENA.x, WARDEN_ARENA.y, WARDEN_ARENA.wallR + TILE]); tourPulseRing(WARDEN_ARENA.x, WARDEN_ARENA.y, WARDEN_ARENA.r, "#ff7b86", now, 3 * TU()); zoneLabel(130.5, 57.5, "WARDEN'S ARENA", "you have to be inside", "#ff9aa2"); } },
 ];
 const SOUND_STOP = { title: "Music and sound", at: () => [me.x, me.y], w: 760,
@@ -818,9 +829,77 @@ const UPDATE_STOPS = [
     copy: "This update added a lot, so here's a look round the new stuff: the sea, the islands and the rebuilt Caverns. Skip it whenever you like. The full guide is under <b>📖 Guide</b> if you want it later.",
     draw(now) { tourPulseRing(me.x, me.y, 34, "#ffffff", now, 3); tourLabel(me.x, me.y - 62, "UPDATE 50", "#ffffff", 22); } },
   QUEST_STOP, SEA_STOPS[0], SEA_STOPS[1], SEA_STOPS[2], FISH_STOP, SEA_STOPS[3], SEA_STOPS[4], SMALL_ISLE_STOP, SEA_STOPS[5], NULL_STOP,
-  CAVE_DOOR_STOP, ...CAVE_STOPS, MURK_STOP, ARENA_STOP, SOUND_STOP, COMBAT_STOP,
+  CAVE_DOOR_STOP, ...CAVE_STOPS, SOUND_STOP, COMBAT_STOP,
   { title: "That's it", at: () => [me.x, me.y], w: 900, last: true,
     copy: "That's the tour. Beating a boss or taking the crown now plays a scene for everyone involved, so look out for those. The What's New page comes up next with all the details, and the Guide button replays the full tour.",
+    draw(now) { tourPulseRing(me.x, me.y, 34, "#ffffff", now, 3); tourLabel(me.x, me.y - 62, "GO!", "#ffffff", 26); } },
+];
+
+// The Murk update walkthrough (returning players who already saw the sea one get only this; anyone who saw
+// neither gets the sea walkthrough and page first, then this one and its page).
+const MURK_UPDATE_STOPS = [
+  { title: "The Murk update", at: () => [me.x, me.y], w: 760,
+    copy: "Here's what's changed since the sea came out: a second sea under the Caverns, Exotic fish, tougher bosses that pay more, and new level costs. Skip it whenever you like. The details are on the What's New page after this.",
+    draw(now) { tourPulseRing(me.x, me.y, 34, "#7dffd8", now, 3); tourLabel(me.x, me.y - 62, "THE MURK UPDATE", "#7dffd8", 22); } },
+  { when: () => world.seaOpen && caveRevamped(), cave: true,
+    title: "The way down", box: caveBox(86, 104, 150, 166),
+    copy: "Go through the Ossuary in the Caverns and look for the stairs going down at its far corner. They lead to the Murk Dock. You don't have to get past the Cavern Warden to get there.",
+    draw(now) { caveFog(peek(100, 116, 12), peek(117, 135, 4), peek(130, 146, 4), peek(139, 154, 4), peek(142, 160, 7)); const [x, y] = caveAt(117, 135); tourArrow(x, y - 10, now, "#7dffd8", 22); zoneLabel(100, 103, "THE OSSUARY", "", "#f0d7b0"); zoneLabel(124, 150, "THE STAIRS", "down to the Murk", "#7dffd8"); const d = MURKY_DOCK; tourPulseRing(d.standX, d.standY, 50, "#7dffd8", now, 3 * TU()); } },
+  MURK_STOP,
+  { when: () => world.seaOpen && caveRevamped(), cave: true,
+    title: "The deep murk", box: [(MURKY.x0 + 2) * TILE, (MURKY.y0 + 2) * TILE, (MURKY.x0 + 90) * TILE, (MURKY.y0 + 52) * TILE],
+    copy: "Out west past the rocks is the deep murk. That's where the Murk Mythicals live, and the Ghostlight Angler, one of the six Exotic fish. It's also where the Abyssal Maw hunts. Watch your clock: if it runs out this far from the dock, your hull won't last the trip back.",
+    draw(now) { const x = (MURKY.x0 + 32) * TILE, y = (MURKY.y0 + 26) * TILE; tourPulseRing(x, y, 16 * TILE, "#9fe0c8", now, 3 * TU()); tourLabel(x, y, "THE DEEP MURK", "#9fe0c8", 18, "Ghostlight Angler · Abyssal Maw", true); } },
+  { when: () => world.seaOpen,
+    title: "Fish fight back", at: () => [westDock().shipX - 200, westDock().shipY], w: 1000,
+    copy: "Hook a Mythical and you have to reel it in: mash <kbd>Space</kbd> (or tap the box on a phone) before time runs out. Some ordinary fish fight too, so you won't know what's on the line until it's in. Some get away no matter what.",
+    draw(now) { const d = westDock(); tourKeycap(d.shipX - 200, d.shipY - 70, "SPACE", 1.4); tourLabel(d.shipX - 200, d.shipY - 130, "REEL IT IN", "#9fe8ff", 18); } },
+  { when: () => world.seaOpen,
+    title: "Exotic fish", at: seaMid, fitSea: true,
+    copy: "There are 6 Exotic fish, rarer than Mythical. Three bite on a rod at sea (about 1 in 10,000), two only turn up in the holds of NPC fishing boats, and one lives in the deep murk. Each is worth 10,000 points and 5,000 XP, and all six pay 100,000 of each. A ship carrying one shows on everyone's sea chart, and if you get sunk before you dock, it's theirs.",
+    draw(now) { const [x, y] = seaMid(); tourPulseRing(x, y, 60 * TILE, "#39f0d8", now, 3 * TU()); tourLabel(x, y - 60 * TILE - 8 * TU(), "EXOTIC FISH", "#39f0d8", 18, "6 to collect", true); } },
+  { title: "Fishing Rod", at: () => hubMid(POWER_HUB), w: 1000,
+    copy: "Power Plaza has a Fishing Rod under Ship upgrades. Each level makes catch fights 1.5× easier and makes it less likely a fish gets away. Three levels, and each costs one of every Elite Cube.",
+    draw(now) { tourPulseRing(POWER_HUB.doorX, POWER_HUB.doorY, 40, "#5ed7e8", now); tourLabel(POWER_HUB.doorX, POWER_HUB.y0 * TILE - 58, "POWER PLAZA", "#5ed7e8", 24, "Ship upgrades · Fishing Rod"); } },
+  { when: () => world.seaOpen,
+    title: "At the dock", at: () => [westDock().standX, westDock().standY], w: 900,
+    copy: "Ships you don't want can be deleted with the bin button next to them in the dock's ship list, as long as they aren't out on the water. The treasure chest now shows on everyone's sea chart while it's out there.",
+    draw(now) { const d = westDock(); tourPulseRing(d.standX, d.standY, 50, "#ffe9a8", now, 3); tourKeycap(d.standX, d.standY - 70, "F"); tourLabel(d.standX, d.standY - 120, "🗑 DELETE A SHIP", "#ffe9a8", 16); } },
+  { when: () => world.seaOpen,
+    title: "Pack Stall", at: () => { const [x, y] = isleAt("packs"); return [x, y]; }, w: 1500,
+    copy: "Pack Stall rolls on Fortune Isle now spin the same strip as ability packs, and everyone with the stall open watches the same roll land. The countdown is the same for everyone too.",
+    draw(now) { const [x, y, i] = isleAt("packs"); tourPulseRing(x, y, i.r * TILE * 1.3, "#ffd166", now, 3 * TU()); tourLabel(x, y - i.r * TILE * 1.3 - 8, "FORTUNE ISLE", "#ffd166", 16, "Pack Stall"); } },
+  ARENA_STOP,
+  { when: () => world.seaOpen,
+    title: "Elder Worldbreaker", at: () => [WB_ARENA.x, WB_ARENA.y], w: 1400,
+    copy: "He has half the health he used to, but every ground slam now has an aftershock that hits the same spot a moment later, so don't step back in straight away. After 5 minutes he gets enraged and attacks much more often.",
+    draw(now) { tourPulseRing(WB_ARENA.x, WB_ARENA.y, WB_ARENA.r * 0.35, "#ff9a5c", now, 3); tourPulseRing(WB_ARENA.x, WB_ARENA.y, WB_ARENA.r * 0.35, "#ffd0a8", now + 450, 2); tourLabel(WB_ARENA.x, WB_ARENA.y - WB_ARENA.r * 0.35 - 20, "AFTERSHOCK", "#ff9a5c", 18, "it hits twice"); } },
+  { when: CAVE_STOP_WHEN, cave: true,
+    title: "Cavern Warden", box: caveBox(110, 56, 150, 96),
+    copy: "The Warden fights completely differently now. He raises Wards you have to break, drags everyone in before a slam, leaps out of the floor, sends tidal walls with one gap, and leaves poison pools late in the fight. Past 4 minutes he gets enraged. He comes twice a day, an hour apart, and whoever does the most damage gets a random Eldritch token.",
+    draw(now) { caveFog([WARDEN_ARENA.x, WARDEN_ARENA.y, WARDEN_ARENA.wallR + TILE]); tourPulseRing(WARDEN_ARENA.x, WARDEN_ARENA.y, WARDEN_ARENA.r, "#ff7b86", now, 3 * TU()); for (let k = 0; k < 3; k++) { const a = k / 3 * Math.PI * 2 - Math.PI / 2; tourPulseRing(WARDEN_ARENA.x + Math.cos(a) * WARDEN_ARENA.r * 0.6, WARDEN_ARENA.y + Math.sin(a) * WARDEN_ARENA.r * 0.6, 18 * TU(), "#c9a4ff", now + k * 200, 2 * TU()); } zoneLabel(130.5, 57.5, "BREAK THE WARDS", "then hit him", "#ff9aa2"); } },
+  { when: () => world.seaOpen,
+    title: "Blackbeard", at: seaMid, fitSea: true,
+    copy: "Blackbeard fights harder as he gets hurt: mortar shells below 60% (get out of the circles), two raiders and double broadsides below 30%, and powder kegs off his stern the whole time. His reward now goes into the holds of the ships that fought him, split by damage, so get it to a dock.",
+    draw(now) { const [x, y] = wpx(285, 45); tourPulseRing(x, y, 30 * TILE, "#ff6b5e", now, 3 * TU()); tourLabel(x, y + 30 * TILE + 46 * TU(), "☠ BLACKBEARD", "#ff6b5e", 16, "reward goes in your hold", true); } },
+  { when: () => world.seaOpen,
+    title: "You", at: () => isleAt("null"), w: 3800,
+    copy: "You attacks faster and hits harder, and from its second phase it often throws two attacks at once. Whoever does the most damage picks any Eldritch token.",
+    draw(now) { const [x, y, i] = isleAt("null"); tourPulseRing(x, y, i.r * TILE * 1.25, "#7dffb8", now, 3 * TU()); tourLabel(x, y - i.r * TILE * 1.25 - 8 * TU(), "YOU", "#7dffb8", 20, "harder than before", true); } },
+  { title: "Boss rewards", at: () => [me.x, me.y], w: 760,
+    copy: "The Worldbreaker and the Warden pay 100,000 points and 120,000 XP each, Blackbeard 50,000 and 60,000, and You 200,000 and 240,000. Half is shared evenly by everyone who did at least 1% of the damage and half goes by damage, and nobody gets more than half, so bring people.",
+    draw(now) { tourPulseRing(me.x, me.y, 34, "#ffd27a", now, 3); tourLabel(me.x, me.y - 62, "BRING PEOPLE", "#ffd27a", 18, "nobody gets more than half"); } },
+  { title: "Elites", at: () => CENTER_PX, fit: true,
+    copy: "Elites now have 60% of their old health (up from 30% when the sea came out) and hit 50% harder. Each one drops its own cube.",
+    draw(now) { for (const l of ELITE_LAIRS) { const [x, y] = wpx(l.x, l.y); tourPulseRing(x, y, 6 * TILE, l.accent, now, 3 * TU()); } } },
+  { title: "Levels and Ultra", at: () => [me.x, me.y], w: 760,
+    copy: "Each level costs more XP than the last, and every 20 levels the cost doubles on top of that. Everyone's level was worked out again from their XP, and if you went down, your skill and Ultra points came back to spend again. Ultra Strength now doubles your damage per level (1.2× against elites and bosses), and Ultra Health gives 1.2× per level.",
+    draw(now) { tourPulseRing(me.x, me.y, 34, "#c9a4ff", now, 3); tourLabel(me.x, me.y - 62, "LEVEL " + myLevel(), "#c9a4ff", 20, "check the top bar"); } },
+  { title: "Chat", at: () => [me.x, me.y], w: 760,
+    copy: "Swearing in chat kills you on the spot, with the full respawn wait and no paying to come back early.",
+    draw(now) { tourPulseRing(me.x, me.y, 34, "#ff8a78", now, 3); tourLabel(me.x, me.y - 62, "KEEP IT CLEAN", "#ff8a78", 18); } },
+  { title: "That's it", at: () => [me.x, me.y], w: 900, last: true,
+    copy: "That's everything new. The What's New page comes up next with the full list.",
     draw(now) { tourPulseRing(me.x, me.y, 34, "#ffffff", now, 3); tourLabel(me.x, me.y - 62, "GO!", "#ffffff", 26); } },
 ];
 
@@ -1052,7 +1131,7 @@ const TOUR_STOPS = [
       tourLabel(TRADE_HUB.doorX, TRADE_HUB.y0 * TILE - 75, "FRIENDS & TRADING", "#e6b47f", 23, "tokens · cubes · keys · swords · charges");
     },
   },
-  ...SEA_STOPS,
+  ...SEA_STOPS, ARENA_STOP, MURK_STOP,
   { // 22
     title: "You're ready", at: () => [me.x, me.y], w: 900, last: true,
     copy: "Fight enemies for points, hunt Apostles for keys, summon elites, then take to the sea once you've got a few points saved. You can replay this guide any time from the <b>📖 Guide</b> button at the top left. Have fun.",
@@ -1098,14 +1177,14 @@ function drawTour(now) {
 function showTutorial(force = false, mode = "full", onDone = null) {
   if (!force && mode === "full") { try { if (localStorage.getItem("ow-tutorial-v3") === "done") return; } catch {} }
   if (tour.active || !ready) return;
-  tour.stops = (mode === "update" ? UPDATE_STOPS : TOUR_STOPS).filter((st) => !st.when || st.when());
+  tour.stops = (mode === "update" ? UPDATE_STOPS : mode === "murk" ? MURK_UPDATE_STOPS : TOUR_STOPS).filter((st) => !st.when || st.when());
   const [ax, ay] = openGrassNear(ISLAND_X + 70, ISLAND_Y + 24);
   tour.demo = { trader: openGrassNear(ISLAND_X + 90, ISLAND_Y + 64), enemy: openGrassNear(ISLAND_X + 60, ISLAND_Y + 50), apostle: [ax, ay] };
   keys.clear(); wantAtk = 0;
   tour.i = 0; tour.inited = false; tour.boost = 1; tour.camCave = false; tour.active = true; tour.suspended = false; tour.onDone = onDone;
   send({ t: "tutorial", on: true });
   const wrap = document.createElement("section"); wrap.id = "gameTutorial"; wrap.className = "tourDock"; tour.el = wrap;
-  wrap.innerHTML = `<div class="tourCard"><div class="tourTop"><span class="tourEyebrow">${mode === "update" ? "WHAT'S NEW IN UPDATE 50" : "OPEN WORLD FIELD GUIDE"}</span><span class="tourCount"></span></div><h2 class="tourTitle"></h2><p class="tourCopy"></p><div class="tourBar"><i></i></div><div class="tourActions"><button type="button" class="tourSkip">Skip tour</button><span><button type="button" class="tourBack">Back</button><button type="button" class="tourNext">Next</button></span></div></div>`;
+  wrap.innerHTML = `<div class="tourCard"><div class="tourTop"><span class="tourEyebrow">${mode === "update" ? "WHAT'S NEW IN UPDATE 50" : mode === "murk" ? "WHAT'S NEW: THE MURK UPDATE" : "OPEN WORLD FIELD GUIDE"}</span><span class="tourCount"></span></div><h2 class="tourTitle"></h2><p class="tourCopy"></p><div class="tourBar"><i></i></div><div class="tourActions"><button type="button" class="tourSkip">Skip tour</button><span><button type="button" class="tourBack">Back</button><button type="button" class="tourNext">Next</button></span></div></div>`;
   document.body.appendChild(wrap);
   const $q = (s) => wrap.querySelector(s);
   const render = () => {
@@ -1272,12 +1351,12 @@ function handle(m) {
       banner(m.m || "Saved Open World progression is temporarily unavailable. Movement remains enabled; purchases and point rewards are paused until it reconnects.");
       break;
     case "whatsNew": { // the update was just released while you were online: after the sea-reveal film
-      afterIntroFilm(updateIntro); break;
+      afterIntroFilm(() => updateIntro(m.seen)); break;
     }
     case "statsReady":
       // the release film comes first if they missed it (it arrives just before this); everything else waits for it
-      if (!introDecided) { introDecided = true; clearTimeout(introTimer); afterIntroFilm(() => { if (m.whatsNew) updateIntro(); else setTimeout(() => showTutorial(false), 400); }); }
-      else if (m.whatsNew) afterIntroFilm(updateIntro);
+      if (!introDecided) { introDecided = true; clearTimeout(introTimer); afterIntroFilm(() => { if (m.whatsNew) updateIntro(m.wnSeen); else setTimeout(() => showTutorial(false), 400); }); }
+      else if (m.whatsNew) afterIntroFilm(() => updateIntro(m.wnSeen));
       banner(m.localOnly ? "Cloud saving is temporarily unavailable. Your local Open World save is active and will sync when Firebase returns." : "");
       break;
     case "statsLocalOnly":
