@@ -3,7 +3,7 @@
 // minimap that only shows the parts of the Caverns you have already seen.
 import {
   TILE, T, MAP_W, CAVE_MAP, CAVE_ZONES, CAVE_SPRINGS, CAVE_SPRING_RADIUS, CAVE_CACHES, WARDEN_ARENA, KEEPER_SANCTUARY,
-  insideTokenCave, WORLD_VERSION, caveRevamped,
+  insideTokenCave, WORLD_VERSION, caveRevamped, insideMurky, CAVE_VIEW,
 } from "./shared/world.js";
 
 const $ = (id) => document.getElementById(id);
@@ -25,7 +25,7 @@ const ZONE_GLOW = ["rgba(120,230,200,.16)", "rgba(190,150,255,.18)", "rgba(140,2
 export function drawCaveTile(g, t, v, x, y, tx, ty) {
   if (!caveRevamped()) return false; // the old Caverns keep their old look
   if (t !== T.CAVE_FLOOR && t !== T.CAVE_WALL && t !== T.CAVE_POOL && t !== T.CAVE_CRYSTAL && t !== T.CAVE_MUSHROOM) return false;
-  if (tx < CAVE_MAP.x0 || ty < CAVE_MAP.y0 || tx >= CAVE_MAP.x0 + CAVE_MAP.w || ty >= CAVE_MAP.y0 + CAVE_MAP.h) return false; // the surface cave mouth keeps its own look
+  if (tx < CAVE_MAP.x0 || ty < CAVE_MAP.y0 || tx >= CAVE_MAP.x0 + CAVE_MAP.w || ty >= CAVE_VIEW.y0 + CAVE_VIEW.h) return false; // the surface cave mouth keeps its own look (the Murk's stair is included)
   const zone = (v >> 2) & 7, hv = v & 3, s = TILE + 1;
   if (t === T.CAVE_WALL) {
     g.fillStyle = ZONE_WALL[zone]; g.fillRect(x, y, s, s);
@@ -118,6 +118,7 @@ export function drawCaveOverlay(ctx, now, left, top, vw, vh) {
 const CAVE_COLORS = {
   cvPounce: "#ff8a5c", cvSwoop: "#c58cff", cvSpores: "#a6e05a", cvCloud: "#9ad84a", cvLash: "#6fb6ff", cvJet: "#7fd0ff", cvSlam: "#e8c98a", cvAim: "#a9efff",
   cvStalactite: "#c9a4ff", cvCleave: "#ff5b6b", cvLunge: "#ff5b6b", cvRing: "#d27bff", cvSummon: "#b98aff", cvBeams: "#ff7a7a", cvCaveIn: "#ff4a4a",
+  cvWardPulse: "#d9a8ff", cvShadow: "#9a5cff", cvPull: "#ff6bd6", cvTide: "#5fd3ff", cvPool: "#b06bff", // v50 rework
 };
 export function drawCaveCast(ctx, f, t, age) {
   if (!CAVE_COLORS[f.type]) return false;
@@ -140,6 +141,33 @@ export function drawCaveCast(ctx, f, t, age) {
     case "cvRing": { const inner = pts[0]?.r || 120; ctx.beginPath(); ctx.arc(f.x, f.y, f.radius, 0, Math.PI * 2); ctx.arc(f.x, f.y, inner, 0, Math.PI * 2, true); ctx.fill(); ctx.beginPath(); ctx.arc(f.x, f.y, f.radius, 0, Math.PI * 2); ctx.stroke(); ctx.beginPath(); ctx.arc(f.x, f.y, inner, 0, Math.PI * 2); ctx.stroke(); break; }
     case "cvSummon": fillCircle(f.x, f.y, 30 + 60 * t); break;
     case "cvBeams": { const a0 = pts[0]?.a || 0, len = pts[0]?.len || WARDEN_ARENA.r; for (let k = 0; k < 4; k++) { const a = a0 + k * Math.PI / 2; line(WARDEN_ARENA.x, WARDEN_ARENA.y, WARDEN_ARENA.x + Math.cos(a) * len, WARDEN_ARENA.y + Math.sin(a) * len, f.radius || 30); } break; }
+    case "cvWardPulse": fillCircle(f.x, f.y, f.radius * (0.35 + 0.65 * t)); break;
+    case "cvShadow": { // a dark pool under you that closes in, with his eyes in it
+      ctx.fillStyle = `rgba(30,0,50,${0.25 + 0.45 * t})`; ctx.beginPath(); ctx.arc(f.tx, f.ty, f.radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(f.tx, f.ty, f.radius * Math.max(0, 1 - t), 0, Math.PI * 2); ctx.stroke();
+      ctx.globalAlpha = t; ctx.fillStyle = "#e7c9ff"; for (const ox of [-10, 10]) { ctx.beginPath(); ctx.arc(f.tx + ox, f.ty - 6, 3.5, 0, Math.PI * 2); ctx.fill(); }
+      break;
+    }
+    case "cvPull": { // the slam zone, with arrows pointing in
+      fillCircle(f.x, f.y, f.radius);
+      ctx.lineWidth = 3; const spin = age / 600;
+      for (let k = 0; k < 8; k++) { const a = spin + k * Math.PI / 4, r1 = f.radius + 70 - ((age / 8) % 60), r2 = r1 - 26; ctx.beginPath(); ctx.moveTo(f.x + Math.cos(a) * r1, f.y + Math.sin(a) * r1); ctx.lineTo(f.x + Math.cos(a) * r2, f.y + Math.sin(a) * r2); ctx.lineTo(f.x + Math.cos(a + 0.08) * (r2 + 10), f.y + Math.sin(a + 0.08) * (r2 + 10)); ctx.stroke(); }
+      break;
+    }
+    case "cvTide": { // a band across the arena with one gap
+      const p0 = pts[0] || {}, a = p0.a || 0, ux = Math.cos(a), uy = Math.sin(a), lx = -uy, ly = ux, R = WARDEN_ARENA.r, cx0 = WARDEN_ARENA.x + ux * (p0.off || 0), cy0 = WARDEN_ARENA.y + uy * (p0.off || 0);
+      ctx.fillStyle = `rgba(40,150,220,${0.15 + 0.4 * t})`;
+      const band = (s0, s1) => { ctx.beginPath(); ctx.moveTo(cx0 + lx * s0 - ux * 46, cy0 + ly * s0 - uy * 46); ctx.lineTo(cx0 + lx * s1 - ux * 46, cy0 + ly * s1 - uy * 46); ctx.lineTo(cx0 + lx * s1 + ux * 46, cy0 + ly * s1 + uy * 46); ctx.lineTo(cx0 + lx * s0 + ux * 46, cy0 + ly * s0 + uy * 46); ctx.closePath(); ctx.fill(); ctx.stroke(); };
+      band(-R, (p0.gap || 0) - (p0.gw || 80)); band((p0.gap || 0) + (p0.gw || 80), R);
+      ctx.globalAlpha = 1; ctx.font = "900 12px Outfit, system-ui"; ctx.textAlign = "center"; ctx.fillStyle = "#c9f1ff";
+      ctx.fillText("GAP", cx0 + lx * (p0.gap || 0), cy0 + ly * (p0.gap || 0) + 4);
+      break;
+    }
+    case "cvPool": { // poison left where a stalactite landed (phase III)
+      ctx.globalAlpha = Math.min(1, (1 - t) * 4) * 0.6; const g = ctx.createRadialGradient(f.x, f.y, 4, f.x, f.y, f.radius);
+      g.addColorStop(0, "rgba(176,107,255,.6)"); g.addColorStop(1, "rgba(120,60,200,0)"); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(f.x, f.y, f.radius, 0, Math.PI * 2); ctx.fill();
+      break;
+    }
     case "cvCaveIn": {
       ctx.fillStyle = `rgba(255,60,60,${0.1 + 0.2 * t})`; ctx.beginPath(); ctx.arc(WARDEN_ARENA.x, WARDEN_ARENA.y, WARDEN_ARENA.r, 0, Math.PI * 2);
       for (const p of pts) { ctx.moveTo(p.x + p.r, p.y); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2, true); }
@@ -156,6 +184,22 @@ export function drawCaveCast(ctx, f, t, age) {
 }
 export const CAVE_IMPACT_COLORS = { 9: "#c9a4ff", 10: "#a9efff", 11: "#a6e05a", 12: "#7fd0ff", 13: "#e8c98a", 14: "#ff5b6b" };
 
+// v50: a Warden's Ward, a crystal pylon that shields him until it's broken.
+export function drawWard(ctx, x, y, hp, maxHp, now) {
+  const glow = 0.5 + 0.5 * Math.sin(now / 500);
+  ctx.save();
+  ctx.fillStyle = `rgba(200,150,255,${0.12 + 0.1 * glow})`; ctx.beginPath(); ctx.arc(x, y, 34, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = `rgba(217,168,255,${0.4 + 0.3 * glow})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(x, y + 10, 24, 9, 0, 0, Math.PI * 2); ctx.stroke();
+  ctx.fillStyle = "#3a1f5c"; ctx.beginPath(); ctx.moveTo(x - 14, y + 12); ctx.lineTo(x, y - 46); ctx.lineTo(x + 14, y + 12); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "#b98aff"; ctx.beginPath(); ctx.moveTo(x - 7, y + 6); ctx.lineTo(x, y - 36); ctx.lineTo(x + 7, y + 6); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = `rgba(255,255,255,${0.35 + 0.35 * glow})`; ctx.fillRect(x - 1.5, y - 30, 3, 26);
+  const w = 46, r = Math.max(0, Math.min(1, hp / Math.max(1, maxHp)));
+  ctx.fillStyle = "rgba(0,0,0,.7)"; ctx.fillRect(x - w / 2 - 1.5, y - 62, w + 3, 7);
+  ctx.fillStyle = "#c98aff"; ctx.fillRect(x - w / 2, y - 60.5, w * r, 4);
+  ctx.font = "800 10px Outfit, system-ui"; ctx.textAlign = "center"; ctx.lineWidth = 3; ctx.strokeStyle = "rgba(0,0,0,.8)"; ctx.strokeText("Warden's Ward", x, y - 66); ctx.fillStyle = "#e6ccff"; ctx.fillText("Warden's Ward", x, y - 66);
+  ctx.restore();
+}
+
 // A crystal shard in flight (EV_SWORD_THROW with kind 1).
 export function drawShard(ctx, px, py, ang) {
   ctx.save(); ctx.translate(px, py); ctx.rotate(ang);
@@ -170,19 +214,27 @@ let lastZone = -1, zoneBannerTimer = 0;
 const seenZones = new Set();
 export function updateZoneBanner(tiles, variant, x, y) {
   if (!insideTokenCave(x, y)) { lastZone = -1; if (dirty) { dirty = false; save(); } return; } // left the Caverns: keep what you explored
+  if (insideMurky(x, y)) { // the Murk has its own banner
+    if (lastZone === 8) return; lastZone = 8;
+    showZoneBanner({ name: "The Murk", blurb: "You can't see far down here. The deep murk is out west, and so is everything worse." }, 8);
+    return;
+  }
   const i = Math.floor(y / TILE) * MAP_W + Math.floor(x / TILE);
   if (tiles[i] !== T.CAVE_FLOOR) return;
   const zone = (variant[i] >> 2) & 7;
   if (zone === lastZone) return;
   lastZone = zone;
   if (zone === 7) return; // plain tunnels
+  const z = CAVE_ZONES[zone]; if (!z) return;
+  showZoneBanner(z, zone);
+}
+function showZoneBanner(z, zone) {
   let el = $("caveZoneBanner");
   if (!el) {
     el = document.createElement("div"); el.id = "caveZoneBanner";
     el.style.cssText = "position:fixed;left:50%;top:196px;transform:translateX(-50%);z-index:40;pointer-events:none;text-align:center;padding:10px 20px;border-radius:14px;background:rgba(14,10,24,.82);border:1px solid rgba(200,170,255,.45);color:#efe6ff;font:600 13px Outfit,system-ui;transition:opacity .6s;max-width:min(520px,90vw)";
     document.body.append(el);
   }
-  const z = CAVE_ZONES[zone]; if (!z) return;
   const first = !seenZones.has(zone); seenZones.add(zone);
   el.innerHTML = `<div style="font:900 18px Outfit,system-ui;letter-spacing:.04em">${z.name}</div><div style="opacity:.85;margin-top:3px">${z.blurb}</div>`;
   el.style.opacity = "1"; el.hidden = false;

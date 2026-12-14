@@ -1,6 +1,6 @@
 import {
   TILE, MAP_W, MAIN_MAP_W, MAP_H, STEP, RADIUS, T, WORLD_VERSION, GAME_BUILD, levelOf, xpForLevel, generateWorld, setEliteArenasEnabled, moveStep, SHOP, nearShopDoor, ELITE_LAIRS, CITIES, ELITE_ARENA_ENTER_RADIUS, ELITE_ARENA_LOCK_RADIUS,
-  E_ARC, E_RANGE, E_COOLDOWN_MS, E_ACTIVE_MS, Q_ANGLE, Q_RANGE, Q_COOLDOWN_MS, WINDUP_MS, POWER_HUB, nearPowerHubDoor, TRADE_HUB, nearTradeHubDoor, TOKEN_CAVE, CAVE_MAP, BOB_NPC, nearTokenCaveDoor, nearTokenCaveExit, insideTokenCave, UNLOCK_LEVELS,
+  E_ARC, E_RANGE, E_COOLDOWN_MS, E_ACTIVE_MS, Q_ANGLE, Q_RANGE, Q_COOLDOWN_MS, WINDUP_MS, POWER_HUB, nearPowerHubDoor, TRADE_HUB, nearTradeHubDoor, TOKEN_CAVE, CAVE_MAP, BOB_NPC, WB_ARENA, MURKY, MURKY_DOCK, CAVE_VIEW, insideMurky, nearTokenCaveDoor, nearTokenCaveExit, insideTokenCave, UNLOCK_LEVELS,
   ISLAND_X, ISLAND_Y, ISLAND_H, ISLAND, SEA, onIsland, DOCKS, SEA_ISLANDS, WARDEN_ARENA, setCaveRevamped, caveRevamped, SEA_ISLAND_SHALLOW,
 } from "./shared/world.js";
 import { createSea } from "./sea-client.js";
@@ -214,6 +214,16 @@ function drawMinimaps({ inCaveMap, now, left, top, vw, vh, rx, ry, ents }) {
     return;
   }
 
+  // v50 the Murk: no map down there, just the dark and roughly where the dock is.
+  if (insideMurky(rx, ry)) {
+    const c = caveMmCtx || mmCtx; if (!c) return;
+    const S = c.canvas.width;
+    c.clearRect(0, 0, S, S); c.fillStyle = "#030507"; c.fillRect(0, 0, S, S);
+    title(c, "THE MURK", "NO MAP DOWN HERE");
+    c.fillStyle = "rgba(160,190,200,.55)"; c.font = "9px Outfit,system-ui"; c.textAlign = "center";
+    c.fillText("dock: east · deep murk: west", S / 2, c.canvas.height - 10);
+    return;
+  }
   // v50: fog of war. Only the parts of the Caverns you've already had on screen are shown.
   caveUi.drawCaveMinimap(caveMmCtx, caveMmBase, { left, top, vw, vh, rx, ry, ents, ready, drawDot, drawPulse, title });
 }
@@ -231,6 +241,23 @@ let crownInfo = null, crownWatchUntil = 0, crownTimer = 0;
 let globalTrader = null, activeDomains = [], theOneIds = new Set(), shakeUntil = 0, tokenCaveMarker = true;
 let bobState = "bob", bobCutsceneAt = 0;
 let cubeDrops = []; // fx/fy = facing
+let wbArenaOn = false; // v50: the Elder Worldbreaker is summoned, so its arena is up
+// The arena floor: a dark scorched disc with a glowing edge and a slow rune ring. The boss can't leave it or hit
+// anyone outside it; you only fight it if you walk in.
+function drawWbArena(now) {
+  const { x, y, r } = WB_ARENA, pulse = 0.5 + 0.5 * Math.sin(now / 600);
+  ctx.save();
+  const g = ctx.createRadialGradient(x, y, r * 0.2, x, y, r);
+  g.addColorStop(0, "rgba(40,18,6,.18)"); g.addColorStop(0.85, "rgba(60,24,6,.30)"); g.addColorStop(1, "rgba(255,140,40,.28)");
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = `rgba(255,170,70,${0.55 + 0.35 * pulse})`; ctx.lineWidth = 6; ctx.shadowColor = "#ff8a2a"; ctx.shadowBlur = 18;
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke(); ctx.shadowBlur = 0;
+  ctx.strokeStyle = "rgba(255,200,120,.35)"; ctx.lineWidth = 2; ctx.setLineDash([18, 14]); ctx.lineDashOffset = -now / 40;
+  ctx.beginPath(); ctx.arc(x, y, r - 14, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+  ctx.font = "800 15px system-ui"; ctx.textAlign = "center"; ctx.fillStyle = "rgba(255,210,150,.85)";
+  ctx.fillText("WORLDBREAKER ARENA · step in to fight", x, y - r - 12);
+  ctx.restore();
+}
 let seq = 0;
 let pending = []; // inputs sent but not yet acknowledged by the server
 let outbox = [];  // inputs not yet sent
@@ -276,6 +303,7 @@ const CAVE_TRACKS = ["grotto", "keeper", "crystal", "fungal", "lake", "ossuary",
 let lastZoneCheck = 0;
 function musicZone(tiles, variant, inCave, x = me.x, y = me.y) { // the walkthrough plays the music of wherever it's showing
   const tx = Math.floor(x / TILE), ty = Math.floor(y / TILE), i = ty * MAP_W + tx, t = tiles?.[i], v = variant?.[i] || 0;
+  if (insideMurky(x, y)) return ["murk", t === T.MURKY_DEEP ? 1 : 0]; // the Murk has its own music (heavier in the deep murk)
   if (inCave) return [CAVE_TRACKS[(v >> 2) & 7] || "tunnel", 0];
   if (t === T.WATER) return ["shallow", 0];
   if (t === T.DEEP) return ["deep", Math.min(2, v & 3)];
@@ -346,6 +374,8 @@ const sea = createSea({
   panelChanged: (open) => { if (open) { keys.clear(); wantAtk = 0; } },
   setAtk: (code) => { wantAtk = code; },
   getStats: () => stats,
+  inCave: () => insideTokenCave(me.x, me.y),
+  sfx: (name) => audio.sfx(name, { gap: 0.1 }),
   setVirtualKey: (code, down) => { if (down) keys.add(code); else keys.delete(code); }, // mobile steering pad
   cinemaBusy: () => cinemaBusy(), afterCinema: (fn) => afterCinema(fn),
 });
@@ -695,7 +725,7 @@ const SEA_STOPS = [
     draw(now) { const d = westDock(); tourLabel(d.shipX - 260, d.shipY - 60, "W  A  S  D", "#ffffff", 18, "captain steers"); } },
   { when: () => world.seaOpen,
     title: "Treasure", at: seaMid, fitSea: true,
-    copy: "Every 5 minutes a chest pops up somewhere in the deep sea and everyone gets told roughly where. Grab it and get it back to a dock. Chests have doubloons for the Shipwright, ship cosmetics, map pieces, and every now and then a rare ship. Cursed chests show you on everyone's map until you dock.",
+    copy: "Every 5 minutes a chest pops up somewhere in the deep sea and it's marked on the sea chart for everyone. Grab it and get it back to a dock. Chests have doubloons for the Shipwright, ship cosmetics, map pieces, and every now and then a rare ship. Cursed chests show you on everyone's map until you dock.",
     draw(now) { const [x, y] = wpx(290, 205); tourPulseRing(x, y, 40 * TILE, "#ffd166", now, 3 * TU()); tourLabel(x, y - 40 * TILE - 8 * TU(), "💰 DEEP SEA", "#ffd166", 16, "chests show up out here", true); } },
   { when: () => world.seaOpen,
     title: "The islands", at: seaMid, fitSea: true,
@@ -724,7 +754,7 @@ const isleAt = (id) => { const i = SEA_ISLANDS.find((q) => q.id === id) || SEA_I
 const zoneLabel = (lx, ly, text, sub, color) => { const [x, y] = caveAt(lx, ly); tourLabel(x, y, text, color, 15, sub, true); };
 const FISH_STOP = { when: () => world.seaOpen,
   title: "Your catch", at: () => [westDock().standX, westDock().standY], w: 900,
-  copy: "Every fish you bring back to a dock goes in your fish book (the Fish book tab at any dock). There are 200 of them. Until you unload, your catch is up for grabs: sink a ship and its fish are yours, and anyone carrying a Legendary or Mythical fish shows up on the sea chart. The Fisherman's Ship has a second seat, so a friend can fish with you.",
+  copy: "Every fish you bring back to a dock goes in your fish book (the Fish book tab at any dock). There are 200 at sea and 128 more in the Murk. Until you unload, your catch is up for grabs: sink a ship and its fish are yours, and anyone carrying a Legendary or Mythical fish shows up on the sea chart. Big fish fight back: mash <kbd>Space</kbd> to reel them in. There are also 6 Exotic fish worth 10,000 points each, and the Fishing Rod in Power Plaza makes the fights easier.",
   draw(now) { const d = westDock(); tourPulseRing(d.standX, d.standY, 50, "#9fe8ff", now, 3); tourLabel(d.standX, d.standY - 70, "🐟 FISH BOOK", "#9fe8ff", 18, "unload here to keep your catch"); } };
 const SMALL_ISLE_STOP = { when: () => world.seaOpen,
   title: "Small islands", at: () => { const [x, y] = isleAt("packs"); return [x + 4 * TILE, y]; }, w: 1500,
@@ -732,7 +762,7 @@ const SMALL_ISLE_STOP = { when: () => world.seaOpen,
   draw(now) { const [x, y, i] = isleAt("packs"); tourPulseRing(x, y, (i.r + SEA_ISLAND_SHALLOW) * TILE, "#8fe3ff", now, 3 * TU()); tourPulseRing(i.standX, i.standY, 30, "#ffe9a8", now, 3); tourLabel(i.standX, i.standY - 40, "SMALL DOCK", "#ffe9a8", 14, "launch only"); tourLabel(x, y - (i.r + SEA_ISLAND_SHALLOW) * TILE - 6, "SHALLOW = SAFE", "#8fe3ff", 15); } };
 const NULL_STOP = { when: () => world.seaOpen,
   title: "The Null Isle", at: () => isleAt("null"), w: 3800,
-  copy: "Right at the far end of the sea. This is where You lives, a rogue AI that got into the game. It repairs itself unless at least 5 people are fighting it, so it's a server-wide job. Beat it and you pick any Eldritch token.",
+  copy: "Right at the far end of the sea. This is where You lives, a rogue AI that got into the game. It repairs itself unless at least 5 people are fighting it, so it's a server-wide job. Whoever does the most damage picks any Eldritch token.",
   draw(now) { const [x, y, i] = isleAt("null"); tourPulseRing(x, y, i.r * TILE * 1.25, "#7dffb8", now, 3 * TU()); tourLabel(x, y - i.r * TILE * 1.25 - 8 * TU(), "YOU LIVES HERE", "#7dffb8", 20, "bring at least 5 people", true); } };
 const CAVE_DOOR_STOP = { when: () => world.seaOpen,
   title: "The Eldritch Caverns", at: caveMouth, w: 760,
@@ -769,18 +799,26 @@ const CAVE_STOPS = [
     draw(now) { caveFog(peek(128, 22, 5)); const [x, y] = caveAt(128, 22); tourPulseRing(x, y, 5 * TILE, "#9ff5dc", now, 3 * TU()); zoneLabel(128, 15.5, "HIDDEN GROTTO", "spring + cache", "#9ff5dc"); } },
   { when: CAVE_STOP_WHEN, cave: true,
     title: "The Cavern Warden", box: caveBox(110, 56, 150, 96),
-    copy: "The Warden has his own arena deep in the Caverns. He can't leave it, and only people inside can fight him. He gets new attacks as his health drops, and if everyone walks out he heals back up after 15 seconds.",
+    copy: "The Warden has his own arena deep in the Caverns. He can't leave it, and only people inside can fight him. He gets new attacks as his health drops, raises Wards you have to break, and only shows up twice a day. Whoever does the most damage gets a random Eldritch token.",
     draw(now) { caveFog([WARDEN_ARENA.x, WARDEN_ARENA.y, WARDEN_ARENA.wallR + TILE]); tourPulseRing(WARDEN_ARENA.x, WARDEN_ARENA.y, WARDEN_ARENA.r, "#ff7b86", now, 3 * TU()); zoneLabel(130.5, 57.5, "WARDEN'S ARENA", "you have to be inside", "#ff9aa2"); } },
 ];
 const SOUND_STOP = { title: "Music and sound", at: () => [me.x, me.y], w: 760,
   copy: "There's music now. It changes on land, in shallow water, out in the deep, in each part of the Caverns and on the Null Isle. Everything makes a sound too, enemy attacks included. The <b>🔊 Sound</b> button next to Guide has the volume and a mute.",
   draw(now) { tourPulseRing(me.x, me.y, 34, "#ffd98a", now, 3); tourLabel(me.x, me.y - 62, "🔊 SOUND", "#ffd98a", 18, "button at the top left"); } };
+const ARENA_STOP = { when: () => world.seaOpen,
+  title: "World boss arena", at: () => [WB_ARENA.x, WB_ARENA.y], w: 1400,
+  copy: "The Elder Worldbreaker fights in this ring in the middle of the map now. It only appears while he's summoned. He can't leave it or hit anyone outside it, so if you don't want to fight, stay out. Everyone who does at least 1% of the damage gets a fair share of the reward.",
+  draw(now) { tourPulseRing(WB_ARENA.x, WB_ARENA.y, WB_ARENA.r, "#ff9a5c", now, 3); tourLabel(WB_ARENA.x, WB_ARENA.y - WB_ARENA.r - 20, "WORLDBREAKER ARENA", "#ff9a5c", 18, "only while he's summoned"); } };
+const MURK_STOP = { when: () => world.seaOpen && caveRevamped(), cave: true,
+  title: "The Murk", box: [(MURKY.x0 + 40) * TILE, (MURKY.y0 + 2) * TILE, (MURKY.x0 + 150) * TILE, (MURKY.y0 + 52) * TILE],
+  copy: "Under the Caverns there's a second sea. Take the stairs down out of the Ossuary to the Murk Dock. The water is black, you can't see far, and ships are 10% slower. After 2 minutes out there your hull rots until you dock and stand on land for 10 seconds. It has 128 fish of its own, and the deeper you go west the better they get. Drowned Corsairs hit hard, and something worse lives in the deep murk.",
+  draw(now) { const d = MURKY_DOCK; tourPulseRing(d.standX, d.standY, 60, "#7dffd8", now, 3 * TU()); tourLabel(d.standX, d.standY - 70 * TU(), "MURK DOCK", "#7dffd8", 16, "", true); const x = (MURKY.x0 + 45) * TILE, y = (MURKY.y0 + 30) * TILE; tourLabel(x, y, "THE DEEP MURK", "#9fe0c8", 18, "west, and worse", true); } };
 const UPDATE_STOPS = [
   { title: "Update 50: the sea", at: () => [me.x, me.y], w: 760,
     copy: "This update added a lot, so here's a look round the new stuff: the sea, the islands and the rebuilt Caverns. Skip it whenever you like. The full guide is under <b>📖 Guide</b> if you want it later.",
     draw(now) { tourPulseRing(me.x, me.y, 34, "#ffffff", now, 3); tourLabel(me.x, me.y - 62, "UPDATE 50", "#ffffff", 22); } },
   QUEST_STOP, SEA_STOPS[0], SEA_STOPS[1], SEA_STOPS[2], FISH_STOP, SEA_STOPS[3], SEA_STOPS[4], SMALL_ISLE_STOP, SEA_STOPS[5], NULL_STOP,
-  CAVE_DOOR_STOP, ...CAVE_STOPS, SOUND_STOP, COMBAT_STOP,
+  CAVE_DOOR_STOP, ...CAVE_STOPS, MURK_STOP, ARENA_STOP, SOUND_STOP, COMBAT_STOP,
   { title: "That's it", at: () => [me.x, me.y], w: 900, last: true,
     copy: "That's the tour. Beating a boss or taking the crown now plays a scene for everyone involved, so look out for those. The What's New page comes up next with all the details, and the Guide button replays the full tour.",
     draw(now) { tourPulseRing(me.x, me.y, 34, "#ffffff", now, 3); tourLabel(me.x, me.y - 62, "GO!", "#ffffff", 26); } },
@@ -1320,6 +1358,12 @@ function updateRespawnScreen() {
   const optionCBlocked = deathInfo.optionCEnabled !== false || deathInfo.optionCStatusAvailable === false;
   const godBlocked = deathInfo.canQuickRespawn === false;
   const button = $("respawnPayBtn");
+  if (deathInfo.swore) { // struck down for swearing: no paying out of it
+    $("respawnBalance").textContent = "You were struck down for swearing.";
+    button.disabled = true; button.textContent = "No paid respawn after swearing";
+    $("respawnMessage").textContent = remaining <= 0 ? "Your free respawn is being processed…" : `Wait ${remaining} seconds. Keep it clean next time.`;
+    return;
+  }
   if (optionCBlocked) {
     $("respawnBalance").textContent = deathInfo.optionCStatusAvailable === false
       ? "Option C status unavailable, so paid respawn is paused for now."
@@ -1389,6 +1433,7 @@ function onSnapshot(m) {
   theOneIds = nextOnes;
   crownInfo = Array.isArray(m.crown) ? { id: m.crown[0], name: m.crown[1], lockMs: Number(m.crown[2]) || 0 } : null;
   cubeDrops = Array.isArray(m.cubeDrops) ? m.cubeDrops : [];
+  wbArenaOn = !!m.megaBossActive;
   if (!globalTrader && powerShop.isTraderOpen()) powerShop.closeTrader();
 
   admin.onSnapshot(m);
@@ -2519,7 +2564,7 @@ function render(now, alpha) {
   const reallyInCave = insideTokenCave(me.x, me.y);
   const inCaveMap = tour.active && tour.stops[tour.i] ? !!tour.stops[tour.i].cave : reallyInCave; // a cave stop in the walkthrough shows the Caverns
   // v50: the camera stays on the island until the sea is revealed, then the whole sea is in bounds.
-  const mapBounds = inCaveMap ? CAVE_MAP : world.seaOpen ? SEA : ISLAND;
+  const mapBounds = inCaveMap ? (caveRevamped() ? CAVE_VIEW : CAVE_MAP) : world.seaOpen ? SEA : ISLAND; // the Caverns' view includes the Murk under them
   const mapLeft = mapBounds.x0 * TILE, mapTop = mapBounds.y0 * TILE;
   const mapWidth = mapBounds.w * TILE, mapHeight = mapBounds.h * TILE;
   const mapRight = mapLeft + mapWidth, mapBottom = mapTop + mapHeight;
@@ -2565,10 +2610,12 @@ function render(now, alpha) {
       ctx.drawImage(getGroundChunk(cx, cy), cx * GROUND_CHUNK_PX, cy * GROUND_CHUNK_PX);
     }
   }
-  if (world.seaOpen && !inCaveMap) sea.drawWaves(ctx, tiles, now, x0, y0, x1, y1);
+  const murkView = inCaveMap && world.seaOpen && caveRevamped() && top + vh > MURKY.y0 * TILE; // the Murk is on screen
+  const seaDraw = world.seaOpen && (!inCaveMap || murkView);
+  if (seaDraw) sea.drawWaves(ctx, tiles, now, x0, y0, x1, y1);
   for (const d of activeDomains) { ctx.save(); ctx.fillStyle="rgba(105,70,190,.12)"; ctx.strokeStyle="rgba(190,155,255,.95)"; ctx.lineWidth=4; ctx.beginPath(); ctx.arc(d[0],d[1],d[2],0,Math.PI*2); ctx.fill(); ctx.stroke(); ctx.restore(); }
   drawEliteArenaDecorations(now, left, top, vw, vh);
-  if (!inCaveMap) sea.drawDecor(ctx, now, left, top, vw, vh);
+  if (!inCaveMap || murkView) sea.drawDecor(ctx, now, left, top, vw, vh);
 
   if (SHOP.x0 * TILE < left + vw + 100 && (SHOP.x0 + SHOP.w) * TILE > left - 100 && SHOP.y0 * TILE < top + vh + 60 && (SHOP.doorTy + 1) * TILE > top - 60) drawShopSign(now);
   if (POWER_HUB.x0 * TILE < left + vw + 100 && (POWER_HUB.x0 + POWER_HUB.w) * TILE > left - 100 && POWER_HUB.y0 * TILE < top + vh + 60 && (POWER_HUB.doorTy + 1) * TILE > top - 60) drawPowerSign(now);
@@ -2601,7 +2648,7 @@ function render(now, alpha) {
     }
   }
   ents.sort((a, b) => a.y - b.y);
-  if (clockOffset !== null && !inCaveMap && world.seaOpen) sea.drawShips(ctx, rt, now, left, top, vw, vh); // hulls under their crews
+  if (clockOffset !== null && seaDraw) sea.drawShips(ctx, rt, now, left, top, vw, vh); // hulls under their crews
   let ei = 0;
   if (!inCaveMap && TOKEN_CAVE.centerX < left + vw && TOKEN_CAVE.centerX > left && TOKEN_CAVE.centerY < top + vh && TOKEN_CAVE.centerY > top) drawEldritchCaveEntrance(now);
   if (now - lastZoneCheck > 400 && ready) { lastZoneCheck = now; const [zone, lvl] = musicZone(tiles, variant, inCaveMap, tourCam ? cx : me.x, tourCam ? cy : me.y); audio.setZone(zone, lvl); }
@@ -2609,6 +2656,7 @@ function render(now, alpha) {
   else caveUi.updateZoneBanner(tiles, variant, -1e9, -1e9);
   if (inCaveMap && CAVE_MAP.keeperX < left+vw && CAVE_MAP.keeperX > left && CAVE_MAP.keeperY < top+vh && CAVE_MAP.keeperY > top) { drawPlayer(CAVE_MAP.keeperX,CAVE_MAP.keeperY-3,"Eldritch Keeper",135,100,100,false,0,1,0,undefined,now,"tokenShopkeeper"); }
   const rowStart = Math.max(mapBounds.y0, y0 - 2), rowEnd = Math.min(mapBounds.y0 + mapBounds.h - 1, y1 + 2);
+  if (wbArenaOn && !inCaveMap && world.seaOpen) drawWbArena(now); // v50: the Worldbreaker's ring, only while it's summoned
   const adminHoverId = admin.canPick && mouseAim.active ? adminPickAt(mouseAim.x, mouseAim.y) : 0; // v49: enemy under the cursor
   const wantCursor = adminHoverId ? "pointer" : "";
   if (canvas.style.cursor !== wantCursor) canvas.style.cursor = wantCursor;
@@ -2623,6 +2671,7 @@ function render(now, alpha) {
       if (crewScale !== 1) ctx.restore();
       if (ghostMe) ctx.restore();
     }
+    else if (en.e.name === "Warden's Ward") caveUi.drawWard(ctx, en.x, en.y, en.e.hp, en.e.maxHp, now); // v50: the Warden's shield pylons
     else if (en.e.kind === "you") sea.drawYou(ctx, en.x, en.y, en.e.hp, en.e.maxHp, en.fx, en.fy, now, en.e.phase || 1, shop.myLook(), drawLook); // "You" wears YOUR outfit
     else {
       const kind = en.e.kind || "normal";
@@ -2662,7 +2711,7 @@ function render(now, alpha) {
   while (ei < ents.length) drawEnt(ents[ei++]);
 
   if (clockOffset !== null) drawEffects(st, rt, rx, ry);
-  if (clockOffset !== null && !inCaveMap && world.seaOpen) { sea.drawShipLabels(ctx); sea.drawEffects(ctx, rt, now); }
+  if (clockOffset !== null && seaDraw) { sea.drawShipLabels(ctx); sea.drawEffects(ctx, rt, now); }
 
   // Elite cubes dropped by defeated champions can be collected by walking over them.
   for (const drop of cubeDrops) {
@@ -2674,6 +2723,12 @@ function render(now, alpha) {
     ctx.restore();
   }
 
+  // The Murk: you can only see a little way around you (a bit further from a ship's deck).
+  if (murkView && insideMurky(rx, ry) && !tourCam) {
+    const R = sea.aboard ? 330 : 250, g = ctx.createRadialGradient(rx, ry, R * 0.3, rx, ry, R);
+    g.addColorStop(0, "rgba(1,3,5,0)"); g.addColorStop(0.7, "rgba(1,3,5,.75)"); g.addColorStop(1, "rgba(1,3,5,.97)");
+    ctx.fillStyle = g; ctx.fillRect(left - 4, top - 4, vw + 8, vh + 8);
+  }
   drawTour(now);
 
   // Switch between independent surface and cavern minimaps.

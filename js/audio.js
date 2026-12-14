@@ -144,6 +144,16 @@ function bed(kind, out) {
     lfo.connect(lg); lg.connect(g.gain); const base = ac.createConstantSource(); base.offset.value = kind === "deepwaves" ? 0.08 : 0.06; base.connect(g.gain);
     s.connect(f); f.connect(g); g.connect(out); s.start(); lfo.start(); base.start(); nodes.push(s, lfo, base);
   }
+  if (kind === "murk") { // under black water: a muffled rumble that swells very slowly, and a low drone that beats
+    const s = ac.createBufferSource(); s.buffer = noiseBuf; s.loop = true;
+    const f = ac.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = 210; f.Q.value = 0.9;
+    const g = ac.createGain(); g.gain.value = 0; const lfo = ac.createOscillator(); lfo.frequency.value = 0.07; const lg = ac.createGain(); lg.gain.value = 0.06;
+    lfo.connect(lg); lg.connect(g.gain); const base = ac.createConstantSource(); base.offset.value = 0.1; base.connect(g.gain);
+    s.connect(f); f.connect(g); g.connect(out);
+    const dg = ac.createGain(); dg.gain.value = 0.034; dg.connect(out);
+    const d1 = ac.createOscillator(), d2 = ac.createOscillator(); d1.frequency.value = 41.2; d2.frequency.value = 41.7; d1.connect(dg); d2.connect(dg); // E1, a slow beat between them
+    s.start(); lfo.start(); base.start(); d1.start(); d2.start(); nodes.push(s, lfo, base, d1, d2);
+  }
   if (kind === "wind") {
     const s = ac.createBufferSource(); s.buffer = noiseBuf; s.loop = true; const f = ac.createBiquadFilter(); f.type = "bandpass"; f.frequency.value = 500; f.Q.value = 0.8;
     const g = ac.createGain(); g.gain.value = 0.025; s.connect(f); f.connect(g); g.connect(out); s.start(); nodes.push(s);
@@ -206,6 +216,32 @@ const TRACKS = {
     if (lvl >= 1 && bar % 2 === 1 && (s === 8 || s === 10)) tom(t, bus, 0.45, s === 8 ? 130 : 100);
     if (s % 2 === 0) shaker(t, bus, 0.5);
     if (bar % 4 === 3 && s === 6) swell(t, bus, 0.6, sd * 6);
+  } },
+  // The Murk: slow and heavy, under black water. A heartbeat in the sub, a sonar ping that comes back to you, a
+  // low call that slides like something big breathing, and one tune: a half-step up that never quite settles.
+  // lvl 1 is the deep murk: low voices, a drum you feel more than hear, a faster heartbeat and the tune down low.
+  murk: { sd: sd4(54), spb: 16, swing: 0, bed: "murk", play(i, t, sd, bus, lvl) {
+    const s = i % 16, bar = (i / 16) | 0, ch = [[40, 47, 54, 55], [41, 48, 52, 57], [40, 47, 55, 59], [35, 42, 50, 54]][bar % 4]; // Em(add9), Fmaj7#11, Em, Bm
+    if (s === 0) { ch.forEach((m) => I.pad(t, m + 12, sd * 16, 0.55, bus)); I.bass(t, ch[0], sd * 15, 0.45, bus); }
+    // the heartbeat: lub-dub
+    if (s === 0 || s === 3 || (lvl >= 1 && (s === 8 || s === 11))) kick(t, bus, s % 8 === 0 ? 0.42 : 0.28, 34, 0.55);
+    // sonar: a ping, and a quieter one coming back off something
+    if (s === 8 && bar % 2 === 0) { I.bell(t, 83, 1.2, 0.5, bus); I.bell(t + sd * 3, 83, 1.0, 0.18, bus); }
+    // something big breathing: a low call that slides up and falls back
+    if (s === 4 && bar % 4 === 1) voice({ t, f: mtof(43), glide: mtof(48), slide: sd * 6, dur: sd * 7, waves: [["sine", 1, 0, 1], ["triangle", 2, 0, 0.25]], peak: 0.09, a: 0.5, dec: 0.6, sus: 0.8, rel: 1.2, vib: 6, vibRate: 3.2, cut: 700, bus, rev: 0.75 });
+    // the tune (comes in on the second pass so it doesn't start on you straight away)
+    const tune = [[[0, 71, 6], [6, 72, 2], [8, 71, 4], [12, 64, 4]], [[0, 67, 12], [12, 66, 4]], [[0, 71, 6], [6, 72, 2], [8, 76, 4], [12, 74, 4]], [[0, 72, 8], [8, 71, 8]]][bar % 4];
+    if (bar % 8 >= 4 || lvl >= 1) for (const [at, m, len] of tune) if (at === s) {
+      if (lvl >= 1) { I.strings(t, m - 12, sd * len, 0.8, bus); I.flute(t, m, sd * len, 0.35, bus); }
+      else I.flute(t, m, sd * len, 0.55, bus);
+    }
+    // hull creaks now and then
+    if (rnd(bar, s) < 0.03) noiseHit({ t, dur: 0.5, peak: 0.05, cut: 260, sweepTo: 420, q: 9, bus, rev: 0.4 });
+    if (lvl >= 1) {
+      if (s === 0) { ch.slice(0, 3).forEach((m) => I.choir(t, m, sd * 16, 0.55, bus)); taiko(t, bus, 0.4); }
+      if (s === 10) taiko(t, bus, 0.25);
+      if (s === 0 && bar % 4 === 3) { I.strings(t, 52, sd * 14, 0.6, bus); I.strings(t, 53, sd * 14, 0.45, bus); } // a half-step rub that tightens before the loop comes round
+    }
   } },
   // ---- the Caverns, one for each part
   grotto: { sd: sd4(70), spb: 16, swing: 0, bed: null, play(i, t, sd, bus) { // the healing spring: harp and soft pads
@@ -318,7 +354,7 @@ const TRACKS = {
 
 let cur = null, nextT = 0, step = 0, zoneName = null, zoneLvl = 0, film = null;
 // Evens the tracks out so moving between places doesn't jump in volume (measured, see t_audio.py).
-const TRACK_GAIN = { land: 0.85, shallow: 1, deep: 0.65, grotto: 2.6, keeper: 1.5, crystal: 1.3, fungal: 2.0, lake: 1.7, ossuary: 0.7, warden: 0.5, tunnel: 3.5, null: 0.6, fight: 0.45, epic: 0.6 };
+const TRACK_GAIN = { murk: 1.1, land: 0.85, shallow: 1, deep: 0.65, grotto: 2.6, keeper: 1.5, crystal: 1.3, fungal: 2.0, lake: 1.7, ossuary: 0.7, warden: 0.5, tunnel: 3.5, null: 0.6, fight: 0.45, epic: 0.6 };
 
 // ---------------------------------------------------------------- one score per film
 // More instruments for the scores.

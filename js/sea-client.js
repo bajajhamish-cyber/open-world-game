@@ -9,7 +9,11 @@ import {
   nearDock, nearMooringStand, nearStall, DOCK_RANGE, SHIP_BOARD_RANGE,
 } from "./shared/world.js";
 import { samplePosition } from "./shared/interpolation.js";
-import { FISH, FISH_TIERS, fishOdds, ROD_COOLDOWN_MS, FISH_BOOK_REWARDS, FISH_BOOK_COMPLETE } from "./shared/fish.js";
+import { packRollOffset } from "./shared/pack-roll.js";
+import { FISH, FISH_TIERS, fishOdds, ROD_COOLDOWN_MS, FISH_BOOK_REWARDS, FISH_BOOK_COMPLETE, EXOTIC_FISH, EXOTIC_TIER, EXOTIC_REWARD, EXOTIC_COLLECTION, CATCH_FIGHT } from "./shared/fish.js";
+// v50 Exotic fish show up as tier 6 (one above Mythical) on the chart, in labels and in the leap effect.
+const EXO_FISH = EXOTIC_FISH.map((f) => ({ ...f, tier: FISH_TIERS.length }));
+const tierOf = (t) => t === FISH_TIERS.length ? EXOTIC_TIER : FISH_TIERS[t];
 import { QUEST_COUNT as QUEST_TOTAL } from "./shared/quests.js";
 import { CHEST_TIERS, CHEST_TIER_IDS, SHIP_UPGRADES, SHIP_UPGRADE_COST, SHIP_COSMETICS, MAP_FRAGMENTS_NEEDED, GRAND_TREASURE } from "./shared/treasure-data.js";
 
@@ -48,7 +52,7 @@ export function shipItems(type, role) {
   return [];
 }
 const RARITY_COLOR = { common: "#c9d2dc", rare: "#5fb4ff", legendary: "#ffb547", mythical: "#d27bff", chest: "#7dffb8" };
-const NPC_LABEL = ["", "#cfe9ff", "#a9c8ff", "#ff8b7a", "#ff4d4d"]; // 4 = Blackbeard
+const NPC_LABEL = ["", "#cfe9ff", "#a9c8ff", "#ff8b7a", "#ff4d4d", "#9fe0c8", "#7dffd8"]; // 4 = Blackbeard, 5 = Drowned Corsair, 6 = the Abyssal Maw
 const r2 = (v) => Math.round(v * 100) / 100;
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmt = (n) => Math.round(Number(n) || 0).toLocaleString("en-US");
@@ -90,6 +94,9 @@ const CSS = `
 #youHud[hidden]{display:none}#youHud .track{height:10px;background:rgba(255,255,255,.1);border-radius:6px;overflow:hidden;margin:5px 0}#youHud .track i{display:block;height:100%;background:linear-gradient(90deg,#39d98a,#a2ffcf)}
 #youHud .fw{color:#ffcf6b}
 #bbHud{position:fixed;top:92px;left:50%;transform:translateX(-50%);z-index:31;width:min(520px,calc(100vw - 24px));pointer-events:none;background:rgba(26,6,6,.9);border:1px solid #b3261e;border-radius:12px;padding:8px 12px;color:#ffe3e0;font:700 12px Outfit,system-ui,sans-serif;text-align:center}
+#fightHud{position:fixed;left:50%;top:180px;transform:translateX(-50%);z-index:40;width:min(440px,calc(100vw - 24px));background:rgba(6,14,26,.94);border:2px solid #ff5ad1;border-radius:14px;padding:10px 14px;color:#eef6ff;font:700 13px Outfit,system-ui,sans-serif;text-align:center;touch-action:manipulation;user-select:none;transition:transform .08s ease-out}#fightHud[hidden]{display:none}#fightHud.press{transform:translateX(-50%) scale(1.03)}#fightHud .ft{display:block;font-size:16px;margin-bottom:6px}#fightHud .track{height:16px;background:rgba(255,255,255,.1);border-radius:8px;overflow:hidden}#fightHud .track i{display:block;height:100%;transition:width .1s linear}#fightHud .row{display:flex;justify-content:space-between;margin-top:6px;font-size:12px;color:#b9cde3}#fightHud kbd{background:#fff;color:#111;border-radius:4px;padding:0 5px}
+.exoMoment{position:fixed;inset:0;z-index:60;pointer-events:none;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:Outfit,system-ui,sans-serif;background:radial-gradient(circle at 50% 45%,rgba(0,0,0,.15),rgba(0,0,0,.7));animation:exoIn .45s ease-out both}.exoMoment.out{animation:exoOut .7s ease-in forwards}.exoBloom{position:absolute;left:50%;top:44%;width:620px;height:620px;margin:-310px 0 0 -310px;border-radius:50%;background:radial-gradient(circle,var(--c),transparent 62%);opacity:.32;animation:exoBloom 1.4s ease-out both}.exoRays{position:absolute;left:50%;top:44%;width:900px;height:900px;margin:-450px 0 0 -450px;background:repeating-conic-gradient(from 0deg,rgba(255,255,255,.10) 0 7deg,transparent 7deg 22deg);border-radius:50%;-webkit-mask:radial-gradient(circle,#000 18%,transparent 62%);mask:radial-gradient(circle,#000 18%,transparent 62%);animation:exoSpin 14s linear infinite}.exoSpray{position:absolute;left:50%;top:44%;width:40px;height:40px;margin:-20px 0 0 -20px;border-radius:50%;border:3px solid var(--c);animation:exoRing 1.3s ease-out .15s both}.exoFish{font-size:120px;line-height:1;filter:drop-shadow(0 0 26px var(--c));animation:exoPop .9s cubic-bezier(.2,1.6,.4,1) .1s both, exoBob 2.4s ease-in-out 1s infinite}.exoTitle{margin-top:14px;font-weight:900;font-size:46px;letter-spacing:.12em;color:var(--a);text-shadow:0 4px 0 rgba(0,0,0,.5),0 0 24px var(--c);animation:exoSlam .55s cubic-bezier(.2,1.4,.4,1) .45s both;background:linear-gradient(100deg,var(--a) 40%,#fff 50%,var(--a) 60%) 0 0/300% 100%;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}.exoMoment .exoTitle{animation:exoSlam .55s cubic-bezier(.2,1.4,.4,1) .45s both,exoShine 2.2s ease-in-out 1s 1 both}.exoName{margin-top:4px;font-weight:800;font-size:26px;color:var(--c);text-shadow:0 2px 0 rgba(0,0,0,.6);animation:exoUp .5s ease-out .75s both}.exoSub{margin-top:8px;font-weight:700;font-size:15px;color:#eaf6ff;opacity:.9;animation:exoUp .5s ease-out 1s both}@keyframes exoIn{from{opacity:0}to{opacity:1}}@keyframes exoOut{to{opacity:0;transform:scale(1.04)}}@keyframes exoBloom{from{transform:scale(.2);opacity:.5}to{transform:scale(1);opacity:.32}}@keyframes exoSpin{to{transform:rotate(360deg)}}@keyframes exoRing{from{transform:scale(1);opacity:.9}to{transform:scale(14);opacity:0}}@keyframes exoPop{from{transform:translateY(120px) scale(.2) rotate(-25deg);opacity:0}to{transform:none;opacity:1}}@keyframes exoBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}@keyframes exoSlam{from{transform:scale(2.4);opacity:0}to{transform:none;opacity:1}}@keyframes exoShine{from{background-position:100% 0}to{background-position:0 0}}@keyframes exoUp{from{transform:translateY(14px);opacity:0}to{transform:none;opacity:1}}@media (max-width:600px){.exoFish{font-size:84px}.exoTitle{font-size:32px}.exoName{font-size:20px}}@media (prefers-reduced-motion: reduce){.exoRays,.exoFish{animation:none}}
+#murkHud{position:fixed;bottom:262px;left:50%;transform:translateX(-50%);z-index:31;width:min(460px,calc(100vw - 24px));pointer-events:none;background:rgba(3,10,9,.9);border:1px solid #5fd3b5;border-radius:12px;padding:7px 12px;color:#dff7ef;font:700 12px Outfit,system-ui,sans-serif;text-align:center}#murkHud[hidden]{display:none}#murkHud .track{height:7px;background:rgba(255,255,255,.1);border-radius:5px;overflow:hidden;margin-top:5px}#murkHud .track i{display:block;height:100%;transition:width .3s linear}
 #bbHud[hidden]{display:none}#bbHud .track{height:10px;background:rgba(255,255,255,.1);border-radius:6px;overflow:hidden;margin:5px 0}#bbHud .track i{display:block;height:100%;background:linear-gradient(90deg,#7a0f0f,#ff4d4d)}#bbHud .fw{color:#ffb4a8}
 #seaPrompt{position:fixed;left:50%;bottom:214px;transform:translateX(-50%);z-index:32}
 #seaPrompt[hidden]{display:none}
@@ -143,7 +150,7 @@ export function createSea(d) {
     panel: null, panelKind: null, lastPanel: null, revealing: false, meBuf: [], combatMs: 0, combatAt: 0, packState: null,
     chest: null, cursed: null, dockTab: "harbour", picked: null,
   };
-  let built = false, hud, combatHud, youHud, bbHud, prompt, panelEl, packBanner, chestBanner, pad;
+  let built = false, hud, combatHud, youHud, bbHud, prompt, panelEl, packBanner, chestBanner, pad, fightHud, murkHud;
   const coarse = (() => { try { return matchMedia("(pointer: coarse)").matches || "ontouchstart" in window; } catch { return false; } })();
   function build() {
     if (built) return; built = true;
@@ -157,6 +164,10 @@ export function createSea(d) {
     prompt.querySelector("button").addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); pressF(); });
     packBanner = document.createElement("div"); packBanner.id = "packBanner"; packBanner.hidden = true; document.body.appendChild(packBanner);
     chestBanner = document.createElement("div"); chestBanner.id = "chestBanner"; chestBanner.hidden = true; document.body.appendChild(chestBanner);
+    // v50 catch fight: spam Space (or tap the box on a phone) to reel in a Mythical or Exotic fish.
+    fightHud = document.createElement("div"); fightHud.id = "fightHud"; fightHud.hidden = true; document.body.appendChild(fightHud);
+    murkHud = document.createElement("div"); murkHud.id = "murkHud"; murkHud.hidden = true; document.body.appendChild(murkHud); // the Murk clock
+    fightHud.addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); reelPress(); });
     // Mobile: a steering pad for captains (drag-to-move still works too). Buttons hold W / A / S / D.
     pad = document.createElement("div"); pad.id = "seaPad"; pad.hidden = true;
     pad.innerHTML = `<span></span><button data-k="KeyW" aria-label="Sail forward">▲</button><span></span><button data-k="KeyA" aria-label="Turn left">◀</button><span></span><button data-k="KeyD" aria-label="Turn right">▶</button><span></span><button data-k="KeyS" aria-label="Brake">▼</button><span></span>`;
@@ -208,6 +219,11 @@ export function createSea(d) {
       case "seaMsg": d.toast(m.m); if (!panelEl.hidden) { const box = panelEl.querySelector(".seaMsg"); if (box) box.textContent = m.m; } return true;
       case "shipRoll": showRoll(m); return true;
       case "fish": onFish(m); return true;
+      case "exoticPlunder": { // your crew sank a ship with an Exotic aboard and took it
+        const f = EXOTIC_FISH.find((x) => x.id === m.id) || EXOTIC_FISH[0];
+        showExoticMoment({ fish: f, title: "PLUNDERED", sub: m.from ? `Taken off ${m.from}. Get it to a dock.` : "Get it to a dock.", color: "#ffb347", accent: EXOTIC_TIER.color });
+        return true;
+      }
       case "fishBook": { // the hold was unloaded: new species went in the book, and maybe a page finished
         const added = (Array.isArray(m.added) ? m.added : []).filter((i) => FISH[i]);
         if (added.length) {
@@ -241,7 +257,25 @@ export function createSea(d) {
     const say = { cast: "🎣 Line out… wait for the bite, then use your rod again.", bite: "❗ BITE! Use your rod now!", scare: "You reeled in too early and scared it off. Rod resting 5 s.",
       escape: "It got away. Rod resting 5 s.", slow: "Slow the ship down to fish.", harbor: "No fish in the harbour. Sail out a bit.",
       cooldown: `🎣 Rod resting (${Math.ceil((m.ms || 0) / 1000)} s)` }[m.k];
+    if (m.k === "fight") { // a Mythical or Exotic is on the line
+      st.fight = { kind: m.kind, meter: Number(m.start) || CATCH_FIGHT.start, ms: Number(m.ms) || CATCH_FIGHT.ms, at: performance.now(), pull: 0, local: 0, began: performance.now() };
+      d.sfx?.("riser");
+      return;
+    }
+    if (m.k === "snap" || (m.k === "escape" && m.fight)) {
+      st.fight = null;
+      d.toast(m.k === "snap" ? "💥 The line snapped. It got away. Rod resting 5 s." : "It pulled free and got away. Rod resting 5 s.");
+      return;
+    }
+    if (m.k === "exotic") {
+      st.fight = null;
+      const f = EXOTIC_FISH.find((x) => x.id === m.id) || EXOTIC_FISH[0];
+      showExoticMoment({ fish: f, title: "EXOTIC CATCH", sub: `+${fmt(m.pts)} points · +${fmt(m.xp)} XP in the hold` });
+      d.toast(`${f.emoji} EXOTIC ${f.name}! +${fmt(m.pts)} pts · +${fmt(m.xp)} XP into the hold. Everyone at sea knows you've got it, so get it to a dock.`);
+      return;
+    }
     if (m.k === "catch") {
+      if (st.fight) { st.fight = null; d.sfx?.("coin"); }
       const fish = FISH[m.fish] || FISH[0], tier = FISH_TIERS[fish.tier];
       const fresh = m.newSpecies ? " 📖 Not in your fish book yet: unload at a dock to add it." : "";
       const risk = fish.tier >= 4 ? " Other ships can see you on the chart now, and sinking you gets them your catch." : "";
@@ -254,6 +288,11 @@ export function createSea(d) {
     const wasOpen = st.open;
     st.open = !!m.sea; if (st.open !== wasOpen) d.setSeaOpen(st.open);
     st.combatMs = Math.max(0, Number(m.me?.[12]) || 0); st.combatAt = performance.now();
+    st.murk = Array.isArray(m.murk) ? { ms: m.murk[0], land: m.murk[1], limit: m.murk[2], reset: m.murk[3], at: performance.now() } : null;
+    if (Array.isArray(m.fight)) {
+      const [meter, ms, exo, pull] = m.fight;
+      st.fight = { ...(st.fight || {}), kind: exo ? "exotic" : "mythical", meter: Number(meter) || 0, ms: Number(ms) || 0, at: performance.now(), pull: Number(pull) || 0, local: 0 };
+    } else if (st.fight && performance.now() - st.fight.at > 1500) st.fight = null;
     const ship = Number(m.me?.[13]) || 0;
     if (ship !== st.aboard) { st.aboard = ship; st.meBuf = []; if (!ship) st.role = null; }
     if (st.aboard) { st.meBuf.push({ t: m.st, x: m.me[0], y: m.me[1] }); if (st.meBuf.length > 8) st.meBuf.shift(); }
@@ -275,10 +314,14 @@ export function createSea(d) {
     for (const id of [...st.ships.keys()]) if (!seen.has(id)) st.ships.delete(id);
     st.you = Array.isArray(m.you) ? { id: m.you[0], hp: m.you[1], maxHp: m.you[2], phase: m.you[3], firewall: !!m.you[4], engaged: m.you[5], need: m.you[6] } : null;
     if (Array.isArray(m.packs)) st.packs = { at: performance.now(), points: m.packs.slice(0, 3), levels: m.packs.slice(3, 6) };
+    if (Array.isArray(m.chestMap)) st.chestMap = { at: performance.now(), x: m.chestMap[0], y: m.chestMap[1], tier: CHEST_TIER_IDS[m.chestMap[2]] || "wooden" };
+    else if (st.chestMap && performance.now() - st.chestMap.at > 2500) st.chestMap = null;
+    if (Array.isArray(m.bbKegs)) st.kegs = { at: performance.now(), list: m.bbKegs };
+    else if (st.kegs && performance.now() - st.kegs.at > 2500) st.kegs = null;
     st.chest = Array.isArray(m.chest) ? { x: m.chest[0], y: m.chest[1], tier: CHEST_TIER_IDS[m.chest[2]] || "wooden" } : null;
     if (Array.isArray(m.bb)) {
       const b = m.bb[0];
-      st.bb = { at: performance.now(), ship: Array.isArray(b) ? { x: b[0], y: b[1], hp: b[2], maxHp: b[3], attackers: b[4], repairing: !!b[5], id: b[6] } : null, carriers: (m.bb[1] || []).map((c) => ({ x: c[0], y: c[1], id: c[2] })) };
+      st.bb = { at: performance.now(), ship: Array.isArray(b) ? { x: b[0], y: b[1], hp: b[2], maxHp: b[3], attackers: b[4], repairing: !!b[5], id: b[6], phase: b[7] || 1, enraged: !!b[8] } : null, carriers: (m.bb[1] || []).map((c) => ({ x: c[0], y: c[1], id: c[2] })) };
     } else if (st.bb && performance.now() - st.bb.at > 2500) st.bb = null;
     if (Array.isArray(m.fb)) st.fb = { at: performance.now(), list: m.fb.map((c) => ({ x: c[0], y: c[1], id: c[2], tier: c[3] })) };
     else if (st.fb && performance.now() - st.fb.at > 2500) st.fb = null;
@@ -309,7 +352,11 @@ export function createSea(d) {
     else if (k === 62) st.effects.push({ k, t0: stime, x: ev[2], y: ev[3], land: !!ev[1] });
     else if (k === 63) st.effects.push({ k, t0: stime, x: ev[2], y: ev[3], type: SHIP_TYPE_LIST[ev[4]] || "fisher", a: ev[5] });
     else if (k === 64) st.effects.push({ k, t0: stime, x: ev[3], y: ev[4] });
-    else if (k === 65) st.effects.push({ k, t0: stime, x: ev[2], y: ev[3], fish: FISH[ev[4]] || FISH[0] });
+    else if (k === 65) st.effects.push({ k, t0: stime, x: ev[2], y: ev[3], fish: ev[4] < 0 ? EXO_FISH[-1 - ev[4]] || EXO_FISH[0] : FISH[ev[4]] || FISH[0] });
+    else if (k === 66) { st.effects.push({ k, t0: stime, x: ev[2], y: ev[3] }); d.sfx?.("boom"); } // the Maw bites a ship
+    else if (k === 67) st.effects.push({ k, t0: stime, x: ev[2], y: ev[3], r: ev[4], ms: ev[5] }); // Blackbeard's mortar: where it'll land
+    else if (k === 68) { st.effects.push({ k, t0: stime, x: ev[1], y: ev[2], r: ev[3] }); d.sfx?.("splash"); } // ...and the splash
+    else if (k === 69) { st.effects.push({ k, t0: stime, x: ev[1], y: ev[2] }); d.sfx?.("boom"); } // a powder keg goes off
     else if (k === 70) st.effects.push({ k, t0: stime, id: ev[1], type: ev[2], delay: ev[3], p: ev.slice(4) });
     else if (k === 71) { st.effects.push({ k, t0: stime, id: ev[1], type: ev[2], p: ev.slice(3) }); for (const f of st.effects) if (f.k === 70 && f.type === ev[2] && f.id === ev[1]) f.done = true; }
     else if (k === 72) st.effects.push({ k, t0: stime, x: ev[3], y: ev[4] });
@@ -322,9 +369,19 @@ export function createSea(d) {
   const WATER = ["#2d8bc7", "#2f8fcb", "#2a86c2", "#3192cd"];
   const DEEP = ["#1b5f98", "#17528a", "#11446f", "#0d375c"];
   const SAND = ["#ecd69f", "#e6cf95", "#f0dca8", "#e3ca8e"];
-  function isWaterAt(tiles, tx, ty) { if (tx < 0 || ty < 0 || tx >= MAP_W) return true; const t = tiles[ty * MAP_W + tx]; return t === T.WATER || t === T.DEEP; }
+  function isWaterAt(tiles, tx, ty) { if (tx < 0 || ty < 0 || tx >= MAP_W) return true; const t = tiles[ty * MAP_W + tx]; return t === T.WATER || t === T.DEEP || t === T.MURKY || t === T.MURKY_DEEP; }
+  // The Murk: black water with a faint green cast, a shade darker out in the deep murk.
+  const MURK_C = ["#0b1614", "#0a1412", "#0c1816", "#091311"], MURK_DEEP_C = ["#05090a", "#04080a", "#060b0c", "#03070a"];
+  const murkAround = (tiles, tx, ty) => [[0, -1], [0, 1], [-1, 0], [1, 0]].some(([dx, dy]) => { const t = tiles[(ty + dy) * MAP_W + tx + dx]; return t === T.MURKY || t === T.MURKY_DEEP; });
   function drawGroundTile(g, tiles, tx, ty, t, v) {
     const x = tx * TILE, y = ty * TILE, s = TILE + 1;
+    if (t === T.MURKY || t === T.MURKY_DEEP) {
+      g.fillStyle = (t === T.MURKY ? MURK_C : MURK_DEEP_C)[v & 3]; g.fillRect(x, y, s, s);
+      const h = hash(tx, ty);
+      if (h < 0.12) { g.strokeStyle = t === T.MURKY ? "rgba(90,140,120,.16)" : "rgba(70,110,120,.12)"; g.lineWidth = 1.5; g.beginPath(); g.arc(x + 8 + h * 120, y + 12 + h * 60, 5 + h * 20, 0.2, 2.4); g.stroke(); }
+      if (h > 0.97 && t === T.MURKY_DEEP) { g.fillStyle = "rgba(150,255,230,.18)"; g.beginPath(); g.arc(x + 16, y + 16, 1.6, 0, 7); g.fill(); } // something glowing down there
+      return true;
+    }
     if (t === T.WATER || t === T.DEEP) {
       g.fillStyle = t === T.WATER ? WATER[v & 3] : DEEP[v & 3]; g.fillRect(x, y, s, s);
       if (t === T.WATER) { // soft foam where the water meets the beach
@@ -341,7 +398,7 @@ export function createSea(d) {
       return true;
     }
     if (t === T.PIER) {
-      g.fillStyle = isWaterAt(tiles, tx, ty) ? WATER[0] : SAND[0]; g.fillRect(x, y, s, s);
+      g.fillStyle = murkAround(tiles, tx, ty) ? MURK_C[0] : isWaterAt(tiles, tx, ty) ? WATER[0] : SAND[0]; g.fillRect(x, y, s, s);
       const vertical = tiles[(ty - 1) * MAP_W + tx] === T.PIER || tiles[(ty + 1) * MAP_W + tx] === T.PIER;
       g.fillStyle = "#9b6b3f"; g.fillRect(x, y, s, s);
       g.fillStyle = "#7d5330";
@@ -396,7 +453,7 @@ export function createSea(d) {
     ctx.font = "900 13px Outfit,system-ui,sans-serif"; ctx.textAlign = "center";
     const bob = Math.sin(now / 700) * 2;
     ctx.fillStyle = "rgba(6,14,22,.82)"; ctx.fillRect(x + w / 2 - 70, y - 34 + bob, 140, 20);
-    ctx.fillStyle = b; ctx.fillText(packs ? "🎰 PACK STALL" : "🏆 LEADERBOARDS", x + w / 2, y - 19 + bob);
+    ctx.fillStyle = b; ctx.fillText(packs ? "📦 PACK STALL" : "🏆 LEADERBOARDS", x + w / 2, y - 19 + bob);
     ctx.fillStyle = packs ? "#ffe9a8" : "#ffffff"; ctx.font = "26px system-ui"; ctx.fillText(packs ? "🎟" : "📜", x + w / 2, y + h - 22);
     ctx.restore();
   }
@@ -432,7 +489,7 @@ export function createSea(d) {
       const by = (fortune.cy - fortune.r - 6.5) * TILE + Math.sin(now / 900) * 4;
       ctx.textAlign = "center"; ctx.fillStyle = "rgba(40,16,64,.92)"; ctx.strokeStyle = "#ffd166"; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.roundRect(fx - 150, by - 46, 300, 56, 12); ctx.fill(); ctx.stroke();
-      ctx.font = "900 20px Outfit,system-ui,sans-serif"; ctx.fillStyle = "#ffe9a8"; ctx.fillText("🎰 PACK STALL", fx, by - 20);
+      ctx.font = "900 20px Outfit,system-ui,sans-serif"; ctx.fillStyle = "#ffe9a8"; ctx.fillText("📦 PACK STALL", fx, by - 20);
       ctx.font = "700 12px Outfit,system-ui,sans-serif"; ctx.fillStyle = "#f3e6ff"; ctx.fillText("Up to 1,000 pts or 10 levels per slot · every 60 s / 120 s", fx, by - 2);
       // bunting from the stall to the pier
       ctx.strokeStyle = "rgba(255,255,255,.6)"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(fortune.stallX - 60, fortune.stallY - 50); ctx.quadraticCurveTo(fortune.stallX + 60, fortune.stallY - 20, fortune.standX, fortune.standY - 30); ctx.stroke();
@@ -694,15 +751,79 @@ export function createSea(d) {
     if (dmg > 0.3) { ctx.fillStyle = `rgba(30,20,15,${Math.min(0.5, dmg * 0.6)})`; ctx.beginPath(); ctx.arc(-len * 0.1, beam * 0.1, beam * 0.25, 0, Math.PI * 2); ctx.arc(len * 0.2, -beam * 0.15, beam * 0.18, 0, Math.PI * 2); ctx.fill(); }
     ctx.restore();
   }
+  // Blackbeard's powder kegs bobbing in the water (touch one and it blows).
+  function drawKegs(ctx, now) {
+    for (const [id, x, y] of st.kegs?.list || []) {
+      const bob = Math.sin(now / 500 + id) * 2;
+      ctx.save(); ctx.translate(x, y + bob);
+      ctx.strokeStyle = "rgba(255,120,60,.35)"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, 0, 62, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = "#6b4223"; ctx.beginPath(); ctx.ellipse(0, 0, 11, 14, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "#2b1a0c"; ctx.lineWidth = 2; for (const oy of [-7, 7]) { ctx.beginPath(); ctx.moveTo(-10, oy); ctx.lineTo(10, oy); ctx.stroke(); }
+      ctx.fillStyle = `rgba(255,${150 + 80 * Math.sin(now / 160 + id)},60,.95)`; ctx.beginPath(); ctx.arc(0, -16, 3, 0, Math.PI * 2); ctx.fill(); // the lit fuse
+      ctx.restore();
+    }
+  }
   function drawShips(ctx, rt, now, left, top, vw, vh) {
+    drawKegs(ctx, now);
     for (const s of st.ships.values()) {
       const pos = sampleShip(s, rt); if (!pos) continue;
       const [x, y, a] = pos;
       if (x < left - 200 || x > left + vw + 200 || y < top - 200 || y > top + vh + 200) continue;
       s.rx = x; s.ry = y; s.ra = a;
-      drawShipBody(ctx, s.type, x, y, a, now, { speed: s.speed, effort: s.effort / 100, npc: s.npc, hp: s.hp, maxHp: s.maxHp, cos: s.meta?.cos });
+      if (s.npc === 6) drawMaw(ctx, x, y, a, now, s.speed); // the Abyssal Maw is a creature, not a ship
+      else drawShipBody(ctx, s.type, x, y, a, now, { speed: s.speed, effort: s.effort / 100, npc: s.npc, hp: s.hp, maxHp: s.maxHp, cos: s.meta?.cos });
+      if (s.npc === 5) { ctx.save(); ctx.globalAlpha = 0.35 + 0.1 * Math.sin(now / 900); ctx.fillStyle = "#0a1a16"; ctx.beginPath(); ctx.ellipse(x, y, 52, 30, a, 0, Math.PI * 2); ctx.fill(); ctx.restore(); } // the Corsair trails murk
       if (s.meta?.cursed) { ctx.save(); ctx.strokeStyle = "rgba(178,92,255,.7)"; ctx.lineWidth = 3; ctx.setLineDash([10, 8]); ctx.lineDashOffset = -now / 40; ctx.beginPath(); ctx.arc(x, y, (SHIPS[s.type]?.len || 60) * 0.7, 0, Math.PI * 2); ctx.stroke(); ctx.restore(); }
     }
+  }
+  // An Exotic leaping out of the water, as seen by everyone nearby: a slow column of light, rays turning behind
+  // the fish, a ring of spray, and the name over it. Smooth fades only (no flashing).
+  function drawExoticLeap(ctx, f, age) {
+    age = Math.max(0, age);
+    const k = age / 2200, c = EXOTIC_TIER.color, up = Math.sin(Math.min(1, age / 900) * Math.PI / 2), fade = k > 0.75 ? 1 - (k - 0.75) / 0.25 : 1;
+    const hx = f.x, hy = f.y - 70 * up;
+    ctx.save(); ctx.globalAlpha = fade;
+    const col = ctx.createLinearGradient(hx, hy - 160, hx, f.y + 10); col.addColorStop(0, "rgba(57,240,216,0)"); col.addColorStop(1, "rgba(57,240,216,.28)");
+    ctx.fillStyle = col; ctx.fillRect(hx - 26, hy - 160, 52, f.y - hy + 170);
+    ctx.translate(hx, hy - 8); ctx.rotate(age / 1400);
+    for (let i = 0; i < 10; i++) { ctx.rotate(Math.PI / 5); ctx.fillStyle = i % 2 ? "rgba(57,240,216,.16)" : "rgba(255,240,180,.12)"; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-10, -90); ctx.lineTo(10, -90); ctx.fill(); }
+    ctx.restore();
+    ctx.save(); ctx.globalAlpha = fade;
+    for (let r = 0; r < 2; r++) { const rk = Math.min(1, age / 1200 + r * 0.25); ctx.strokeStyle = `rgba(200,255,245,${0.5 * (1 - rk)})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(f.x, f.y + 6, 20 + rk * 90, 8 + rk * 30, 0, 0, Math.PI * 2); ctx.stroke(); }
+    ctx.shadowColor = c; ctx.shadowBlur = 22; ctx.font = "44px system-ui"; ctx.textAlign = "center"; ctx.fillText(f.fish.emoji, hx, hy);
+    ctx.shadowBlur = 0; ctx.font = "900 15px Outfit,system-ui,sans-serif"; ctx.lineWidth = 4; ctx.strokeStyle = "rgba(0,0,0,.75)";
+    ctx.strokeText(`EXOTIC · ${f.fish.name.toUpperCase()}`, hx, hy - 40); ctx.fillStyle = c; ctx.fillText(`EXOTIC · ${f.fish.name.toUpperCase()}`, hx, hy - 40);
+    ctx.restore();
+  }
+  // The big moment on your own screen: landing an Exotic, or plundering one off another ship.
+  function showExoticMoment({ fish, title, sub, color = EXOTIC_TIER.color, accent = "#ffe08a" }) {
+    document.querySelectorAll(".exoMoment").forEach((x) => x.remove());
+    const el = document.createElement("div"); el.className = "exoMoment"; el.style.setProperty("--c", color); el.style.setProperty("--a", accent);
+    el.innerHTML = `<div class="exoBloom"></div><div class="exoRays"></div><div class="exoSpray"></div>
+      <div class="exoFish">${fish.emoji}</div><div class="exoTitle">${esc(title)}</div><div class="exoName">${esc(fish.name)}</div><div class="exoSub">${esc(sub)}</div>`;
+    document.body.appendChild(el);
+    d.sfx?.("riser"); setTimeout(() => d.sfx?.("victory"), 650);
+    setTimeout(() => el.classList.add("out"), 3600); setTimeout(() => el.remove(), 4300);
+  }
+  // The Abyssal Maw: a huge eel-like thing. The body ripples behind the head and the jaw works open and shut.
+  function drawMaw(ctx, x, y, a, now, speed) {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(a);
+    for (let k = 0; k < 3; k++) { const r = ((now / 1600 + k / 3) % 1); ctx.strokeStyle = `rgba(120,210,190,${0.18 * (1 - r)})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(-20, 0, 60 + r * 70, 26 + r * 30, 0, 0, Math.PI * 2); ctx.stroke(); }
+    const wig = 0.6 + Math.min(1, (speed || 0) / 120);
+    for (let i = 14; i >= 0; i--) {
+      const u = i / 14, sx = 36 - u * 160, sy = Math.sin(now / 380 - u * 5.5) * 11 * u * wig, r = 20 * (1 - u * 0.72) + 4;
+      ctx.fillStyle = i % 2 ? "#0e2b29" : "#123532"; ctx.beginPath(); ctx.arc(sx, sy, r, 0, Math.PI * 2); ctx.fill();
+      if (i % 2 === 0 && i > 1) { ctx.fillStyle = "#2a5f58"; ctx.beginPath(); ctx.moveTo(sx - 4, sy - r + 2); ctx.lineTo(sx, sy - r - 9); ctx.lineTo(sx + 4, sy - r + 2); ctx.fill(); }
+      if (i % 3 === 1) { ctx.fillStyle = "rgba(140,255,225,.35)"; ctx.beginPath(); ctx.arc(sx, sy + r * 0.45, 1.8, 0, 7); ctx.fill(); }
+    }
+    const jaw = 0.18 + 0.22 * (0.5 + 0.5 * Math.sin(now / 330));
+    ctx.fillStyle = "#163f3b";
+    ctx.beginPath(); ctx.moveTo(30, -6); ctx.lineTo(78, -6 - jaw * 40); ctx.lineTo(70, 0); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(30, 6); ctx.lineTo(78, 6 + jaw * 40); ctx.lineTo(70, 0); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#e9f6ee"; for (let k = 0; k < 5; k++) { const tx = 40 + k * 7.5, o = 6 + (tx - 30) * jaw; ctx.beginPath(); ctx.moveTo(tx, -o); ctx.lineTo(tx + 3, -o + 6); ctx.lineTo(tx + 6, -o); ctx.fill(); ctx.beginPath(); ctx.moveTo(tx, o); ctx.lineTo(tx + 3, o - 6); ctx.lineTo(tx + 6, o); ctx.fill(); }
+    ctx.fillStyle = "#1a4a45"; ctx.beginPath(); ctx.ellipse(28, 0, 22, 17, 0, 0, Math.PI * 2); ctx.fill();
+    for (const ey of [-9, 9]) { ctx.fillStyle = "rgba(190,255,235,.25)"; ctx.beginPath(); ctx.arc(34, ey, 7, 0, 7); ctx.fill(); ctx.fillStyle = "#d8fff3"; ctx.beginPath(); ctx.arc(34, ey, 3, 0, 7); ctx.fill(); }
+    ctx.restore();
   }
   function drawShipLabels(ctx) {
     for (const s of st.ships.values()) {
@@ -716,7 +837,7 @@ export function createSea(d) {
       const label = s.meta ? (s.meta.npc ? s.meta.name : s.meta.shipName ? `“${s.meta.shipName}” · ${s.meta.name}` : `${s.meta.name}'s ${def.name}`) : def.name;
       let shown = s.chest ? `${s.meta?.cursed ? "☠💰" : "💰"} ${label}` : label;
       if (s.npc === 4) shown = "☠ Blackbeard's Ship ☠";
-      if (s.meta?.fishTier != null && FISH_TIERS[s.meta.fishTier]) shown = `🎣 ${FISH_TIERS[s.meta.fishTier].name.toUpperCase()} CATCH · ${shown}`;
+      if (s.meta?.fishTier != null && tierOf(s.meta.fishTier)) shown = `🎣 ${tierOf(s.meta.fishTier).name.toUpperCase()} CATCH · ${shown}`;
       if (s.meta?.bounty?.length) shown = `☠ BOUNTY · ${shown}`;
       ctx.strokeText(shown, s.rx, top - 5);
       ctx.fillStyle = s.meta?.cursed ? "#d9a6ff" : s.npc ? NPC_LABEL[s.npc] : RARITY_COLOR[def.rarity]; ctx.fillText(shown, s.rx, top - 5);
@@ -760,9 +881,35 @@ export function createSea(d) {
         const k = age / 800; ctx.strokeStyle = `rgba(255,220,150,${1 - k})`; ctx.lineWidth = 4;
         for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; ctx.beginPath(); ctx.moveTo(f.x + Math.cos(a) * 10, f.y + Math.sin(a) * 10); ctx.lineTo(f.x + Math.cos(a) * (20 + k * 30), f.y + Math.sin(a) * (20 + k * 30)); ctx.stroke(); }
         keep.push(f);
+      } else if (f.k === 67) { // a mortar shell coming down: the circle fills as it falls
+        if (age > f.ms + 50) continue;
+        const k = Math.max(0, Math.min(1, age / f.ms));
+        ctx.save(); ctx.strokeStyle = "rgba(255,120,80,.9)"; ctx.fillStyle = `rgba(255,90,60,${0.1 + 0.22 * k})`; ctx.lineWidth = 3; ctx.setLineDash([10, 7]);
+        ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
+        ctx.beginPath(); ctx.arc(f.x, f.y, f.r * k, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = "rgba(20,20,20,.7)"; ctx.beginPath(); ctx.arc(f.x, f.y - 160 * (1 - k), 6 + 4 * k, 0, Math.PI * 2); ctx.fill(); // the shell
+        ctx.restore(); keep.push(f);
+      } else if (f.k === 68 || f.k === 69) { // splash / keg blast
+        if (age > 800) continue;
+        const k = Math.max(0, age / 800), R = f.k === 68 ? f.r : 70;
+        ctx.save(); ctx.globalAlpha = 1 - k;
+        ctx.fillStyle = f.k === 68 ? "rgba(220,240,255,.55)" : "rgba(255,170,60,.6)"; ctx.beginPath(); ctx.arc(f.x, f.y, R * (0.4 + 0.6 * k), 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = f.k === 68 ? "rgba(255,255,255,.8)" : "rgba(255,90,30,.9)"; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(f.x, f.y, R * (0.6 + 0.8 * k), 0, Math.PI * 2); ctx.stroke();
+        ctx.restore(); keep.push(f);
+      } else if (f.k === 66) { // the Maw's jaws snap shut on a ship
+        if (age > 700) continue;
+        const k = Math.max(0, age / 700), shut = Math.min(1, k * 2.2), open = 46 * (1 - shut);
+        ctx.save(); ctx.translate(f.x, f.y); ctx.globalAlpha = 1 - Math.max(0, k - 0.6) / 0.4;
+        ctx.fillStyle = "#163f3b";
+        ctx.beginPath(); ctx.moveTo(-60, -open - 10); ctx.quadraticCurveTo(0, -open - 40, 60, -open - 10); ctx.lineTo(60, -open); ctx.lineTo(-60, -open); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(-60, open + 10); ctx.quadraticCurveTo(0, open + 40, 60, open + 10); ctx.lineTo(60, open); ctx.lineTo(-60, open); ctx.fill();
+        ctx.fillStyle = "#e9f6ee"; for (let i = -5; i <= 5; i++) { ctx.beginPath(); ctx.moveTo(i * 11 - 4, -open); ctx.lineTo(i * 11, -open + 12); ctx.lineTo(i * 11 + 4, -open); ctx.fill(); ctx.beginPath(); ctx.moveTo(i * 11 - 4, open); ctx.lineTo(i * 11, open - 12); ctx.lineTo(i * 11 + 4, open); ctx.fill(); }
+        if (shut >= 1) { ctx.strokeStyle = `rgba(160,240,220,${0.6 * (1 - k)})`; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(0, 0, 30 + k * 70, 0, Math.PI * 2); ctx.stroke(); }
+        ctx.restore(); keep.push(f);
       } else if (f.k === 65) { // a fish leaps out
+        if (f.fish.tier >= FISH_TIERS.length) { if (age > 2200) continue; drawExoticLeap(ctx, f, age); keep.push(f); continue; } // an Exotic gets the big version
         if (age > 900) continue;
-        const k = age / 900, hx = f.x + 30 * k - 15, hy = f.y - Math.sin(k * Math.PI) * 26, tier = FISH_TIERS[f.fish.tier];
+        const k = age / 900, hx = f.x + 30 * k - 15, hy = f.y - Math.sin(k * Math.PI) * 26, tier = tierOf(f.fish.tier);
         if (f.fish.tier >= 3) { ctx.fillStyle = tier.color + "55"; ctx.beginPath(); ctx.arc(hx, hy - 6, 16, 0, Math.PI * 2); ctx.fill(); }
         ctx.font = `${18 + f.fish.tier * 2}px system-ui`; ctx.textAlign = "center"; ctx.fillText(f.fish.emoji, hx, hy);
         keep.push(f);
@@ -864,6 +1011,8 @@ export function createSea(d) {
   // ------------------------------------------------------------------ HUDs + prompts
   function updateHud(me, nowMs) {
     build();
+    drawFight();
+    drawMurkClock();
     // combat timer
     // Not in combat unless the server said so (a frame stamped a moment before the last snapshot used to flash "1s").
     const left = st.combatMs > 0 ? Math.max(0, st.combatMs - Math.max(0, nowMs - st.combatAt)) : 0;
@@ -894,14 +1043,15 @@ export function createSea(d) {
       const el = (nowMs - st.packs.at);
       const [pt, pn] = [st.packs.points[0], Math.max(0, st.packs.points[1] - el)], [lt, ln] = [st.packs.levels[0], Math.max(0, st.packs.levels[1] - el)];
       packBanner.hidden = false;
-      packBanner.textContent = `🎰 Fortune Isle Pack Stall · Points Pack ${pn ? `rolls in ${Math.ceil(pn / 1000)}s` : "open"} (${pt}/100 slots) · Level Pack ${ln ? `rolls in ${Math.ceil(ln / 1000)}s` : "open"} (${lt}/100) · JACKPOT 1,000 pts / 10 levels per slot`;
+      packBanner.textContent = `📦 Fortune Isle Pack Stall · Points Pack ${pn ? `rolls in ${Math.ceil(pn / 1000)}s` : "open"} (${pt}/100 slots) · Level Pack ${ln ? `rolls in ${Math.ceil(ln / 1000)}s` : "open"} (${lt}/100) · Top prize 1,000 pts / 10 levels per slot`;
     } else packBanner.hidden = true;
     pad.hidden = !(coarse && st.aboard && st.role === "captain");
     // Blackbeard's health bar, when it's near
     const bbs = st.bb?.ship;
-    if (bbs && Math.hypot(bbs.x - me.x, bbs.y - me.y) < 2600 && !me.dead) {
+    // only when you're out on the water near it (or very close from the shore), never from inside the Caverns
+    if (bbs && !me.dead && !d.inCave?.() && Math.hypot(bbs.x - me.x, bbs.y - me.y) < (st.aboard ? 2600 : 1100)) {
       bbHud.hidden = false; bbHud.style.top = st.you ? "172px" : ""; // below You's bar if both are on screen
-      bbHud.innerHTML = `<div>☠ Blackbeard's Ship · ${fmt(bbs.hp)} / ${fmt(bbs.maxHp)}</div><div class="track"><i style="width:${(bbs.hp / bbs.maxHp * 100).toFixed(2)}%"></i></div>`
+      bbHud.innerHTML = `<div>☠ Blackbeard's Ship · ${fmt(bbs.hp)} / ${fmt(bbs.maxHp)}${bbs.phase > 1 ? ` · Phase ${bbs.phase === 2 ? "II" : "III"}` : ""}${bbs.enraged ? " · ENRAGED" : ""}</div><div class="track"><i style="width:${(bbs.hp / bbs.maxHp * 100).toFixed(2)}%"></i></div>`
         + (bbs.repairing ? `<div class="fw">Repairing. ${bbs.attackers}/3 attackers on it (small crews' NPC gunners count).</div>` : `<div>${bbs.attackers} attackers on it, repairs stopped.</div>`);
     } else bbHud.hidden = true;
     // You
@@ -950,7 +1100,15 @@ export function createSea(d) {
   }
   // SPACE: paddle. Presses are counted locally and sent in small batches (max 4 per message).
   let paddleCount = 0, paddleTimer = 0;
+  // Catch fight: Space presses are batched the same way (max 5 per message, one message per 250 ms).
+  let reelCount = 0, reelTimer = 0;
+  function reelPress() {
+    if (!st.fight) return;
+    reelCount++; st.fight.local = (st.fight.local || 0) + 1; st.fight.pressAt = performance.now();
+    if (!reelTimer) reelTimer = setTimeout(() => { reelTimer = 0; const n = Math.min(5, reelCount); reelCount = 0; if (n) d.send({ t: "reel", n }); }, 250);
+  }
   function onKey(e) {
+    if (st.fight && e.code === "Space") { e.preventDefault(); if (!e.repeat) reelPress(); return true; }
     if (!st.aboard) return false;
     if (e.code === "KeyR" || e.code === "KeyT" || e.code === "ShiftLeft" || e.code === "ShiftRight") { // abilities are swapped for ship items aboard
       e.preventDefault();
@@ -988,7 +1146,7 @@ export function createSea(d) {
     if (m.ship) {
       const s = m.ship, def = SHIPS[s.type];
       html += `<h2>⛵ ${esc(def.name)} <button class="x" data-close>✕</button></h2><div class="sub">Captain ${esc(s.owner)} · You are the ${esc(s.role)} · Hull ${fmt(s.hp)}/${fmt(s.maxHp)}${s.moor ? ` · Moored at ${esc(s.moor.name)}` : " · At sea"}</div>`;
-      html += `<h3>Hold</h3><div>🐟 ${fmt(s.hold.fish)} fish · ${fmt(s.hold.points)} points · ${fmt(s.hold.xp)} XP <span class="sub">Gets split between everyone aboard when the captain unloads at a dock, and the fish go in everyone's fish book. If another ship sinks you first, they take the lot.</span></div>${holdCatchHtml(s.hold.catch)}`;
+      html += `<h3>Hold</h3><div>🐟 ${fmt(s.hold.fish)} fish · ${fmt(s.hold.points)} points · ${fmt(s.hold.xp)} XP <span class="sub">Gets split between everyone aboard when the captain unloads at a dock, and the fish go in everyone's fish book. If another ship sinks you first, they take the lot.</span></div>${holdCatchHtml(s.hold.catch, s.hold.exo)}`;
       if (def.fishing) html += `<h3>Catch odds on a ${esc(def.rarity)} boat</h3>${oddsTable(s.type)}<div class="sub">${FISH.length} kinds of fish. Rarer boats catch rarer fish. Legendary and Mythical fish only live in deep water. The rod rests 5 s after every fish.</div>`;
       html += `<h3>Crew (${s.crew.length}/${s.slots.length})</h3><div class="seaCrew">`;
       const roles = [...new Set(s.slots.filter((r) => r !== "captain")), "passenger"];
@@ -1032,7 +1190,7 @@ export function createSea(d) {
           }
           html += `</div>`;
         }
-        html += `<div class="slimAd">🎰 <b>Jackpots on Fortune Isle</b>: up to 1,000 pts or 10 levels a slot. Follow the golden beacon north-west.</div>`;
+        html += `<div class="slimAd">📦 <b>Pack Stall on Fortune Isle</b>: up to 1,000 pts or 10 levels a slot. Follow the golden beacon north-west.</div>`;
       }
       if (m.moored?.length) {
         html += `<div class="listHead">Moored here</div><div class="shipList">`;
@@ -1081,31 +1239,92 @@ export function createSea(d) {
     return same.length > 1 ? `${name} #${same.indexOf(x) + 1}` : name;
   }
   // What's in the hold, best first (from the ship panel). New species for you are marked.
-  function holdCatchHtml(c) {
+  // The Murk clock: two minutes out on the water, then the hull rots until you've stood on land for 10 seconds.
+  function drawMurkClock() {
+    const m = st.murk;
+    if (!m) { if (!murkHud.hidden) murkHud.hidden = true; return; }
+    const el = performance.now() - m.at, fmtS = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+    let text, pct, col;
+    if (st.aboard) {
+      const ms = m.ms + el, left = m.limit - ms;
+      if (left > 0) { text = `🌫 Murk air · ${fmtS(left)} until your hull starts to rot`; pct = left / m.limit; col = left < 30000 ? "#f2c230" : "#5fd3b5"; }
+      else { text = "🌫 The Murk is rotting your hull! Dock and stand on land for 10 s."; pct = 1; col = "#e5483d"; }
+    } else {
+      const land = Math.min(m.reset, m.land + el);
+      text = `🌫 Getting your breath back on land · ${Math.max(0, Math.ceil((m.reset - land) / 1000))} s`; pct = land / m.reset; col = "#8fd0ff";
+    }
+    murkHud.hidden = false; murkHud.style.borderColor = col;
+    murkHud.innerHTML = `<div>${text}</div><div class="track"><i style="width:${Math.round(pct * 100)}%;background:${col}"></i></div>`;
+  }
+  // The catch fight box: a reel meter to fill before time runs out. It eases (no flashing).
+  function drawFight() {
+    const f = st.fight;
+    if (!f) { if (!fightHud.hidden) fightHud.hidden = true; return; }
+    const el = (performance.now() - f.at) / 1000, pulling = Math.max(0, (performance.now() - Math.max(f.at, (f.began || 0) + CATCH_FIGHT.graceMs)) / 1000);
+    const meter = Math.max(0, Math.min(CATCH_FIGHT.win, f.meter + (f.local || 0) * CATCH_FIGHT.perPress - f.pull * pulling));
+    const left = Math.max(0, f.ms - el * 1000), pct = Math.round(meter / CATCH_FIGHT.win * 100);
+    const exo = f.kind === "exotic", col = exo ? EXOTIC_TIER.color : FISH_TIERS[5].color;
+    const pressed = f.pressAt && performance.now() - f.pressAt < 120;
+    if (!fightHud._built) {
+      fightHud._built = true;
+      fightHud.innerHTML = `<b class="ft"></b><div class="track"><i></i></div><div class="row"><span class="tm"></span><span class="hint"></span></div>`;
+    }
+    fightHud.hidden = false;
+    fightHud.style.borderColor = col;
+    fightHud.classList.toggle("press", !!pressed);
+    fightHud.querySelector(".ft").textContent = exo ? "Something huge is on the line!" : "A big one is on the line!";
+    fightHud.querySelector(".ft").style.color = col;
+    const bar = fightHud.querySelector(".track i"); bar.style.width = pct + "%"; bar.style.background = `linear-gradient(90deg, ${col}88, ${col})`;
+    fightHud.querySelector(".tm").textContent = `${(left / 1000).toFixed(1)} s`;
+    fightHud.querySelector(".hint").innerHTML = coarse ? "TAP HERE FAST to reel it in" : "Mash <kbd>SPACE</kbd> to reel it in";
+  }
+  function holdCatchHtml(c, exo) {
     const ids = Object.keys(c || {}).map(Number).filter((i) => FISH[i]);
-    if (!ids.length) return "";
+    const exoHtml = EXOTIC_FISH.filter((f) => exo?.[f.id] > 0).map((f) => `<span class="holdFish" style="border-color:${EXOTIC_TIER.color}"><b style="color:${EXOTIC_TIER.color}">${f.emoji} Exotic ${esc(f.name)}</b>${exo[f.id] > 1 ? ` ×${exo[f.id]}` : ""}</span>`).join("");
+    if (!ids.length) return exoHtml ? `<div class="holdFishList">${exoHtml}</div>` : "";
     const book = d.getStats?.()?.power?.fishBook || [];
     ids.sort((a, b) => FISH[b].tier - FISH[a].tier || FISH[b].pts - FISH[a].pts);
     const shown = ids.slice(0, 12).map((i) => { const f = FISH[i], t = FISH_TIERS[f.tier]; return `<span class="holdFish" style="border-color:${t.color}88">${f.emoji} <b style="color:${t.color}">${esc(f.name)}</b>${c[i] > 1 ? ` ×${fmt(c[i])}` : ""}${book[i] > 0 ? "" : ` <small>new</small>`}</span>`; }).join("");
-    return `<div class="holdFishList">${shown}${ids.length > 12 ? `<small>and ${ids.length - 12} more kinds</small>` : ""}</div>`;
+    return `<div class="holdFishList">${exoHtml}${shown}${ids.length > 12 ? `<small>and ${ids.length - 12} more kinds</small>` : ""}</div>`;
   }
   // v50 Fish book: every fish you've brought home, one page per rarity (tabs).
-  const zoneText = (z) => z === "deep" ? "deep water" : z === "shallow" ? "near the island" : "anywhere";
+  const zoneText = (z) => z === "deep" ? "deep water" : z === "shallow" ? "near the island" : z === "murky" ? "the Murk" : z === "murkyDeep" ? "the deep murk" : "anywhere";
   function fishBookHtml() {
     const pw = d.getStats?.()?.power || {}, book = Array.isArray(pw.fishBook) ? pw.fishBook : [], pages = Number(pw.fishPages) || 0;
     const caught = FISH.filter((_, i) => book[i] > 0).length;
     const tierFish = FISH_TIERS.map((_, ti) => FISH.map((f, i) => [f, i]).filter(([f]) => f.tier === ti).sort((a, b) => a[0].pts - b[0].pts));
     if (!Number.isInteger(st.bookTier)) { const open = tierFish.findIndex((list) => list.some(([, i]) => !(book[i] > 0))); st.bookTier = open < 0 ? 0 : open; }
-    const ti = st.bookTier, t = FISH_TIERS[ti], done = (pages >> ti) & 1, r = FISH_BOOK_REWARDS[ti], fish = tierFish[ti];
+    const ti = st.bookTier;
+    if (ti === FISH_TIERS.length) return exoticPageHtml(pw, caught, pages, tierFish);
+    const t = FISH_TIERS[ti], done = (pages >> ti) & 1, r = FISH_BOOK_REWARDS[ti], fish = tierFish[ti];
     const got = fish.filter(([, i]) => book[i] > 0).length;
     let h = `<div class="hint2">Fish go in your book when your hold is unloaded at a dock, so a ship that sinks you on the way home gets them instead. Catch every fish of a rarity to finish that page. Each page pays once, and filling the whole book pays a bonus.</div>
       <div class="listHead" style="margin-top:8px"><b>📖 ${caught} / ${FISH.length} caught</b><small>${(pages >> FISH_TIERS.length) & 1 ? "Book complete ✓" : `Whole book: +${fmt(FISH_BOOK_COMPLETE.points)} pts, 🪙 ${FISH_BOOK_COMPLETE.doubloons}`}</small></div>
-      <div class="seg bookTabs">${FISH_TIERS.map((x, k) => { const n = tierFish[k].filter(([, i]) => book[i] > 0).length; return `<button data-booktier="${k}" class="${k === ti ? "on" : ""}" style="color:${x.color}">${x.name} <small>${n}/${tierFish[k].length}${(pages >> k) & 1 ? " ✓" : ""}</small></button>`; }).join("")}</div>
+      ${bookTabsHtml(pw, book, pages, tierFish, ti)}
       <div class="listHead" style="margin-top:6px"><b style="color:${t.color}">${t.name} · ${got} / ${fish.length}</b><small>${done ? "Page complete ✓" : `Finish it: +${fmt(r.points)} pts, +${fmt(r.xp)} XP${r.doubloons ? `, 🪙 ${r.doubloons}` : ""}`}</small></div><div class="fishGrid">`;
     for (const [f, i] of fish) {
       const n = book[i] || 0;
       h += n ? `<div class="fishCell" style="border-color:${t.color}66"><span class="fe">${f.emoji}</span><b>${esc(f.name)}</b><small>×${fmt(n)} · ${zoneText(f.zone)}</small></div>`
         : `<div class="fishCell unknown"><span class="fe">❔</span><b>???</b><small>${zoneText(f.zone)}</small></div>`;
+    }
+    return h + `</div>`;
+  }
+  function bookTabsHtml(pw, book, pages, tierFish, ti) {
+    const exoN = EXOTIC_FISH.filter((f) => pw.exotics?.[f.id] > 0).length, X = FISH_TIERS.length;
+    return `<div class="seg bookTabs">${FISH_TIERS.map((x, k) => { const n = tierFish[k].filter(([, i]) => book[i] > 0).length; return `<button data-booktier="${k}" class="${k === ti ? "on" : ""}" style="color:${x.color}">${x.name} <small>${n}/${tierFish[k].length}${(pages >> k) & 1 ? " ✓" : ""}</small></button>`; }).join("")}`
+      + `<button data-booktier="${X}" class="${ti === X ? "on" : ""}" style="color:${EXOTIC_TIER.color}">${EXOTIC_TIER.name} <small>${exoN}/${EXOTIC_FISH.length}${pw.exoticsDone ? " ✓" : ""}</small></button></div>`;
+  }
+  // Exotic fish: their own collection, not part of the 200-fish book.
+  function exoticPageHtml(pw, caught, pages, tierFish) {
+    const col = pw.exotics || {}, got = EXOTIC_FISH.filter((f) => col[f.id] > 0).length, c = EXOTIC_TIER.color;
+    let h = `<div class="hint2">Exotic fish are rarer than Mythical and have their own collection. Each one you bring home to a dock is worth ${fmt(EXOTIC_REWARD.points)} points and ${fmt(EXOTIC_REWARD.xp)} XP. Three are only ever caught on a rod at sea, and you'll have to fight them in. Two only turn up in the hold of an NPC fishing boat. The last one lives in the deep murk under the Caverns. Either way, if someone sinks you before you dock, it's theirs.</div>
+      <div class="listHead" style="margin-top:8px"><b>📖 ${caught} / ${FISH.length} caught</b><small>${(pages >> FISH_TIERS.length) & 1 ? "Book complete ✓" : `Whole book: +${fmt(FISH_BOOK_COMPLETE.points)} pts, 🪙 ${FISH_BOOK_COMPLETE.doubloons}`}</small></div>
+      ${bookTabsHtml(pw, Array.isArray(pw.fishBook) ? pw.fishBook : [], pages, tierFish, FISH_TIERS.length)}
+      <div class="listHead" style="margin-top:6px"><b style="color:${c}">${EXOTIC_TIER.name} · ${got} / ${EXOTIC_FISH.length}</b><small>${pw.exoticsDone ? "Collection complete ✓" : `All five: +${fmt(EXOTIC_COLLECTION.points)} pts, +${fmt(EXOTIC_COLLECTION.xp)} XP`}</small></div><div class="fishGrid">`;
+    for (const f of EXOTIC_FISH) {
+      const n = col[f.id] || 0, where = f.from === "rod" ? "caught on a rod" : "NPC fishing boats";
+      h += n ? `<div class="fishCell" style="border-color:${c}"><span class="fe">${f.emoji}</span><b style="color:${c}">${esc(f.name)}</b><small>×${fmt(n)} · ${where}</small></div>`
+        : `<div class="fishCell unknown"><span class="fe">❔</span><b>???</b><small>${where}</small></div>`;
     }
     return h + `</div>`;
   }
@@ -1190,23 +1409,63 @@ export function createSea(d) {
       return `<div class="seaCard"><b>${title}</b><small>${cost} per slot · server-wide: everyone's slots share ONE roll every ${kind === "points" ? "60" : "120"} s.</small>
         <div class="seaOdds">${r.odds.map(([v, p]) => `<span>${v} ${kind === "points" ? "pts" : v === 1 ? "lvl" : "lvls"} · ${Math.round(p * 100)}%</span>`).join("")}</div>
         <div>Slots taken: <b>${r.total}</b> / ${r.max} · yours: <b>${r.mine}</b></div>
-        <div>Next roll in <b data-count="${kind}" data-at="${performance.now() + r.nextMs}">${Math.ceil(r.nextMs / 1000)}</b>s${r.last !== null ? ` · last roll: ${r.last}` : ""}</div>
-        <div class="seaRow">${[1, 5, 10, 25].map((n) => `<button data-buy="${kind}" data-n="${n}" ${r.total + n > r.max ? "disabled" : ""}>+${n}</button>`).join("")}</div></div>`;
+        <div><span data-count="${kind}" data-at="${r.total ? performance.now() + r.nextMs : 0}">${r.total ? `Next roll in <b>${Math.ceil(r.nextMs / 1000)}</b>s` : "The timer starts when the first slot is bought"}</span>${r.last !== null ? ` · last roll: ${r.last}` : ""}</div>
+        <div class="seaRow">${[1, 5, 10, 25].map((n) => `<button data-buy="${kind}" data-n="${n}" ${r.total + n > r.max ? "disabled" : ""}>+${n}</button>`).join("")}</div>
+        <div class="stallRoll" data-roll="${kind}"></div></div>`;
     };
-    panelEl.innerHTML = `<h2>🎰 Pack Stall <button class="x" data-close>✕</button></h2><div class="sub">You have ${fmt(m.balance)} pts and are level ${m.level}. Level slots take whole levels away exactly like an admin removal (bought skill upgrades come back as skill points).</div>
+    panelEl.innerHTML = `<h2>📦 Pack Stall <button class="x" data-close>✕</button></h2><div class="sub">You have ${fmt(m.balance)} pts and are level ${m.level}. Level slots take whole levels away exactly like an admin removal (bought skill upgrades come back as skill points).</div>
       <div class="seaGrid" style="grid-template-columns:1fr 1fr;margin-top:10px">${card("points", "💰 Points Pack", "100 pts")}${card("levels", "⭐ Level Pack", "1 level")}</div><div class="seaMsg"></div>`;
     wirePanel();
     panelEl.querySelectorAll("[data-buy]").forEach((b) => b.addEventListener("click", () => d.send({ t: "seaPack", kind: b.dataset.buy, n: Number(b.dataset.n) })));
+    for (const kind of ["points", "levels"]) if (st.spin?.[kind] && performance.now() < st.spin[kind].end + 2500) showStallRoll(kind);
+  }
+  // The shared roll, shown in the stall with the same strip as ability packs: everyone in the stall sees the
+  // same strip land on the same result at the same time (the server picked it before the roll started).
+  function showStallRoll(kind) {
+    const sp = st.spin?.[kind], slot = panelEl?.querySelector(`[data-roll="${kind}"]`), odds = st.packState?.[kind]?.odds;
+    if (!sp || !slot) return;
+    const vals = Array.isArray(odds) && odds.length ? odds.map(([v]) => v) : [sp.value];
+    if (!vals.includes(sp.value)) vals.push(sp.value);
+    const label = (v) => kind === "points" ? `${fmt(v)} pts` : `${v} ${v === 1 ? "level" : "levels"}`;
+    const icon = (v) => !v ? "➖" : kind === "points" ? "💰" : "⭐";
+    const winnerIndex = vals.length * 3, seq = [...vals, ...vals, ...vals, sp.value, ...vals];
+    slot.innerHTML = `<div class="packRollTitle">${performance.now() < sp.end ? "Rolling…" : `Rolled: ${label(sp.value)} per slot`}</div><div class="packRollWindow"><div class="packRollTrack">${seq.map((v, i) => `<div class="packRollItem ${i === winnerIndex ? "winner" : ""}"><span>${icon(v)}</span><b>${label(v)}</b></div>`).join("")}</div></div>`;
+    const track = slot.querySelector(".packRollTrack"), win = slot.querySelector(".packRollWindow"), winner = track.children[winnerIndex];
+    const left = Math.max(0, sp.end - performance.now());
+    track.style.transition = "none"; track.style.transform = "translateX(0px)"; void track.offsetWidth;
+    const land = () => { try { track.style.transform = `translateX(${packRollOffset(win.getBoundingClientRect(), winner.getBoundingClientRect())}px)`; } catch {} };
+    if (left < 50) return land();
+    requestAnimationFrame(() => {
+      if (!slot.isConnected) return;
+      track.style.transition = `transform ${left}ms cubic-bezier(.08,.72,.08,1)`; land();
+    });
+    clearTimeout(slot._t); slot._t = setTimeout(() => { const h = slot.querySelector(".packRollTitle"); if (h) h.textContent = `Rolled: ${label(sp.value)} per slot`; slot.classList.add("complete"); }, left);
   }
   setInterval(() => { // countdowns (cheap: only while the stall panel is open)
     if (st.panelKind !== "packs" || !panelEl) return;
-    panelEl.querySelectorAll("[data-count]").forEach((el) => { el.textContent = String(Math.max(0, Math.ceil((Number(el.dataset.at) - performance.now()) / 1000))); });
+    // The server sends the real time left twice a second while you're near the island; use that so every player
+    // sees the same countdown (and it restarts properly after each roll or when someone else starts it).
+    const live = st.packs && performance.now() - st.packs.at < 1500 ? st.packs : null;
+    panelEl.querySelectorAll("[data-count]").forEach((el) => {
+      const kind = el.dataset.count;
+      let total = st.packState?.[kind]?.total || 0, left = Number(el.dataset.at) ? Number(el.dataset.at) - performance.now() : 0;
+      if (live) { const row = live[kind]; total = row[0]; left = row[1] - (performance.now() - live.at); }
+      el.innerHTML = total ? `Next roll in <b>${Math.max(0, Math.ceil(left / 1000))}</b>s` : "The timer starts when the first slot is bought";
+    });
   }, 500);
   function onPackRoll(m) {
+    // Everyone sees the same roll at the same moment; the result is announced when the strip stops.
+    const spinMs = Number(m.spinMs) || 0, t0 = performance.now();
+    (st.spin ||= {})[m.kind] = { start: t0, end: t0 + spinMs, value: m.value, jackpot: !!m.jackpot };
+    if (st.panelKind === "packs") { showStallRoll(m.kind); d.sfx?.("riser"); if (spinMs) setTimeout(() => d.sfx?.(m.jackpot ? "victory" : m.value ? "coin" : "click"), spinMs); }
+    if (spinMs > 0) return void setTimeout(() => announceRoll(m), spinMs);
+    announceRoll(m);
+  }
+  function announceRoll(m) {
     const label = m.kind === "points" ? `${m.value} points` : `${m.value} level${m.value === 1 ? "" : "s"}`;
-    if (m.jackpot) d.toast(`🎰 JACKPOT on Fortune Isle! The ${m.kind === "points" ? "Points" : "Level"} Pack just paid ${label} per slot to ${m.players} player${m.players === 1 ? "" : "s"}. Sail north-west and get in on the next roll!`);
-    else d.toast(`🎰 ${m.kind === "points" ? "Points" : "Level"} Pack rolled: ${label} per slot (${m.slots} slots in the round).`);
-    if (st.panelKind === "packs") d.send({ t: "stall" });
+    if (m.jackpot) d.toast(`🌟 Top roll on Fortune Isle! The ${m.kind === "points" ? "Points" : "Level"} Pack just paid ${label} per slot to ${m.players} player${m.players === 1 ? "" : "s"}. Sail north-west and get in on the next roll!`);
+    else d.toast(`📦 ${m.kind === "points" ? "Points" : "Level"} Pack rolled: ${label} per slot (${m.slots} slots in the round).`);
+    if (st.panelKind === "packs") setTimeout(() => { if (st.panelKind === "packs") d.send({ t: "stall" }); }, 2500); // let the result sit for a moment
   }
   function renderLeaderboard(m) {
     build(); st.panelKind = "leaders"; panelEl.hidden = false; d.panelChanged?.(true);
@@ -1306,9 +1565,14 @@ export function createSea(d) {
     for (const s of st.ships.values()) { const L = s.buf.at(-1); if (!L) continue; const [x, y] = P(L.x, L.y); c.fillStyle = s.npc === 3 ? "#ff5d5d" : s.npc ? "#cfe9ff" : "#ffd166"; c.fillRect(x - 1.5, y - 1.5, 3, 3); }
     for (const dk of ALL_DOCKS) { const [x, y] = P(dk.standX, dk.standY); c.fillStyle = "#9fe0ff"; c.fillRect(x - 1.5, y - 1.5, 3, 3); }
     for (const isle of SEA_ISLANDS) { const [x, y] = P(isle.cx * TILE, isle.cy * TILE); c.strokeStyle = isle.id === "null" ? "#7dffb8" : "#ffe9a8"; c.lineWidth = isle.id === "packs" ? 2 : 1; c.beginPath(); c.arc(x, y, (isle.id === "packs" ? 6 : 4) + ((now / 400) % 3), 0, Math.PI * 2); c.stroke();
-      if (isle.id === "packs") { c.font = "9px system-ui"; c.textAlign = "center"; c.fillText("🎰", x, y - 8); } }
+      if (isle.id === "packs") { c.font = "9px system-ui"; c.textAlign = "center"; c.fillText("📦", x, y - 8); } }
     if (st.bb?.ship) { const [x, y] = P(st.bb.ship.x, st.bb.ship.y); c.fillStyle = "#ff3b3b"; c.beginPath(); c.arc(x, y, 4.5, 0, Math.PI * 2); c.fill(); c.font = "10px system-ui"; c.textAlign = "center"; c.fillText("☠", x, y - 7); }
-    for (const cr of st.fb?.list || []) { const [x, y] = P(cr.x, cr.y), t = FISH_TIERS[cr.tier] || FISH_TIERS[4]; c.strokeStyle = t.color; c.lineWidth = 2; c.beginPath(); c.arc(x, y, 5 + Math.sin(now / 500) * 0.8, 0, Math.PI * 2); c.stroke(); c.font = "11px system-ui"; c.textAlign = "center"; c.fillStyle = t.color; c.fillText("🎣", x, y - 8); }
+    if (st.chestMap) { // the treasure chest, wherever it is
+      const [x, y] = P(st.chestMap.x, st.chestMap.y), col = CHEST_TIERS[st.chestMap.tier]?.color || "#ffd166";
+      c.strokeStyle = col; c.lineWidth = 2; c.beginPath(); c.arc(x, y, 6 + Math.sin(now / 450) * 1, 0, Math.PI * 2); c.stroke();
+      c.fillStyle = col; c.fillRect(x - 2.5, y - 2, 5, 4); c.font = "11px system-ui"; c.textAlign = "center"; c.fillText("🧰", x, y - 9);
+    }
+    for (const cr of st.fb?.list || []) { const [x, y] = P(cr.x, cr.y), t = tierOf(cr.tier) || FISH_TIERS[4]; c.strokeStyle = t.color; c.lineWidth = 2; c.beginPath(); c.arc(x, y, 5 + Math.sin(now / 500) * 0.8, 0, Math.PI * 2); c.stroke(); c.font = "11px system-ui"; c.textAlign = "center"; c.fillStyle = t.color; c.fillText("🎣", x, y - 8); }
     for (const cr of st.bb?.carriers || []) { const [x, y] = P(cr.x, cr.y); c.strokeStyle = "#ffd166"; c.lineWidth = 1.5; c.beginPath(); c.arc(x, y, 4 + Math.sin(now / 400), 0, Math.PI * 2); c.stroke(); }
     if (st.cursed) { const [x, y] = P(st.cursed.x, st.cursed.y); c.fillStyle = "#b25cff"; c.beginPath(); c.arc(x, y, 3.5 + Math.sin(now / 250), 0, Math.PI * 2); c.fill(); c.font = "8px system-ui"; c.textAlign = "center"; c.fillText("☠", x, y - 6); }
     const [mx, my] = P(rx, ry); c.fillStyle = "#fff"; c.beginPath(); c.arc(mx, my, 2.6, 0, Math.PI * 2); c.fill();

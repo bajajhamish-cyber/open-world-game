@@ -7,15 +7,16 @@
 
 // Bumped on every release that changes how the server and the page talk. A page with a different build
 // hard-refreshes itself (re-downloading every file past the browser cache) before it plays.
-export const GAME_BUILD = 5024;
+export const GAME_BUILD = 5033;
 export const WORLD_VERSION = 36; // v50: the island now sits in an open sea (hidden until an admin reveals it)
 // ---- levels (from XP) ------------------------------------------------------------
-// Total XP needed to REACH a level: level 1 = 0, level 2 = 100, level 3 = 300, level 4 = 600, level 5 = 1000...
-// (each level needs 100 more XP than the one before: 4 kills, then 8, then 12...)
-export const xpForLevel = (L) => 50 * L * (L - 1);
+// Total XP needed to REACH a level: level 1 = 0, level 2 = 200, level 3 = 600, level 4 = 1200, level 5 = 2000...
+// (v50: each level needs 200 more XP than the one before, twice the old curve's 100. Levels are always worked out
+// from XP, so everyone's level was recalculated on the new curve.)
+export const xpForLevel = (L) => 100 * L * (L - 1);
 export function levelOf(xp) {
   const total = Math.max(0, Number(xp) || 0);
-  let level = Math.max(1, Math.floor((1 + Math.sqrt(1 + 0.08 * total)) / 2));
+  let level = Math.max(1, Math.floor((1 + Math.sqrt(1 + 0.04 * total)) / 2));
   // Correct floating-point rounding at exact level boundaries.
   while (level > 1 && total < xpForLevel(level)) level--;
   while (total >= xpForLevel(level + 1)) level++;
@@ -31,6 +32,10 @@ export const ISLAND_X = 60, ISLAND_Y = 60;
 export const MAIN_MAP_W = 140; // island width (tiles)
 export const ISLAND_H = 140;   // island height (tiles)
 export const ISLAND = Object.freeze({ x0: ISLAND_X, y0: ISLAND_Y, w: MAIN_MAP_W, h: ISLAND_H });
+// v50: the Elder Worldbreaker's arena in the middle of the island. It only exists while it's summoned: it can't
+// leave the ring, can't hit anyone outside it, and only goes after people who step in. Walk in to fight it.
+export const WB_ARENA = Object.freeze({ x: (ISLAND_X + 70) * 32, y: (ISLAND_Y + 70) * 32, r: 18 * 32 });
+export const insideWbArena = (x, y, pad = 0) => Math.hypot(x - WB_ARENA.x, y - WB_ARENA.y) <= WB_ARENA.r + pad;
 export const SEA = Object.freeze({ x0: 0, y0: 0, w: 380, h: 260 }); // the open sea, island included
 export const CAVE_BLOCK_X = SEA.w; // first column of the isolated Caverns rock block
 export const MAP_W = 540; // sea + the isolated Eldritch Caverns region (v50: widened for the bigger Caverns)
@@ -67,8 +72,11 @@ export const T = {
   WATER: 18, DEEP: 19, SAND: 20, PIER: 21, PALM: 22, STALL: 23, NULL_FLOOR: 24,
   // v50 Caverns revamp (all solid)
   CAVE_POOL: 25, CAVE_CRYSTAL: 26, CAVE_MUSHROOM: 27,
+  // v50 the Murk: black water under the Caverns (shallow-ish near the dock, the deep murk out west)
+  MURKY: 28, MURKY_DEEP: 29,
 };
-export const isWaterTile = (t) => t === 18 || t === 19;
+export const isWaterTile = (t) => t === 18 || t === 19 || t === 28 || t === 29;
+export const isMurkyTile = (t) => t === 28 || t === 29;
 // Only obstacle/building tiles block movement; arena floors and rings are walkable.
 
 export const BUILDING_COLORS = 6;
@@ -269,7 +277,16 @@ export function nearTokenCaveDoor(x, y) { return Math.hypot(x - TOKEN_CAVE.doorX
 // v50 fix: the Caverns' entrance tunnel starts on the region's very first column. The old test began one
 // column later, so stepping left from the exit left you "outside" the cave while still inside it: the camera
 // snapped to the edge of the surface map and the exit prompt vanished (stuck on the side of the map).
-export function insideTokenCave(x, y) { return x >= CAVE_MAP.x0 * TILE && x < (CAVE_MAP.x0 + CAVE_MAP.w) * TILE && y >= CAVE_MAP.y0 * TILE && y < (CAVE_MAP.y0 + CAVE_MAP.h) * TILE; }
+// v50 the Murk: a sea under the Caverns, reached by the Drowned Stair out of the Ossuary. It counts as part of the
+// Caverns (same players, same rules), it just isn't on the cave map. One dock at the east end; the water runs west,
+// and the far west is the deep murk. Local tiles are cave-local (same as the Caverns), rows CAVE_H.. below them.
+export const MURKY = Object.freeze({ x0: CAVE_X0, y0: CAVE_Y0 + CAVE_H, w: CAVE_W, h: MAP_H - 1 - (CAVE_Y0 + CAVE_H), deepX: 62 });
+export function insideMurky(x, y) { return x >= MURKY.x0 * TILE && x < (MURKY.x0 + MURKY.w) * TILE && y >= MURKY.y0 * TILE && y < (MURKY.y0 + MURKY.h) * TILE; }
+// The camera's bounds while you're anywhere in the Caverns (the cave map plus the Murk under it).
+export const CAVE_VIEW = Object.freeze({ x0: CAVE_X0, y0: CAVE_Y0, w: CAVE_W, h: CAVE_H + MURKY.h });
+export const MURKY_SPEED_MULT = 0.9; // ships are 10% slower in the Murk
+export function insideCaveMap(x, y) { return x >= CAVE_MAP.x0 * TILE && x < (CAVE_MAP.x0 + CAVE_MAP.w) * TILE && y >= CAVE_MAP.y0 * TILE && y < (CAVE_MAP.y0 + CAVE_MAP.h) * TILE; }
+export function insideTokenCave(x, y) { return insideCaveMap(x, y) || (caveState.revamped && insideMurky(x, y)); }
 // Arrival pocket just inside the Caverns. Anyone standing in it can neither be
 // damaged nor deal damage (see GameRoom.isSpawnProtectedFrom), so the entrance
 // cannot be spawn-camped, and hostile NPCs cannot step into it.
@@ -311,11 +328,14 @@ export const STALL_RANGE = 90;
 // v50: each small island's pier is also a small dock you can roll or launch a ship from (so nobody is ever stranded),
 // but only the four main docks unload holds, claim chests and bounty, and stow ships (moorings of kind "dock").
 export const ISLAND_DOCKS = Object.freeze(SEA_ISLANDS.map((i) => ({ id: i.id, name: `${i.name} Dock`, standX: i.standX, standY: i.standY, shipX: i.moorX, shipY: i.moorY, angle: i.moorAngle })));
-export const ALL_DOCKS = Object.freeze([...DOCKS, ...ISLAND_DOCKS]);
+// The Murk has one dock (a full dock: launch, unload, stow, claim) at the east end, under the Ossuary.
+export const MURKY_DOCK = Object.freeze({ id: "murk", name: "Murk Dock", standX: cx(142), standY: cy(165.5), shipX: cx(142), shipY: cy(170), angle: Math.PI / 2 });
+export const ALL_DOCKS = Object.freeze([...DOCKS, ...ISLAND_DOCKS, MURKY_DOCK]);
 // Every mooring point (main docks + island docks), used for harbours and boarding.
 export const MOORINGS = Object.freeze([
   ...DOCKS.map((d) => ({ id: d.id, kind: "dock", name: d.name, standX: d.standX, standY: d.standY, moorX: d.shipX, moorY: d.shipY, angle: d.angle })),
   ...ISLAND_DOCKS.map((d) => ({ id: d.id, kind: "island", name: d.name, standX: d.standX, standY: d.standY, moorX: d.shipX, moorY: d.shipY, angle: d.angle })),
+  { id: MURKY_DOCK.id, kind: "dock", name: MURKY_DOCK.name, standX: MURKY_DOCK.standX, standY: MURKY_DOCK.standY, moorX: MURKY_DOCK.shipX, moorY: MURKY_DOCK.shipY, angle: MURKY_DOCK.angle, murky: true },
 ]);
 export function nearDock(x, y) { return ALL_DOCKS.find((d) => Math.hypot(x - d.standX, y - d.standY) <= DOCK_RANGE) || null; }
 export function nearMooringStand(x, y, range = DOCK_RANGE) { return MOORINGS.find((m) => Math.hypot(x - m.standX, y - m.standY) <= range) || null; }
@@ -332,10 +352,10 @@ export function tileAt(world, tx, ty) {
   if (tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H) return -1;
   return world.tiles[ty * MAP_W + tx];
 }
-// "water" | "deep" | null (land/out of the sea) at a pixel position.
+// "water" | "deep" | "murky" | "murkyDeep" | null (land/out of the sea) at a pixel position.
 export function seaZoneAt(world, x, y) {
   const t = tileAt(world, Math.floor(x / TILE), Math.floor(y / TILE));
-  return t === T.WATER ? "water" : t === T.DEEP ? "deep" : null;
+  return t === T.WATER ? "water" : t === T.DEEP ? "deep" : t === T.MURKY ? "murky" : t === T.MURKY_DEEP ? "murkyDeep" : null;
 }
 // Ships float on water/deep tiles only. Five sample points: centre plus the hull's four extremes.
 export function shipFits(world, x, y, radius) {
@@ -343,6 +363,7 @@ export function shipFits(world, x, y, radius) {
   const pts = [[0, 0], [radius, 0], [-radius, 0], [0, radius], [0, -radius]];
   for (const [ox, oy] of pts) {
     const t = tileAt(world, Math.floor((x + ox) / TILE), Math.floor((y + oy) / TILE));
+    if (t === T.MURKY || t === T.MURKY_DEEP) continue; // the Murk (under the Caverns)
     if (t !== T.WATER && t !== T.DEEP) return false;
     if (x + ox >= SEA.w * TILE) return false;
   }
@@ -676,7 +697,46 @@ function carveCaverns(tiles, variant, revamped) {
     if (insideKeeperSanctuary(cx(lx + 0.5), cy(ly + 0.5))) zone = 1;
     variant[(CAVE_Y0 + ly) * MAP_W + CAVE_X0 + lx] = zone * 4 + Math.floor(hash2(lx, ly, 11) * 4);
   }
-
+  carveMurk(set, tiles, variant);
+}
+// The Murk: the Drowned Stair runs down out of the Ossuary to a landing with one pier, and black water runs west
+// from there. West of MURKY.deepX it's the deep murk. A few rock stacks break it up (never near the dock).
+function carveMurk(set, tiles, variant) {
+  const at = (lx, ly) => (CAVE_Y0 + ly) * MAP_W + CAVE_X0 + lx;
+  const inRegion = (lx, ly) => lx >= 0 && lx < CAVE_W && ly >= 0 && CAVE_Y0 + ly < MAP_H - 1;
+  const put = (lx, ly, t) => { if (inRegion(lx, ly)) set(CAVE_X0 + lx, CAVE_Y0 + ly, t); };
+  const disc = (ccx, ccy, r, t) => { for (let ly = Math.floor(ccy - r); ly <= ccy + r; ly++) for (let lx = Math.floor(ccx - r); lx <= ccx + r; lx++) if (Math.hypot(lx + 0.5 - (ccx + 0.5), ly + 0.5 - (ccy + 0.5)) <= r) put(lx, ly, t); };
+  // the water: everything west of the landing, between the Caverns' floor and the bottom of the map
+  const top = CAVE_H + 12, bottom = MURKY.y0 + MURKY.h - CAVE_Y0 - 2;
+  for (let ly = top - 3; ly <= bottom; ly++) for (let lx = 2; lx <= 147; lx++) {
+    const edge = 1.6 * valueNoise(lx * 0.22, ly * 0.22, 61);
+    if (ly < top + edge || ly > bottom - edge || lx < 2 + edge || lx > 147 - edge * 0.5) continue;
+    const deep = lx < MURKY.deepX + 5 * (valueNoise(lx * 0.1, ly * 0.1, 62) - 0.5);
+    put(lx, ly, deep ? T.MURKY_DEEP : T.MURKY);
+  }
+  // rock stacks out in the water (well away from the dock and the stair)
+  for (const [sx, sy, r] of [[108, 186, 2.2], [84, 172, 1.6], [70, 194, 2], [46, 178, 2.6], [28, 196, 1.8], [18, 170, 1.5], [96, 199, 1.4]]) disc(sx, sy, r, T.CAVE_WALL);
+  // the Drowned Stair: out of the Ossuary's south-east edge, down past the Bone Gallery to the landing
+  const tunnel = (x1, y1, x2, y2, hw) => {
+    const steps = Math.ceil(Math.hypot(x2 - x1, y2 - y1) * 2);
+    for (let k = 0; k <= steps; k++) {
+      const u = k / steps, px = x1 + (x2 - x1) * u + 0.5, py = y1 + (y2 - y1) * u + 0.5;
+      for (let ly = Math.floor(py - hw - 1); ly <= py + hw + 1; ly++) for (let lx = Math.floor(px - hw - 1); lx <= px + hw + 1; lx++)
+        if (Math.hypot(lx + 0.5 - px, ly + 0.5 - py) <= hw && inRegion(lx, ly)) set(CAVE_X0 + lx, CAVE_Y0 + ly, T.CAVE_FLOOR);
+    }
+  };
+  tunnel(110, 129, 124, 142, 2); tunnel(124, 142, 136, 150, 2); tunnel(136, 150, 142, 156, 2.2);
+  disc(142, 158, 4.5, T.CAVE_FLOOR); // the landing
+  for (let ly = 162; ly <= 166; ly++) for (let lx = 141; lx <= 142; lx++) put(lx, ly, T.PIER); // the pier, pointing south
+  // the pier sits in the water's north-east corner: make sure open water surrounds the moored ship
+  for (let ly = 167; ly <= 176; ly++) for (let lx = 130; lx <= 147; lx++) if (tiles[at(lx, ly)] === T.CAVE_WALL) put(lx, ly, T.MURKY);
+  for (let ly = 162; ly <= 166; ly++) for (const lx of [139, 140, 143, 144]) put(lx, ly, T.MURKY);
+  // variants: a little per-tile variety, and the stair counts as a cave tunnel (zone 7)
+  for (let ly = CAVE_H; ly < MURKY.y0 + MURKY.h - CAVE_Y0; ly++) for (let lx = 0; lx < CAVE_W; lx++) {
+    if (!inRegion(lx, ly)) continue;
+    const t = tiles[at(lx, ly)];
+    variant[at(lx, ly)] = (t === T.CAVE_FLOOR || t === T.CAVE_WALL ? 7 * 4 : 0) + Math.floor(hash2(lx, ly, 13) * 4);
+  }
 }
 // The v49 Caverns, tile for tile (shifted to sit inside the bigger region; same entrance and exit).
 function carveOldCaverns(set, variant) {
@@ -718,7 +778,7 @@ function solidAt(world, tx, ty, ghost) {
   // Until an admin reveals the sea, the island's edge is the edge of the world, exactly as before.
   if (world.seaOpen === false && tx < SEA.w && (tx < OX || ty < OY || tx >= OX + MAIN_MAP_W || ty >= OY + ISLAND_H)) return true;
   const tile = world.tiles[ty * MAP_W + tx];
-  if (tile === T.WATER || tile === T.DEEP) return !ghost;
+  if (tile === T.WATER || tile === T.DEEP || tile === T.MURKY || tile === T.MURKY_DEEP) return !ghost;
   return tile === T.TREE || tile === T.ROCK || tile === T.CAVE_WALL || tile === T.BUILDING || tile === T.FOUNTAIN ||
     tile === T.SHOP || tile === T.SHOP_DOOR || tile === T.POWER_HUB || tile === T.POWER_DOOR ||
     tile === T.TRADE_HUB || tile === T.TRADE_DOOR || tile === T.ARENA_PILLAR || tile === T.PALM || tile === T.STALL ||

@@ -219,6 +219,136 @@ export const FISH = Object.freeze([
   { id: "frilledshark",        name: "Frilled Shark",         emoji: "🦈", tier: 5, zone: "deep",    pts: 2720,  xp: 4490 },
   { id: "greenlandshark",      name: "Greenland Shark",       emoji: "🦈", tier: 5, zone: "deep",    pts: 2960,  xp: 4885 },
   { id: "colossalsquid",       name: "Colossal Squid",        emoji: "🦑", tier: 5, zone: "deep",    pts: 3200,  xp: 5280 },
+  // v50 the Murk (black water under the Caverns). Appended so every saved index above stays the same.
+  // zone "murky" = anywhere in the Murk, "murkyDeep" = only the deep murk out west.
+  { id: "m_blindcavefish", name: "Blind Cavefish", emoji: "🐟", tier: 0, zone: "murky", pts: 20, xp: 33 },
+  { id: "m_murkminnow", name: "Murk Minnow", emoji: "🐟", tier: 0, zone: "murky", pts: 21, xp: 35 },
+  { id: "m_siltdarter", name: "Silt Darter", emoji: "🐟", tier: 0, zone: "murky", pts: 22, xp: 36 },
+  { id: "m_paleloach", name: "Pale Loach", emoji: "🐟", tier: 0, zone: "murky", pts: 22, xp: 36 },
+  { id: "m_blackwaterdace", name: "Blackwater Dace", emoji: "🐟", tier: 0, zone: "murky", pts: 23, xp: 38 },
+  { id: "m_sootshiner", name: "Soot Shiner", emoji: "🐟", tier: 0, zone: "murky", pts: 24, xp: 40 },
+  { id: "m_cavesculpin", name: "Cave Sculpin", emoji: "🐟", tier: 0, zone: "murky", pts: 25, xp: 41 },
+  { id: "m_gloomsmelt", name: "Gloom Smelt", emoji: "🐟", tier: 0, zone: "murky", pts: 26, xp: 43 },
+  { id: "m_ashgudgeon", name: "Ash Gudgeon", emoji: "🐟", tier: 0, zone: "murky", pts: 27, xp: 45 },
+  { id: "m_dripgoby", name: "Drip Goby", emoji: "🐟", tier: 0, zone: "murky", pts: 27, xp: 45 },
+  { id: "m_inktetra", name: "Ink Tetra", emoji: "🐠", tier: 0, zone: "murky", pts: 28, xp: 46 },
+  { id: "m_glasseel", name: "Glass Eel", emoji: "🐟", tier: 0, zone: "murky", pts: 29, xp: 48 },
+  { id: "m_greystoneloach", name: "Grey Stoneloach", emoji: "🐟", tier: 0, zone: "murky", pts: 30, xp: 50 },
+  { id: "m_duskbleak", name: "Dusk Bleak", emoji: "🐟", tier: 0, zone: "murky", pts: 31, xp: 51 },
+  { id: "m_siltmudskipper", name: "Silt Mudskipper", emoji: "🐟", tier: 0, zone: "murky", pts: 31, xp: 51 },
+  { id: "m_boneperch", name: "Bone Perch", emoji: "🐟", tier: 0, zone: "murky", pts: 32, xp: 53 },
+  { id: "m_slateroach", name: "Slate Roach", emoji: "🐟", tier: 0, zone: "murky", pts: 33, xp: 54 },
+  { id: "m_cinderchub", name: "Cinder Chub", emoji: "🐟", tier: 0, zone: "murky", pts: 34, xp: 56 },
+  { id: "m_tarrudd", name: "Tar Rudd", emoji: "🐟", tier: 0, zone: "murky", pts: 35, xp: 58 },
+  { id: "m_lanternfry", name: "Lantern Fry", emoji: "🐟", tier: 0, zone: "murky", pts: 36, xp: 59 },
+  { id: "m_whiskercatfish", name: "Whisker Catfish", emoji: "🐟", tier: 0, zone: "murky", pts: 36, xp: 59 },
+  { id: "m_mosscarp", name: "Moss Carp", emoji: "🐟", tier: 0, zone: "murky", pts: 37, xp: 61 },
+  { id: "m_caveshrimp", name: "Cave Shrimp", emoji: "🦐", tier: 0, zone: "murky", pts: 38, xp: 63 },
+  { id: "m_palecrayfish", name: "Pale Crayfish", emoji: "🦞", tier: 0, zone: "murky", pts: 39, xp: 64 },
+  { id: "m_gravelcrab", name: "Gravel Crab", emoji: "🦀", tier: 0, zone: "murky", pts: 40, xp: 66 },
+  { id: "m_ghostshrimp", name: "Ghost Shrimp", emoji: "🦐", tier: 0, zone: "murky", pts: 40, xp: 66 },
+  { id: "m_dimbarb", name: "Dim Barb", emoji: "🐟", tier: 0, zone: "murky", pts: 41, xp: 68 },
+  { id: "m_flintide", name: "Flint Ide", emoji: "🐟", tier: 0, zone: "murky", pts: 42, xp: 69 },
+  { id: "m_murkherring", name: "Murk Herring", emoji: "🐟", tier: 0, zone: "murky", pts: 43, xp: 71 },
+  { id: "m_sootybullhead", name: "Sooty Bullhead", emoji: "🐟", tier: 0, zone: "murky", pts: 44, xp: 73 },
+  { id: "m_tunneleelpout", name: "Tunnel Eelpout", emoji: "🐟", tier: 0, zone: "murky", pts: 44, xp: 73 },
+  { id: "m_coaltench", name: "Coal Tench", emoji: "🐟", tier: 0, zone: "murky", pts: 45, xp: 74 },
+  { id: "m_hollowbitterling", name: "Hollow Bitterling", emoji: "🐟", tier: 0, zone: "murky", pts: 46, xp: 76 },
+  { id: "m_mirepupfish", name: "Mire Pupfish", emoji: "🐟", tier: 0, zone: "murky", pts: 47, xp: 78 },
+  { id: "m_cavespinefoot", name: "Cave Spinefoot", emoji: "🐟", tier: 0, zone: "murky", pts: 48, xp: 79 },
+  { id: "m_gloomgill", name: "Gloomgill", emoji: "🐟", tier: 0, zone: "murky", pts: 49, xp: 81 },
+  { id: "m_dripstonedart", name: "Dripstone Dart", emoji: "🐟", tier: 0, zone: "murky", pts: 49, xp: 81 },
+  { id: "m_ashfin", name: "Ashfin", emoji: "🐟", tier: 0, zone: "murky", pts: 50, xp: 82 },
+  { id: "m_blackscale", name: "Blackscale", emoji: "🐟", tier: 0, zone: "murky", pts: 51, xp: 84 },
+  { id: "m_cellarcarp", name: "Cellar Carp", emoji: "🐟", tier: 0, zone: "murky", pts: 52, xp: 86 },
+  { id: "m_leadfin", name: "Leadfin", emoji: "🐟", tier: 0, zone: "murky", pts: 53, xp: 87 },
+  { id: "m_pitchsprat", name: "Pitch Sprat", emoji: "🐟", tier: 0, zone: "murky", pts: 53, xp: 87 },
+  { id: "m_murkmullet", name: "Murk Mullet", emoji: "🐟", tier: 0, zone: "murky", pts: 54, xp: 89 },
+  { id: "m_grottoguppy", name: "Grotto Guppy", emoji: "🐠", tier: 0, zone: "murky", pts: 55, xp: 91 },
+  { id: "m_shaderasbora", name: "Shade Rasbora", emoji: "🐠", tier: 0, zone: "murky", pts: 56, xp: 92 },
+  { id: "m_pallidpipefish", name: "Pallid Pipefish", emoji: "🐟", tier: 0, zone: "murky", pts: 57, xp: 94 },
+  { id: "m_stillwaterstickleback", name: "Stillwater Stickleback", emoji: "🐟", tier: 0, zone: "murky", pts: 58, xp: 96 },
+  { id: "m_drownedtopminnow", name: "Drowned Topminnow", emoji: "🐟", tier: 0, zone: "murky", pts: 58, xp: 96 },
+  { id: "m_cavelamprey", name: "Cave Lamprey", emoji: "🐍", tier: 0, zone: "murky", pts: 59, xp: 97 },
+  { id: "m_smokewrasse", name: "Smoke Wrasse", emoji: "🐠", tier: 0, zone: "murky", pts: 60, xp: 99 },
+  { id: "m_midnightbass", name: "Midnight Bass", emoji: "🐟", tier: 1, zone: "murky", pts: 70, xp: 116 },
+  { id: "m_murklanternfish", name: "Murk Lanternfish", emoji: "🐟", tier: 1, zone: "murky", pts: 73, xp: 120 },
+  { id: "m_hagfish", name: "Hagfish", emoji: "🐍", tier: 1, zone: "murky", pts: 76, xp: 125 },
+  { id: "m_blindcatfish", name: "Blind Catfish", emoji: "🐟", tier: 1, zone: "murky", pts: 78, xp: 129 },
+  { id: "m_gulperfry", name: "Gulper Fry", emoji: "🐟", tier: 1, zone: "murky", pts: 81, xp: 134 },
+  { id: "m_murksnapper", name: "Murk Snapper", emoji: "🐟", tier: 1, zone: "murky", pts: 84, xp: 139 },
+  { id: "m_shadowtrout", name: "Shadow Trout", emoji: "🐟", tier: 1, zone: "murky", pts: 87, xp: 144 },
+  { id: "m_blackwatergrouper", name: "Blackwater Grouper", emoji: "🐟", tier: 1, zone: "murky", pts: 89, xp: 147 },
+  { id: "m_cavesturgeonfry", name: "Cave Sturgeon Fry", emoji: "🐟", tier: 1, zone: "murky", pts: 92, xp: 152 },
+  { id: "m_ashenrockfish", name: "Ashen Rockfish", emoji: "🐟", tier: 1, zone: "murky", pts: 95, xp: 157 },
+  { id: "m_inksquid", name: "Ink Squid", emoji: "🦑", tier: 1, zone: "murky", pts: 98, xp: 162 },
+  { id: "m_paleoctopus", name: "Pale Octopus", emoji: "🐙", tier: 1, zone: "murky", pts: 100, xp: 165 },
+  { id: "m_bonecrab", name: "Bone Crab", emoji: "🦀", tier: 1, zone: "murky", pts: 103, xp: 170 },
+  { id: "m_siltlobster", name: "Silt Lobster", emoji: "🦞", tier: 1, zone: "murky", pts: 106, xp: 175 },
+  { id: "m_ghostcarp", name: "Ghost Carp", emoji: "🐟", tier: 1, zone: "murky", pts: 109, xp: 180 },
+  { id: "m_grottotilapia", name: "Grotto Tilapia", emoji: "🐟", tier: 1, zone: "murky", pts: 111, xp: 183 },
+  { id: "m_gloomgar", name: "Gloom Gar", emoji: "🐟", tier: 1, zone: "murky", pts: 114, xp: 188 },
+  { id: "m_tunnelburbot", name: "Tunnel Burbot", emoji: "🐟", tier: 1, zone: "murky", pts: 117, xp: 193 },
+  { id: "m_stalactiteeel", name: "Stalactite Eel", emoji: "🐍", tier: 1, zone: "murky", pts: 120, xp: 198 },
+  { id: "m_holloweyeperch", name: "Hollow-Eye Perch", emoji: "🐟", tier: 1, zone: "murky", pts: 122, xp: 201 },
+  { id: "m_mirewalleye", name: "Mire Walleye", emoji: "🐟", tier: 1, zone: "murky", pts: 125, xp: 206 },
+  { id: "m_echodrum", name: "Echo Drum", emoji: "🐟", tier: 1, zone: "murky", pts: 128, xp: 211 },
+  { id: "m_sootwolfeel", name: "Soot Wolf Eel", emoji: "🐍", tier: 1, zone: "murky", pts: 131, xp: 216 },
+  { id: "m_nightpollock", name: "Night Pollock", emoji: "🐟", tier: 1, zone: "murky", pts: 133, xp: 219 },
+  { id: "m_cavernchar", name: "Cavern Char", emoji: "🐟", tier: 1, zone: "murky", pts: 136, xp: 224 },
+  { id: "m_dripwaterzander", name: "Dripwater Zander", emoji: "🐟", tier: 1, zone: "murky", pts: 139, xp: 229 },
+  { id: "m_blindbarracudina", name: "Blind Barracudina", emoji: "🐟", tier: 1, zone: "murky", pts: 142, xp: 234 },
+  { id: "m_slateray", name: "Slate Ray", emoji: "🐟", tier: 1, zone: "murky", pts: 144, xp: 238 },
+  { id: "m_blackpacu", name: "Black Pacu", emoji: "🐟", tier: 1, zone: "murky", pts: 147, xp: 243 },
+  { id: "m_murkbowfin", name: "Murk Bowfin", emoji: "🐟", tier: 1, zone: "murky", pts: 150, xp: 248 },
+  { id: "m_blackviperfish", name: "Black Viperfish", emoji: "🐟", tier: 2, zone: "murky", pts: 160, xp: 264 },
+  { id: "m_ashenfangtooth", name: "Ashen Fangtooth", emoji: "🐟", tier: 2, zone: "murky", pts: 167, xp: 276 },
+  { id: "m_palebarreleye", name: "Pale Barreleye", emoji: "🐟", tier: 2, zone: "murky", pts: 175, xp: 289 },
+  { id: "m_blackdragon", name: "Blackdragon", emoji: "🐟", tier: 2, zone: "murky", pts: 182, xp: 300 },
+  { id: "m_ghostsharkpup", name: "Ghost Shark Pup", emoji: "🦈", tier: 2, zone: "murky", pts: 189, xp: 312 },
+  { id: "m_blackhatchetfish", name: "Black Hatchetfish", emoji: "🐠", tier: 2, zone: "murky", pts: 197, xp: 325 },
+  { id: "m_deeplizardfish", name: "Deep Lizardfish", emoji: "🐟", tier: 2, zone: "murky", pts: 204, xp: 337 },
+  { id: "m_abyssalcusk", name: "Abyssal Cusk", emoji: "🐟", tier: 2, zone: "murky", pts: 212, xp: 350 },
+  { id: "m_cavemoray", name: "Cave Moray", emoji: "🐍", tier: 2, zone: "murky", pts: 219, xp: 361 },
+  { id: "m_palestingray", name: "Pale Stingray", emoji: "🐟", tier: 2, zone: "murky", pts: 226, xp: 373 },
+  { id: "m_rattail", name: "Rattail", emoji: "🐟", tier: 2, zone: "murky", pts: 234, xp: 386 },
+  { id: "m_blindgrenadier", name: "Blind Grenadier", emoji: "🐟", tier: 2, zone: "murky", pts: 241, xp: 398 },
+  { id: "m_inkcuttlefish", name: "Ink Cuttlefish", emoji: "🦑", tier: 2, zone: "murky", pts: 248, xp: 409 },
+  { id: "m_glassheadsquid", name: "Glasshead Squid", emoji: "🦑", tier: 2, zone: "murky", pts: 256, xp: 422 },
+  { id: "m_sabretoothtetra", name: "Sabretooth Tetra", emoji: "🐠", tier: 2, zone: "murky", pts: 263, xp: 434 },
+  { id: "m_boneeatereel", name: "Bone Eater Eel", emoji: "🐍", tier: 2, zone: "murky", pts: 271, xp: 447 },
+  { id: "m_blackswallower", name: "Black Swallower", emoji: "🐟", tier: 2, zone: "murky", pts: 278, xp: 459 },
+  { id: "m_shadepike", name: "Shade Pike", emoji: "🐟", tier: 2, zone: "murky", pts: 285, xp: 470 },
+  { id: "m_drownedtarpon", name: "Drowned Tarpon", emoji: "🐟", tier: 2, zone: "murky", pts: 293, xp: 483 },
+  { id: "m_crystalshrimp", name: "Crystal Shrimp", emoji: "🦐", tier: 2, zone: "murky", pts: 300, xp: 495 },
+  { id: "m_cavecoelacanth", name: "Cave Coelacanth", emoji: "🐟", tier: 3, zone: "murky", pts: 360, xp: 594 },
+  { id: "m_murkgoblinshark", name: "Murk Goblin Shark", emoji: "🦈", tier: 3, zone: "murky", pts: 384, xp: 634 },
+  { id: "m_murkgulper", name: "Murk Gulper", emoji: "🐍", tier: 3, zone: "murky", pts: 409, xp: 675 },
+  { id: "m_blackseadevil", name: "Black Seadevil", emoji: "🐡", tier: 3, zone: "murky", pts: 433, xp: 714 },
+  { id: "m_telescopeoctopus", name: "Telescope Octopus", emoji: "🐙", tier: 3, zone: "murky", pts: 457, xp: 754 },
+  { id: "m_blindsixgill", name: "Blind Sixgill", emoji: "🦈", tier: 3, zone: "murky", pts: 481, xp: 794 },
+  { id: "m_cavevampiresquid", name: "Cave Vampire Squid", emoji: "🦑", tier: 3, zone: "murky", pts: 506, xp: 835 },
+  { id: "m_abyssaldragonfish", name: "Abyssal Dragonfish", emoji: "🐟", tier: 3, zone: "murky", pts: 530, xp: 874 },
+  { id: "m_giantisopod", name: "Giant Isopod", emoji: "🦀", tier: 3, zone: "murky", pts: 554, xp: 914 },
+  { id: "m_lanternshark", name: "Lantern Shark", emoji: "🦈", tier: 3, zone: "murky", pts: 579, xp: 955 },
+  { id: "m_cavepaddlefish", name: "Cave Paddlefish", emoji: "🐟", tier: 3, zone: "murky", pts: 603, xp: 995 },
+  { id: "m_bonesturgeon", name: "Bone Sturgeon", emoji: "🐟", tier: 3, zone: "murky", pts: 627, xp: 1035 },
+  { id: "m_phantomjelly", name: "Phantom Jelly", emoji: "🪼", tier: 3, zone: "murky", pts: 651, xp: 1074 },
+  { id: "m_obsidiangrouper", name: "Obsidian Grouper", emoji: "🐟", tier: 3, zone: "murky", pts: 676, xp: 1115 },
+  { id: "m_wraitheel", name: "Wraith Eel", emoji: "🐍", tier: 3, zone: "murky", pts: 700, xp: 1155 },
+  { id: "m_abyssalsturgeon", name: "Abyssal Sturgeon", emoji: "🐟", tier: 4, zone: "murky", pts: 1050, xp: 1732 },
+  { id: "m_drownedmarlin", name: "Drowned Marlin", emoji: "🐟", tier: 4, zone: "murky", pts: 1157, xp: 1909 },
+  { id: "m_giantphantomjelly", name: "Giant Phantom Jelly", emoji: "🪼", tier: 4, zone: "murky", pts: 1264, xp: 2086 },
+  { id: "m_ironjawgar", name: "Ironjaw Gar", emoji: "🐊", tier: 4, zone: "murky", pts: 1371, xp: 2262 },
+  { id: "m_abyssalsawfish", name: "Abyssal Sawfish", emoji: "🦈", tier: 4, zone: "murky", pts: 1479, xp: 2440 },
+  { id: "m_ghostwhaleshark", name: "Ghost Whale Shark", emoji: "🦈", tier: 4, zone: "murky", pts: 1586, xp: 2617 },
+  { id: "m_colossaloctopus", name: "Colossal Octopus", emoji: "🐙", tier: 4, zone: "murky", pts: 1693, xp: 2793 },
+  { id: "m_midnightarapaima", name: "Midnight Arapaima", emoji: "🐟", tier: 4, zone: "murky", pts: 1800, xp: 2970 },
+  { id: "m_palekingcatfish", name: "Pale King Catfish", emoji: "🐟", tier: 5, zone: "murkyDeep", pts: 3000, xp: 4950 },
+  { id: "m_krakenspawn", name: "Kraken Spawn", emoji: "🦑", tier: 5, zone: "murkyDeep", pts: 3450, xp: 5692 },
+  { id: "m_boneserpent", name: "Bone Serpent", emoji: "🐍", tier: 5, zone: "murkyDeep", pts: 3900, xp: 6435 },
+  { id: "m_shadowcoelacanth", name: "Shadow Coelacanth", emoji: "🐟", tier: 5, zone: "murkyDeep", pts: 4350, xp: 7178 },
+  { id: "m_voidmanta", name: "Void Manta", emoji: "🐟", tier: 5, zone: "murkyDeep", pts: 4800, xp: 7920 },
 ]);
 
 // Rarer boats fish luckier: every tier step up is multiplied by (1 + 0.2 × luck).
@@ -226,18 +356,24 @@ export const BOAT_LUCK = Object.freeze({ common: 0, rare: 1, legendary: 2, mythi
 export const LUCK_STEP = 0.2;
 export const ROD_COOLDOWN_MS = 5000; // after every fish (caught, lost or scared off) the rod rests 5 seconds
 
-// Chance of each fish for a boat rarity in a zone ("water" = shallow, "deep" = deep). Returns [{fish, i, p}].
+// Chance of each fish for a boat rarity in a zone ("water" = shallow, "deep" = deep, "murky"/"murkyDeep" = the Murk
+// under the Caverns). Returns [{fish, i, p}]. Murk fish only live in the Murk, and sea fish only in the sea.
+export const isMurkyZone = (zone) => zone === "murky" || zone === "murkyDeep";
+export function fishLivesIn(fish, zone) {
+  const murkFish = fish.zone === "murky" || fish.zone === "murkyDeep";
+  if (isMurkyZone(zone)) return fish.zone === "murky" || (zone === "murkyDeep" && fish.zone === "murkyDeep");
+  return !murkFish && (fish.zone === "any" || (fish.zone === "deep") === (zone === "deep"));
+}
 // The table never changes, so each (boat rarity, zone) pair is worked out once and reused for every catch.
 const ODDS_CACHE = new Map();
 export function fishOdds(boatRarity, zone) {
   const luck = BOAT_LUCK[boatRarity] || 0;
-  const deep = zone === "deep";
-  const key = luck + (deep ? "d" : "s");
+  const key = luck + (isMurkyZone(zone) ? zone : zone === "deep" ? "d" : "s");
   const hit = ODDS_CACHE.get(key); if (hit) return hit;
-  const here = (f) => f.zone === "any" || (f.zone === "deep") === deep;
+  const here = (f) => fishLivesIn(f, zone);
   const perTier = FISH_TIERS.map((_, t) => FISH.filter((f) => f.tier === t && here(f)).length);
   const rows = FISH.map((fish, i) => {
-    if (!here(fish)) return null;
+    if (!here(fish) || !perTier[fish.tier]) return null;
     const tier = FISH_TIERS[fish.tier];
     return { fish, i, w: tier.weight * (1 + LUCK_STEP * luck) ** fish.tier / perTier[fish.tier] };
   }).filter(Boolean);
@@ -264,3 +400,41 @@ export const FISH_BOOK_REWARDS = Object.freeze([
   { points: 25000, xp: 25000, doubloons: 75 },  // Mythical (7)
 ]);
 export const FISH_BOOK_COMPLETE = Object.freeze({ points: 50000, xp: 50000, doubloons: 150 });
+
+// ---- v50 Exotic fish: five, rarer than Mythical. They aren't in the fish book; they have their own collection.
+// Three can only be hooked on a rod (0.01% of the fish you hook) or taken off a real player who hooked one by
+// sinking them. The other two only turn up in the hold of an NPC fishing boat (0.1% of them carry one), or off a
+// player who already took one that way. Unloading one at a dock pays 10,000 points and 5,000 XP (split between
+// the crew like the rest of the hold); having docked all five pays 100,000 points and 100,000 XP once.
+export const EXOTIC_FISH = Object.freeze([
+  { id: "megamouth", name: "Starlit Megamouth", emoji: "🦈", from: "rod" },
+  { id: "oarfish", name: "Crowned Oarfish", emoji: "🐉", from: "rod" },
+  { id: "frilledshark", name: "Ivory Frilled Shark", emoji: "🦈", from: "rod" },
+  { id: "goldarowana", name: "Golden Arowana", emoji: "🐠", from: "npc" },
+  { id: "albinosturgeon", name: "Albino Sturgeon", emoji: "🐟", from: "npc" },
+  { id: "ghostlightangler", name: "Ghostlight Angler", emoji: "🐡", from: "murky" }, // only on a rod in the deep murk
+]);
+export const EXOTIC_TIER = Object.freeze({ id: "exotic", name: "Exotic", color: "#39f0d8" });
+export const EXOTIC_REWARD = Object.freeze({ points: 10000, xp: 5000 });
+export const EXOTIC_COLLECTION = Object.freeze({ points: 100000, xp: 100000 });
+export const EXOTIC_ROD_CHANCE = 0.0001; // per fish hooked
+export const EXOTIC_NPC_CHANCE = 0.001;  // per NPC fishing boat
+// Fishing rods (Power Plaza, Ship tab): up to 3 levels, each costs one of every Elite Cube. Each level makes the
+// catch fight 1.5x easier.
+export const ROD_MAX = 3, ROD_EASE = 1.5;
+// The catch fight, for Mythical and Exotic fish: spam Space to reel in before the line goes slack. How hard each
+// fish pulls is rolled every time. Some fish simply can't be landed (the game never says so); that chance drops
+// with your rod level: [no rod upgrade, 1, 2, 3].
+export const CATCH_FIGHT = Object.freeze({
+  ms: 9000, graceMs: 1500, start: 30, win: 100, perPress: 9, maxPressesPerSec: 14, // the fish starts pulling after graceMs
+  pull: Object.freeze({ decoy: Object.freeze([16, 42]), legendary: Object.freeze([14, 36]), murkyMythical: Object.freeze([30, 60]), murkyExotic: Object.freeze([55, 92]), mythical: Object.freeze([16, 42]), exotic: Object.freeze([42, 80]) }),
+  // 10% of ordinary fish (Common to Legendary) put up the same fight. It looks exactly like a Mythical one, it pulls
+  // like one, and it can always be landed.
+  decoyChance: 0.1,
+  // The Murk: Legendaries always fight; Epic and below fight 5% of the time (always landable); Mythicals and the
+  // Exotic pull harder than they do at sea.
+  murkyDecoyChance: 0.05,
+  impossible: Object.freeze({ decoy: Object.freeze([0, 0, 0, 0]), legendary: Object.freeze([0, 0, 0, 0]),
+    murkyMythical: Object.freeze([0.15, 0.10, 0.05, 0]), murkyExotic: Object.freeze([0.20, 0.15, 0.10, 0.05]), mythical: Object.freeze([0.15, 0.10, 0.05, 0]), exotic: Object.freeze([0.20, 0.15, 0.10, 0.05]) }),
+});
+

@@ -497,3 +497,6 @@ body.preRelease #deathScreen .ghostCopy, body:not(.preRelease) #deathScreen .old
 #soundPop[hidden]{display:none}
 #soundPop label{display:grid;grid-template-columns:62px 1fr;align-items:center;gap:8px}
 #soundPop .sndMute{grid-template-columns:auto 1fr}
+
+/* v50 Pack Stall: the shared roll uses the ability-pack strip, inside the stall card */
+.stallRoll:empty{display:none}.stallRoll{margin-top:8px;min-width:0;max-width:100%;overflow:hidden}.seaGrid>.seaCard{min-width:0}.stallRoll .packRollWindow{max-width:100%}.stallRoll .packRollItem{width:92px;min-height:58px;font-size:11px}.stallRoll .packRollItem span{font-size:18px}.stallRoll .packRollTitle{font-weight:800;text-align:center;margin-bottom:6px}.stallRoll.complete .packRollTitle{color:#f6d36a}

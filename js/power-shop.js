@@ -61,6 +61,18 @@ const BB_UPGRADES = {
   paddle: { name: "Blackbeard's Oars", token: "Blackbeard's Paddle", icon: "🛶", per: "paddling is 25% easier",
     level: (l) => l ? `each stroke counts as ${1 + l * 0.25} strokes` : "nothing yet" },
 };
+// v50 Fishing Rod: one of every Elite Cube per level (mirrors server/src/exotic.js).
+const ROD_CUBES = ["ravager", "spellguard", "veteran", "windrunner", "stonebreaker"];
+function rodCardHtml() {
+  const lvl = state.rodLevel || 0, maxed = lvl >= 3, missing = ROD_CUBES.filter((k) => !(Number(state.eliteCubes?.[k]) > 0)), can = !maxed && !missing.length;
+  const pips = [0, 1, 2].map((i) => `<i class="bbPip ${i < lvl ? "on" : ""}"></i>`).join("");
+  const ease = [1, 1.5, 2.25, 3.375][lvl];
+  return `<article class="powerCard"><div class="powerCardTop"><span class="powerIcon">🎣</span><div><b>Fishing Rod</b><div class="muted small">Level ${lvl}/3 <span class="bbPips">${pips}</span></div></div></div>
+    <p class="small">Mythical and Exotic fish fight back when you hook them, and you have to mash Space to reel them in. Each level makes that 1.5× easier.</p>
+    <p class="small">Right now: ${lvl ? `${ease}× easier` : "a plain rod"}</p>
+    <p class="muted small">Costs one of each Elite Cube per level${maxed ? "" : missing.length ? ` (missing: ${missing.join(", ")})` : " (you have them all)"}</p>
+    ${cardButton(maxed ? "Maxed" : `Level ${lvl + 1} (5 cubes)`, `data-rod-up="1" ${can ? "" : "disabled"}`, can ? "primary" : "")}</article>`;
+}
 function shipUpgradesHtml() {
   return `<p class="muted small powerIntro">Blackbeard's Rod, Cannon and Paddle drop as bounty when his ship goes down. Spend them here. Level 1 costs 1, level 2 costs 2 and level 3 costs 4, and each upgrade only takes its own item. Works on whatever ship you're sailing.</p>
     <div class="powerCards">${BB_KEYS.map((k) => {
@@ -70,7 +82,7 @@ function shipUpgradesHtml() {
         <p class="small">Per level, ${esc(u.per)}.</p><p class="small">Right now: ${esc(u.level(lvl))}</p>
         <p class="muted small">${esc(u.token)}: you have ${have}${maxed ? "" : `, next level costs ${cost}`}</p>
         ${cardButton(maxed ? "Maxed" : `Level ${lvl + 1} (${cost} ${u.icon})`, `data-bb-up="${k}" ${can ? "" : "disabled"}`, can ? "primary" : "")}</article>`;
-    }).join("")}</div>`;
+    }).join("")}${rodCardHtml()}</div>`;
 }
 
 let state = { points: 0, ultraPoints: 0, ultraUpgrades: { strength: 0, health: 0, xp: 0 }, skillPoints: 0, skillLevels: { cooldown: 0, range: 0, damage: 0, health: 0, speed: 0 }, tokens: { green: 0, purple: 0, red: 0 }, upgrades: { cooldown: 0, range: 0, damage: 0, health: 0, speed: 0, respawn: 0 }, eliteKeys: {}, eliteCubes: {}, ascendantSeals: 0, unlocked: [], equipped: [null, null], bindings: ["KeyR", "KeyT"], shiftEquipped: null, tokenAbilities: [], tokenBindings: {}, packMarkupPct:0, shopMarkupPct:0 };
@@ -127,6 +139,7 @@ export function setState(data) {
     },
     unlocked: owned, equipped, bindings, shiftEquipped,
     blackbeard: Object.fromEntries(BB_KEYS.map((k) => [k, Math.max(0, Math.floor(Number((data.blackbeard || data.power?.blackbeard || {})[k]) || 0))])),
+    rodLevel: Math.max(0, Math.min(3, Math.floor(Number(data.power?.rodLevel ?? data.rodLevel) || 0))),
     bbUp: Object.fromEntries(BB_KEYS.map((k) => [k, Math.max(0, Math.min(3, Math.floor(Number((data.bbUp || data.power?.bbUp || {})[k]) || 0)))])),
     tokenAbilities: Array.isArray(data.tokenAbilities || data.power?.tokenAbilities) ? [...(data.tokenAbilities || data.power?.tokenAbilities)] : [],
     tokenBindings: { ...(data.tokenBindings || data.power?.tokenBindings || {}) },
@@ -212,8 +225,8 @@ function upgradesHtml() {
 
 function ultraHtml() {
   const rows = [
-    ["strength", "2× Strength", "Each level doubles your damage. This stacks multiplicatively."],
-    ["health", "2× Health", "Each level doubles your maximum health. This stacks multiplicatively."],
+    ["strength", "1.1× Strength", "Each level multiplies your damage by 1.1. This stacks multiplicatively."],
+    ["health", "1.1× Health", "Each level multiplies your maximum health by 1.1. This stacks multiplicatively."],
     ["xp", "1.1× XP Gain", "Each level multiplies XP earned by 1.1 (10% more). This stacks multiplicatively."],
   ];
   return `<p class="muted small powerIntro">Earn 1 Ultra Point every 10 player levels. Spend one point per purchase. Each upgrade stacks multiplicatively.</p><section class="cubeInventory"><h3>Ultra Points</h3><div class="cubeGrid"><div><b>Available</b><span>${state.ultraPoints}</span></div></div></section><div class="powerCards">${rows.map(([id,name,desc]) => `<article class="powerCard"><div class="powerCardTop"><span class="powerIcon">✦</span><div><b>${name}</b><div class="muted small">Level ${state.ultraUpgrades[id] || 0}</div></div></div><p class="muted small">${desc}</p>${cardButton("Upgrade · 1 Ultra Point", `data-ultra-upgrade="${id}" ${state.ultraPoints > 0 ? "" : "disabled"}`, state.ultraPoints > 0 ? "primary" : "")}</article>`).join("")}</div>`;
@@ -307,6 +320,9 @@ function render() {
   body.querySelectorAll("[data-upgrade]").forEach((b) => b.addEventListener("click", () => send("upgrade", { id: b.dataset.upgrade })));
   body.querySelectorAll("[data-skill-upgrade]").forEach((b) => b.addEventListener("click", () => send("skillUpgrade", { id: b.dataset.skillUpgrade })));
   body.querySelectorAll("[data-ultra-upgrade]").forEach((b) => b.addEventListener("click", () => send("ultraUpgrade", { id: b.dataset.ultraUpgrade })));
+  body.querySelectorAll("[data-rod-up]").forEach((b) => b.addEventListener("click", () => {
+    if (window.confirm("Upgrade your fishing rod?\n\nThis uses one of each of your five Elite Cubes.")) send("rodUpgrade", {});
+  }));
   body.querySelectorAll("[data-bb-up]").forEach((b) => b.addEventListener("click", () => send("bbUpgrade", { id: b.dataset.bbUp })));
   body.querySelectorAll("[data-seal]").forEach((b) => b.addEventListener("click", () => {
     const id = b.dataset.seal, name = UPGRADE_DEFS[id]?.name || id;
