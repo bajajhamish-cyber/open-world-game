@@ -3,7 +3,7 @@ import { API_URL } from "../config.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-let user = null, open = false, tab = "friends", state = null, busy = false, refreshing = false, note = "", targetInventory = null, targetInventoryFor = "", selectedFriend = "";
+let user = null, open = false, tab = "friends", state = null, busy = false, refreshing = false, note = "", targetInventory = null, targetInventoryFor = "", targetInventoryErr = "", selectedFriend = "";
 const listeners = { open: [], close: [], preview: [], abilityPreview: [] };
 const SOCIAL_REFRESH_MS = 30_000; // reduce repeated Firestore reads while keeping the Friends list fresh
 let refreshTimer = null;
@@ -31,7 +31,7 @@ async function api(args = {}) {
 
 export async function openPlaza() {
   if (open) return;
-  open = true; tab = "friends"; note = ""; targetInventory = null; targetInventoryFor = ""; selectedFriend = "";
+  open = true; tab = "friends"; note = ""; targetInventory = null; targetInventoryFor = ""; targetInventoryErr = ""; selectedFriend = "";
   $("tradingShop").hidden = false;
   $("socialBody").innerHTML = `<p class="muted pad">Loading your friends and inventory…</p>`;
   fire("open");
@@ -195,7 +195,7 @@ function tradeRows() {
     ${friends.length ? `<form id="tradeForm" class="socialTradeForm">
       <label>Trade with<select id="tradeFriend" required>${friends.map(f => `<option value="${esc(f.username)}" ${f.username === defaultFriend ? "selected" : ""}>${esc(f.username)}</option>`).join("")}</select></label>
       <label>You offer<select id="tradeGive"><option value="none">Nothing (gift)</option>${ownTradeItems.map(option).join("")}</select></label>
-      <label>You want<select id="tradeWant" required><option value="none">Nothing (gift)</option>${wantOptions || `<option value="" disabled>Loading friend's inventory…</option>`}</select></label>
+      <label>You want<select id="tradeWant" required><option value="none">Nothing (gift)</option>${wantOptions || `<option value="" disabled>${targetInventoryErr === defaultFriend ? "Couldn't load their inventory. Click the Trading tab to try again." : wantInventory ? "They have nothing to trade." : "Loading friend's inventory…"}</option>`}</select></label>
       <button class="primary" type="submit" ${busy ? "disabled" : ""}>Send trade request${tradeFee() ? ` (${tradeFee()} pts)` : ""}</button>
     </form>${tradeFee() ? `<p class="muted small">The Dictator charges ${tradeFee()} points for each trade request you send.</p>` : ""}` : `<p class="muted small">Add a friend before sending a trade request.</p>`}
     <p class="muted small">Your offer comes from your inventory. The requested-item list is loaded from the selected friend's inventory. Each request can offer one item and ask for one item; items only move when accepted.</p>
@@ -203,17 +203,17 @@ function tradeRows() {
   </section>
   <div class="socialGrid"><section class="socialCard"><h3>Incoming trades (${incoming.length})</h3>${incomingHtml}</section><section class="socialCard"><h3>Outgoing trades (${outgoing.length})</h3>${outgoingHtml}</section></div>`;
 }
-async function loadFriendInventory(username) {
-  if (!username || (targetInventoryFor === username && targetInventory)) return;
-  targetInventoryFor = username; targetInventory = null;
+async function loadFriendInventory(username, retry = false) {
+  if (!username || (!retry && targetInventoryFor === username && (targetInventory || targetInventoryErr === username))) return;
+  targetInventoryFor = username; targetInventory = null; targetInventoryErr = "";
   try {
     const result = await api({ action: "friendInventory", username });
-    if (!open || tab !== "trades" || targetInventoryFor !== username) return;
-    targetInventory = result.inventory;
-    render();
+    if (targetInventoryFor !== username) return; // they picked someone else meanwhile
+    targetInventory = result.inventory || {};
+    if (open && tab === "trading") render();
   } catch (e) {
     if (targetInventoryFor !== username) return;
-    note = e.message;
+    targetInventoryErr = username; note = e.message;
     if (open) render();
   }
 }
@@ -282,7 +282,7 @@ function render() {
   if (add) add.addEventListener("submit", e => { e.preventDefault(); const username = $("friendName").value.trim(); act({ action: "friendSend", username }, "Friend request sent."); });
   const friendSelect = $("tradeFriend");
   if (friendSelect) {
-    friendSelect.addEventListener("change", () => { selectedFriend = friendSelect.value; loadFriendInventory(friendSelect.value); });
+    friendSelect.addEventListener("change", () => { selectedFriend = friendSelect.value; loadFriendInventory(friendSelect.value, targetInventoryErr === friendSelect.value); });
     if (friendSelect.value && targetInventoryFor !== friendSelect.value) loadFriendInventory(friendSelect.value);
   }
   const trade = $("tradeForm");
@@ -305,7 +305,7 @@ function render() {
 $("socialTabs").addEventListener("click", e => {
   const b = e.target.closest("[data-social-tab]");
   if (!b) return;
-  tab = b.dataset.socialTab; note = ""; render();
+  tab = b.dataset.socialTab; note = ""; if (targetInventoryErr) { targetInventoryErr = ""; targetInventoryFor = ""; } render(); // a failed load gets another go
 });
 $("socialRefresh").addEventListener("click", () => { note = ""; refresh(); });
 $("socialClose").addEventListener("click", close);
