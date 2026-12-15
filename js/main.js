@@ -1,6 +1,6 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {
-  getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut,
+  initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, inMemoryPersistence, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut,
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import { firebaseConfig, WS_URL, CC_EMAIL_DOMAIN } from "../config.js";
 import { startGame, stopGame } from "./game.js";
@@ -32,7 +32,10 @@ if (!configured) {
 }
 
 const app = configured ? initializeApp(firebaseConfig) : null;
-const auth = app ? getAuth(app) : null;
+// initializeAuth instead of getAuth: getAuth also loads Google's popup/redirect sign-in helper, which only works on
+// http(s) pages and throws "operation-not-supported-in-this-environment" when the game is opened as a local file.
+// Username + password sign-in never needs it. Saved logins use IndexedDB, then localStorage, then memory only.
+const auth = app ? initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence, inMemoryPersistence] }) : null;
 
 function setMode(m) { mode = m; }
 $("signupBtn").onclick = () => { setMode("up"); $("loginForm").requestSubmit(); };

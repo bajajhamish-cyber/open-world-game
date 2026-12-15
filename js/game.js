@@ -518,6 +518,9 @@ function updateMismatch(serverBuild, serverVer) {
     try { ws?.close(); } catch {}
     return;
   }
+  if (location.protocol === "file:") { // the offline copy (OpenWorld.html) can't download itself again
+    return die("The game was updated. Download the new OpenWorld.html file and open that one instead.");
+  }
   const key = "owBuildRefresh:" + serverBuild;
   let tries = 0; try { tries = Number(sessionStorage.getItem(key)) || 0; sessionStorage.setItem(key, String(tries + 1)); } catch {}
   if (tries >= 2) return die("The game was updated. Press Ctrl+Shift+R (or Cmd+Shift+R) to load the new version.");
