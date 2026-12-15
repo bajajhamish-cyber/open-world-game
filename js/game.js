@@ -1384,7 +1384,7 @@ function handle(m) {
       updateHud(); shop.setPoints(m.points); applyLocks();
       if (m.gain) {
         const L = levelOf(m.xp), t = $("toast");
-        t.textContent = `+${m.gain[0]} pts · +${m.gain[1]} XP` + (was !== null && L > was ? ` · Level up! You're level ${L}` : "");
+        t.textContent = (m.lucky ? `🍀 Lucky! ${Number(m.lucky) || 3}× XP · ` : "") + `+${m.gain[0]} pts · +${m.gain[1]} XP` + (was !== null && L > was ? ` · Level up! You're level ${L}` : "");
         t.hidden = false; clearTimeout(handle.tt); handle.tt = setTimeout(() => { t.hidden = true; }, L > was ? 4000 : 2200);
         audio.sfx(was !== null && L > was ? "levelUp" : "coin");
       }

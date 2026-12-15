@@ -7,6 +7,9 @@ let user = null, open = false, tab = "friends", state = null, busy = false, refr
 const listeners = { open: [], close: [], preview: [], abilityPreview: [] };
 const SOCIAL_REFRESH_MS = 30_000; // reduce repeated Firestore reads while keeping the Friends list fresh
 let refreshTimer = null;
+// what's been added to the trade being built (kept across re-draws)
+let offerPick = [], wantPick = [], offerPts = "", wantPts = "", offerSel = "", wantSel = "";
+const TRADE_ITEMS_MAX = 10;
 const fire = (what, ...args) => listeners[what].forEach(fn => { try { fn(...args); } catch (e) { console.error(e); } });
 export const on = (what, fn) => { if (listeners[what]) listeners[what].push(fn); };
 export const isOpen = () => open;
@@ -69,20 +72,38 @@ async function act(args, success) {
   try {
     state = await api(args);
     if (["tradeAnswer", "tradeCancel"].includes(args.action)) { targetInventory = null; targetInventoryFor = ""; }
+    if (args.action === "tradeSend") { offerPick = []; wantPick = []; offerPts = ""; wantPts = ""; offerSel = ""; wantSel = ""; }
     note = (args.action === "adminRemoveInventory" && state?.adminMessage) || success || "Done.";
   } catch (e) { note = e.message; }
   finally { busy = false; if (open) render(); }
 }
 function rarity(r) { return `<span class="socialRarity rar-${esc(r || "common")}">${esc((r || "common").toUpperCase())}</span>`; }
-function itemTitle(item) { return item ? `${item.icon || "🎁"} ${item.name} ${rarity(item.rarity)}` : "Nothing"; }
-function option(item) {
-  const count = item.count > 1 ? ` ×${item.count}` : "";
-  return `<option value="${esc(item.type)}|${esc(item.id)}">${esc(item.icon || "🎁")} ${esc(item.name)}${count} · ${esc(item.rarity || "")}</option>`;
+const keyOf = (item) => `${item.type}|${item.id}`;
+// one entry per kind of item, with how many there are (tokens etc. come as one entry per copy)
+function grouped(list) {
+  const m = new Map();
+  for (const item of list) { const k = keyOf(item), had = m.get(k); if (had) had.count += item.count || 1; else m.set(k, { ...item, count: item.count || 1 }); }
+  return [...m.values()];
+}
+function option(item, picked = [], selected = "") {
+  const left = item.count - picked.filter(x => keyOf(x) === keyOf(item)).length;
+  const count = left > 1 ? ` ×${left}` : "";
+  return `<option value="${esc(keyOf(item))}" ${left > 0 ? "" : "disabled"} ${selected === keyOf(item) && left > 0 ? "selected" : ""}>${esc(item.icon || "🎁")} ${esc(item.name)}${count} · ${esc(item.rarity || "")}</option>`;
+}
+function sideTitle(items, points) {
+  const parts = grouped(items || []).map(i => `${esc(i.icon || "🎁")} ${esc(i.name)}${i.count > 1 ? ` ×${i.count}` : ""} ${rarity(i.rarity)}`);
+  if (points > 0) parts.push(`💰 ${Number(points).toLocaleString()} points`);
+  return parts.length ? parts.join(`<span class="muted">,</span> `) : "Nothing";
+}
+function chips(list, side) {
+  if (!list.length) return `<span class="muted small">Nothing added yet.</span>`;
+  return grouped(list).map(i => `<span class="tradeChip">${esc(i.icon || "🎁")} ${esc(i.name)}${i.count > 1 ? ` ×${i.count}` : ""}<button type="button" title="Take one out" data-pick-remove="${side}" data-key="${esc(keyOf(i))}">×</button></span>`).join("");
 }
 function itemList(inventory = state?.inventory) {
   if (!inventory) return [];
   return [...(inventory.abilities || []), ...(inventory.skins || []), ...(inventory.accessories || []), ...(inventory.tokens || []), ...(inventory.cubes || []), ...(inventory.keys || []), ...(inventory.tokenAbilities || []), ...(inventory.swords || []), ...(inventory.ships || []), ...(inventory.shipCos || []), ...(inventory.fragments || [])];
 }
+const parseItemOf = (item) => ({ type: item.type, id: item.id });
 function parseItem(v) {
   if (!v || v === "none") return null;
   const [type, ...rest] = v.split("|");
@@ -181,24 +202,38 @@ function tradeRows() {
   selectedFriend = defaultFriend;
   const wantInventory = targetInventoryFor === defaultFriend ? targetInventory : null;
   const optionC = !!state?.optionCEnabled || state?.optionCStatusAvailable === false;
-  const tradeIsCosmetic = t => [t.give?.type, t.want?.type].some(type => type === "skin" || type === "accessory");
+  const tradeIsCosmetic = t => [...(t.give || []), ...(t.want || [])].some(i => i.type === "skin" || i.type === "accessory");
   const incomingHtml = incoming.length ? incoming.map(t => {
     const paused = optionC && tradeIsCosmetic(t);
-    return `<div class="socialTrade"><b>From ${esc(t.from)}</b><p>${itemTitle(t.give)} <span class="muted">for</span> ${itemTitle(t.want)}</p><div class="socialActions">${paused ? `<span class="muted small">Paused by Option C</span>` : ""}<button class="primary smallBtn" type="button" data-trade-answer="${esc(t.id)}" data-accept="1" ${busy || paused ? "disabled" : ""}>${paused ? "Accept unavailable" : "Accept trade"}</button><button class="secondary smallBtn" type="button" data-trade-answer="${esc(t.id)}" data-accept="0" ${busy ? "disabled" : ""}>Decline</button></div></div>`;
+    return `<div class="socialTrade"><b>From ${esc(t.from)}</b><p>${sideTitle(t.give, t.givePoints)} <span class="muted">for</span> ${sideTitle(t.want, t.wantPoints)}</p><div class="socialActions">${paused ? `<span class="muted small">Paused by Option C</span>` : ""}<button class="primary smallBtn" type="button" data-trade-answer="${esc(t.id)}" data-accept="1" ${busy || paused ? "disabled" : ""}>${paused ? "Accept unavailable" : "Accept trade"}</button><button class="secondary smallBtn" type="button" data-trade-answer="${esc(t.id)}" data-accept="0" ${busy ? "disabled" : ""}>Decline</button></div></div>`;
   }).join("") : `<p class="muted small">No incoming trade requests.</p>`;
-  const outgoingHtml = outgoing.length ? outgoing.map(t => `<div class="socialTrade"><b>To ${esc(t.to)}</b><p>${itemTitle(t.give)} <span class="muted">for</span> ${itemTitle(t.want)}</p><div class="socialActions"><span class="muted small">${optionC && tradeIsCosmetic(t) ? "Paused by Option C · " : ""}Waiting for response</span><button class="secondary smallBtn" type="button" data-trade-cancel="${esc(t.id)}" ${busy ? "disabled" : ""}>Cancel</button></div></div>`).join("") : `<p class="muted small">No outgoing trade requests.</p>`;
+  const outgoingHtml = outgoing.length ? outgoing.map(t => `<div class="socialTrade"><b>To ${esc(t.to)}</b><p>${sideTitle(t.give, t.givePoints)} <span class="muted">for</span> ${sideTitle(t.want, t.wantPoints)}</p><div class="socialActions"><span class="muted small">${optionC && tradeIsCosmetic(t) ? "Paused by Option C · " : ""}Waiting for response</span><button class="secondary smallBtn" type="button" data-trade-cancel="${esc(t.id)}" ${busy ? "disabled" : ""}>Cancel</button></div></div>`).join("") : `<p class="muted small">No outgoing trade requests.</p>`;
   const tradableWhileOptionC = item => item.type !== "skin" && item.type !== "accessory";
   const ownTradeItems = itemList().filter(item => !optionC || tradableWhileOptionC(item));
   const targetTradeItems = wantInventory ? itemList(wantInventory).filter(item => !optionC || tradableWhileOptionC(item)) : [];
-  const wantOptions = targetTradeItems.map(option).join("");
+  const ownGroups = grouped(ownTradeItems), wantGroups = grouped(targetTradeItems);
+  // drop anything picked that they no longer have
+  offerPick = offerPick.filter(x => ownGroups.some(g => keyOf(g) === keyOf(x)));
+  if (wantInventory) wantPick = wantPick.filter(x => wantGroups.some(g => keyOf(g) === keyOf(x)));
+  const anyLeft = (groups, picked) => groups.some(g => g.count > picked.filter(x => keyOf(x) === keyOf(g)).length);
+  const allUsed = `<option value="" disabled selected>Nothing left to add</option>`;
+  const wantOptions = wantGroups.length ? (anyLeft(wantGroups, wantPick) ? "" : allUsed) + wantGroups.map(i => option(i, wantPick, wantSel)).join("") : "";
   return `<section class="socialCard"><h3>Create a trade</h3>
     ${friends.length ? `<form id="tradeForm" class="socialTradeForm">
-      <label>Trade with<select id="tradeFriend" required>${friends.map(f => `<option value="${esc(f.username)}" ${f.username === defaultFriend ? "selected" : ""}>${esc(f.username)}</option>`).join("")}</select></label>
-      <label>You offer<select id="tradeGive"><option value="none">Nothing (gift)</option>${ownTradeItems.map(option).join("")}</select></label>
-      <label>You want<select id="tradeWant" required><option value="none">Nothing (gift)</option>${wantOptions || `<option value="" disabled>${targetInventoryErr === defaultFriend ? "Couldn't load their inventory. Click the Trading tab to try again." : wantInventory ? "They have nothing to trade." : "Loading friend's inventory…"}</option>`}</select></label>
+      <label class="tradeWith">Trade with<select id="tradeFriend" required>${friends.map(f => `<option value="${esc(f.username)}" ${f.username === defaultFriend ? "selected" : ""}>${esc(f.username)}</option>`).join("")}</select></label>
+      <div class="tradeSide"><b>You offer</b>
+        <div class="tradeAdd"><select id="tradeGive">${ownGroups.length ? (anyLeft(ownGroups, offerPick) ? "" : allUsed) + ownGroups.map(i => option(i, offerPick, offerSel)).join("") : `<option value="" disabled>You have nothing to trade.</option>`}</select><button type="button" class="secondary smallBtn" id="tradeGiveAdd" ${busy || !ownGroups.length ? "disabled" : ""}>Add</button></div>
+        <div class="tradeChips">${chips(offerPick, "give")}</div>
+        <label class="tradePts">Points<input id="tradeGivePts" type="number" min="0" step="1" inputmode="numeric" placeholder="0" value="${esc(offerPts)}"></label>
+      </div>
+      <div class="tradeSide"><b>You want</b>
+        <div class="tradeAdd"><select id="tradeWant">${wantOptions || `<option value="" disabled>${targetInventoryErr === defaultFriend ? "Couldn't load their inventory. Click the Trading tab to try again." : wantInventory ? "They have nothing to trade." : "Loading friend's inventory…"}</option>`}</select><button type="button" class="secondary smallBtn" id="tradeWantAdd" ${busy || !wantOptions ? "disabled" : ""}>Add</button></div>
+        <div class="tradeChips">${chips(wantPick, "want")}</div>
+        <label class="tradePts">Points<input id="tradeWantPts" type="number" min="0" step="1" inputmode="numeric" placeholder="0" value="${esc(wantPts)}"></label>
+      </div>
       <button class="primary" type="submit" ${busy ? "disabled" : ""}>Send trade request${tradeFee() ? ` (${tradeFee()} pts)` : ""}</button>
     </form>${tradeFee() ? `<p class="muted small">The Dictator charges ${tradeFee()} points for each trade request you send.</p>` : ""}` : `<p class="muted small">Add a friend before sending a trade request.</p>`}
-    <p class="muted small">Your offer comes from your inventory. The requested-item list is loaded from the selected friend's inventory. Each request can offer one item and ask for one item; items only move when accepted.</p>
+    <p class="muted small">Your offer comes from your inventory. The requested-item list is loaded from the selected friend's inventory. Add up to ${TRADE_ITEMS_MAX} items and some points on each side. Leave a side empty to make it a gift. Nothing moves until they accept.</p>
     ${optionC ? `<p class="socialLinkNote">Option C is ON: skin and accessory trades are paused because they write to Clap Catch inventories. Ability-only trades remain available.</p>` : state?.cosmeticTradingEnabled === false ? `<p class="socialLinkNote">Cosmetic trading is disabled by an admin. Ability trades are still available.</p>` : state?.canTradeCosmetics ? `<p class="socialLinked">✓ Your Clap Catch account is linked. Skin and accessory trades update both games; refresh Clap Catch if it is already open.</p>` : `<p class="socialLinkNote">To trade skins or accessories across both games, both players must link their Clap Catch accounts in the Clap Shop first. Open World abilities can still be traded without linking.</p>`}
   </section>
   <div class="socialGrid"><section class="socialCard"><h3>Incoming trades (${incoming.length})</h3>${incomingHtml}</section><section class="socialCard"><h3>Outgoing trades (${outgoing.length})</h3>${outgoingHtml}</section></div>`;
@@ -282,7 +317,7 @@ function render() {
   if (add) add.addEventListener("submit", e => { e.preventDefault(); const username = $("friendName").value.trim(); act({ action: "friendSend", username }, "Friend request sent."); });
   const friendSelect = $("tradeFriend");
   if (friendSelect) {
-    friendSelect.addEventListener("change", () => { selectedFriend = friendSelect.value; loadFriendInventory(friendSelect.value, targetInventoryErr === friendSelect.value); });
+    friendSelect.addEventListener("change", () => { selectedFriend = friendSelect.value; wantPick = []; loadFriendInventory(friendSelect.value, targetInventoryErr === friendSelect.value); });
     if (friendSelect.value && targetInventoryFor !== friendSelect.value) loadFriendInventory(friendSelect.value);
   }
   const trade = $("tradeForm");
@@ -290,7 +325,33 @@ function render() {
     e.preventDefault();
     const username = $("tradeFriend").value;
     if (targetInventoryFor !== username || !targetInventory) { note = "Loading that friend's inventory. Try again in a moment."; render(); return; }
-    act({ action: "tradeSend", username, give: parseItem($("tradeGive").value), want: parseItem($("tradeWant").value) }, "Trade request sent. Items stay in your inventory until it's accepted.");
+    offerPts = $("tradeGivePts").value.trim(); wantPts = $("tradeWantPts").value.trim();
+    const pts = (v) => v === "" ? 0 : Number(v);
+    if (![offerPts, wantPts].every(v => Number.isInteger(pts(v)) && pts(v) >= 0)) { note = "Points have to be a whole number (0 or more)."; render(); return; }
+    if (!offerPick.length && !wantPick.length && !pts(offerPts) && !pts(wantPts)) { note = "Add an item or some points to the trade first."; render(); return; }
+    act({ action: "tradeSend", username, give: offerPick.map(parseItemOf), want: wantPick.map(parseItemOf), givePoints: pts(offerPts), wantPoints: pts(wantPts) }, "Trade request sent. Everything stays in your inventory until it's accepted.");
+  });
+  const addPick = (side) => {
+    const sel = $(side === "give" ? "tradeGive" : "tradeWant"), list = side === "give" ? offerPick : wantPick;
+    offerPts = $("tradeGivePts")?.value.trim() ?? offerPts; wantPts = $("tradeWantPts")?.value.trim() ?? wantPts;
+    if (!sel || !sel.value) return;
+    if (side === "give") offerSel = sel.value; else wantSel = sel.value;
+    if (list.length >= TRADE_ITEMS_MAX) { note = `You can add up to ${TRADE_ITEMS_MAX} items on each side.`; render(); return; }
+    const pool = grouped(side === "give" ? itemList() : itemList(targetInventory || {}));
+    const item = pool.find(i => keyOf(i) === sel.value);
+    if (!item || list.filter(x => keyOf(x) === sel.value).length >= item.count) return;
+    list.push({ type: item.type, id: item.id, name: item.name, icon: item.icon, rarity: item.rarity });
+    note = ""; render();
+  };
+  if ($("tradeGiveAdd")) $("tradeGiveAdd").onclick = () => addPick("give");
+  if ($("tradeWantAdd")) $("tradeWantAdd").onclick = () => addPick("want");
+  if ($("tradeGivePts")) $("tradeGivePts").oninput = (e) => { offerPts = e.target.value; };
+  if ($("tradeWantPts")) $("tradeWantPts").oninput = (e) => { wantPts = e.target.value; };
+  body.querySelectorAll("[data-pick-remove]").forEach(b => b.onclick = () => {
+    const list = b.dataset.pickRemove === "give" ? offerPick : wantPick;
+    const i = list.map(keyOf).lastIndexOf(b.dataset.key); if (i >= 0) list.splice(i, 1);
+    offerPts = $("tradeGivePts")?.value.trim() ?? offerPts; wantPts = $("tradeWantPts")?.value.trim() ?? wantPts;
+    render();
   });
   body.querySelectorAll("[data-friend-answer]").forEach(b => b.onclick = () => act({ action: "friendAnswer", uid: b.dataset.friendAnswer, accept: b.dataset.accept === "1" }, b.dataset.accept === "1" ? "Friend added." : "Request declined."));
   body.querySelectorAll("[data-alliance-request]").forEach(b => b.onclick = () => act({ action: "allianceRequest", uid: b.dataset.allianceRequest }, "Alliance invitation sent. Your friend must accept it before friendly fire is disabled."));

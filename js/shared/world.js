@@ -7,7 +7,7 @@
 
 // Bumped on every release that changes how the server and the page talk. A page with a different build
 // hard-refreshes itself (re-downloading every file past the browser cache) before it plays.
-export const GAME_BUILD = 5039;
+export const GAME_BUILD = 5040;
 export const WORLD_VERSION = 36; // v50: the island now sits in an open sea (hidden until an admin reveals it)
 // ---- levels (from XP) ------------------------------------------------------------
 // Total XP needed to REACH a level. Going from level k to k+1 costs 200 x k, and that cost DOUBLES every 20 levels

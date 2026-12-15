@@ -1,5 +1,6 @@
 // Power Plaza: permanent upgrades, five collectible packs, two standard slots and a dedicated Shift slot.
 import { packRollOffset } from "./shared/pack-roll.js";
+import { LUCKY_XP_MAX, luckyXpChance, luckyXpCost, luckyXpMult } from "./shared/lucky-xp.js";
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
@@ -85,7 +86,7 @@ function shipUpgradesHtml() {
     }).join("")}${rodCardHtml()}</div>`;
 }
 
-let state = { points: 0, ultraPoints: 0, ultraUpgrades: { strength: 0, health: 0, xp: 0 }, skillPoints: 0, skillLevels: { cooldown: 0, range: 0, damage: 0, health: 0, speed: 0 }, tokens: { green: 0, purple: 0, red: 0 }, upgrades: { cooldown: 0, range: 0, damage: 0, health: 0, speed: 0, respawn: 0 }, eliteKeys: {}, eliteCubes: {}, ascendantSeals: 0, unlocked: [], equipped: [null, null], bindings: ["KeyR", "KeyT"], shiftEquipped: null, tokenAbilities: [], tokenBindings: {}, packMarkupPct:0, shopMarkupPct:0 };
+let state = { points: 0, luckyXp: 0, doubloons: 0, ultraPoints: 0, ultraUpgrades: { strength: 0, health: 0, xp: 0 }, skillPoints: 0, skillLevels: { cooldown: 0, range: 0, damage: 0, health: 0, speed: 0 }, tokens: { green: 0, purple: 0, red: 0 }, upgrades: { cooldown: 0, range: 0, damage: 0, health: 0, speed: 0, respawn: 0 }, eliteKeys: {}, eliteCubes: {}, ascendantSeals: 0, unlocked: [], equipped: [null, null], bindings: ["KeyR", "KeyT"], shiftEquipped: null, tokenAbilities: [], tokenBindings: {}, packMarkupPct:0, shopMarkupPct:0 };
 let actionHandler = () => {};
 let opened = false;
 let tab = "upgrades";
@@ -126,6 +127,8 @@ export function setState(data) {
       respawn: Math.max(0, Math.min(10, Number(u.respawn) || 0)),
     },
     skillPoints: Math.max(0, Math.floor(Number(data.skillPoints ?? data.power?.skillPoints) || 0)),
+    luckyXp: Math.max(0, Math.min(LUCKY_XP_MAX, Math.floor(Number(data.luckyXp ?? data.power?.luckyXp) || 0))),
+    doubloons: Math.max(0, Math.floor(Number(data.doubloons ?? data.power?.doubloons) || 0)),
     ultraPoints: Math.max(0, Math.floor(Number(data.ultraPoints ?? data.power?.ultraPoints) || 0)),
     ultraUpgrades: Object.fromEntries(["strength", "health", "xp"].map(id => [id, Math.max(0, Math.floor(Number((data.ultraUpgrades || data.power?.ultraUpgrades || {})[id]) || 0))])),
     packOpens: data.packOpens || data.power?.packOpens || { regular: {}, premium: {} },
@@ -220,13 +223,36 @@ function upgradesHtml() {
   }).join("");
   const names = ["ravager","spellguard","veteran","windrunner","stonebreaker"];
   const inventory = `<section class="cubeInventory"><h3>Upgrade materials</h3><div class="cubeGrid"><div><b>Skill Points</b><span>${state.skillPoints.toLocaleString()}</span></div><div><b>Elder Seals</b><span>${Number(state.ascendantSeals || 0)}</span></div>${names.map(k => `<div><b>${esc(k[0].toUpperCase()+k.slice(1))}</b><span>${Number(state.eliteCubes[k]||0)} cubes · ${Number(state.eliteKeys[k]||0)} keys</span></div>`).join("")}</div></section>`;
-  return `<p class="muted small powerIntro">Main: points + required cubes. Skills: 1 Skill Point per level-up. Both add to the total bonus; title bonuses are separate.</p>${inventory}<div class="powerCards">${cards}</div>`;
+  return `<p class="muted small powerIntro">Main: points + required cubes. Skills: 1 Skill Point per level-up. Both add to the total bonus; title bonuses are separate.</p>${inventory}<div class="powerCards">${cards}${luckyXpCard()}</div>`;
+}
+
+function luckyXpCard() {
+  const level = state.luckyXp || 0, next = luckyXpCost(level);
+  const pct = (l) => `${+(luckyXpChance(l) * 100).toFixed(1)}% for ${luckyXpMult(l)}× XP`;
+  const cost = next && { ...next, points: Math.ceil(next.points * (1 + state.shopMarkupPct / 100)) };
+  const can = !!cost && state.points >= cost.points && state.skillPoints >= cost.skillPoints && state.doubloons >= cost.doubloons;
+  const missing = !cost ? [] : [
+    state.points < cost.points && `${(cost.points - state.points).toLocaleString()} more points`,
+    state.skillPoints < cost.skillPoints && `${cost.skillPoints - state.skillPoints} more Skill Points`,
+    state.doubloons < cost.doubloons && `${(cost.doubloons - state.doubloons).toLocaleString()} more doubloons`,
+  ].filter(Boolean);
+  return `<article class="powerCard ${cost ? "" : "complete"}">
+      <div class="powerCardTop"><span class="powerIcon">🍀</span><div><b>Lucky XP</b><div class="muted small">Level ${level}/${LUCKY_XP_MAX}</div></div></div>
+      <p class="muted small">Whenever you earn XP, there's a small chance you get a lot more. Each level makes it more likely and bigger.</p>
+      <div class="upgradeBreakdown">
+        <div><span>Chance now</span><b>${pct(level)}</b></div>
+        <div><span>Next level</span><b>${cost ? pct(level + 1) : "Fully upgraded"}</b></div>
+      </div>
+      <div class="powerLevels">${Array.from({ length: LUCKY_XP_MAX }, (_, i) => `<i class="${i < level ? "filled" : ""}"></i>`).join("")}</div>
+      ${!cost ? `<div class="price">Fully upgraded</div>` : cardButton(`Upgrade · ${cost.points.toLocaleString()} pts + ${cost.skillPoints} SP + ${cost.doubloons} doubloons`, `data-lucky-upgrade="1" ${can ? "" : "disabled"}`, can ? "primary" : "")}
+      ${cost && missing.length ? `<div class="muted small">You need ${missing.join(" and ")}.</div>` : ""}
+    </article>`;
 }
 
 function ultraHtml() {
   const rows = [
     ["strength", "2× Strength", "Each level doubles your damage (only 1.2× against elites and bosses). This stacks multiplicatively."],
-    ["health", "1.5× Health", "Each level multiplies your maximum health by 1.5. This stacks multiplicatively."],
+    ["health", "1.4× Health", "Each level multiplies your maximum health by 1.4. This stacks multiplicatively."],
     ["xp", "1.1× XP Gain", "Each level multiplies XP earned by 1.1 (10% more). This stacks multiplicatively."],
   ];
   return `<p class="muted small powerIntro">Earn 1 Ultra Point every 10 player levels. Spend one point per purchase. Each upgrade stacks multiplicatively.</p><section class="cubeInventory"><h3>Ultra Points</h3><div class="cubeGrid"><div><b>Available</b><span>${state.ultraPoints}</span></div></div></section><div class="powerCards">${rows.map(([id,name,desc]) => `<article class="powerCard"><div class="powerCardTop"><span class="powerIcon">✦</span><div><b>${name}</b><div class="muted small">Level ${state.ultraUpgrades[id] || 0}</div></div></div><p class="muted small">${desc}</p>${cardButton("Upgrade · 1 Ultra Point", `data-ultra-upgrade="${id}" ${state.ultraPoints > 0 ? "" : "disabled"}`, state.ultraPoints > 0 ? "primary" : "")}</article>`).join("")}</div>`;
@@ -319,6 +345,7 @@ function render() {
   $("powerMessage").textContent = note;
   body.querySelectorAll("[data-upgrade]").forEach((b) => b.addEventListener("click", () => send("upgrade", { id: b.dataset.upgrade })));
   body.querySelectorAll("[data-skill-upgrade]").forEach((b) => b.addEventListener("click", () => send("skillUpgrade", { id: b.dataset.skillUpgrade })));
+  body.querySelectorAll("[data-lucky-upgrade]").forEach((b) => b.addEventListener("click", () => send("luckyXpUpgrade", {})));
   body.querySelectorAll("[data-ultra-upgrade]").forEach((b) => b.addEventListener("click", () => send("ultraUpgrade", { id: b.dataset.ultraUpgrade })));
   body.querySelectorAll("[data-rod-up]").forEach((b) => b.addEventListener("click", () => {
     if (window.confirm("Upgrade your fishing rod?\n\nThis uses one of each of your five Elite Cubes.")) send("rodUpgrade", {});
