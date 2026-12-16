@@ -2,7 +2,11 @@ import {
   TILE, MAP_W, MAIN_MAP_W, MAP_H, STEP, RADIUS, T, WORLD_VERSION, GAME_BUILD, levelOf, xpForLevel, generateWorld, setEliteArenasEnabled, moveStep, SHOP, nearShopDoor, ELITE_LAIRS, CITIES, ELITE_ARENA_ENTER_RADIUS, ELITE_ARENA_LOCK_RADIUS,
   E_ARC, E_RANGE, E_COOLDOWN_MS, E_ACTIVE_MS, Q_ANGLE, Q_RANGE, Q_COOLDOWN_MS, WINDUP_MS, POWER_HUB, nearPowerHubDoor, TRADE_HUB, nearTradeHubDoor, TOKEN_CAVE, CAVE_MAP, BOB_NPC, WB_ARENA, MURKY, MURKY_DOCK, CAVE_VIEW, insideMurky, nearTokenCaveDoor, nearTokenCaveExit, insideTokenCave, UNLOCK_LEVELS,
   ISLAND_X, ISLAND_Y, ISLAND_H, ISLAND, SEA, onIsland, DOCKS, SEA_ISLANDS, WARDEN_ARENA, setCaveRevamped, caveRevamped, SEA_ISLAND_SHALLOW,
+  HEAVEN_VIEW, HEAVEN_SHOPS, insideHeaven, CAVE_BLOCK_END,
 } from "./shared/world.js";
+import { createHeaven } from "./heaven-client.js"; // v53 Heaven
+import { weaponOf, AXE, lifeDeathName } from "./shared/heaven-data.js";
+import { EXTRA_MAIN_UNITS } from "./shared/rebirth-data.js";
 import { createSea } from "./sea-client.js";
 import { startCinema } from "./cinema.js";
 import * as audio from "./audio.js"; // v50: music and sound effects (all made in the browser)
@@ -59,6 +63,33 @@ for (let ty = 0; ty < MAP_H; ty++) {
   }
 }
 let clientMegaBossActive = false;
+// v51 signature moves: circles, lines and rings that fill in as they get closer to landing.
+const MOVE_COLORS = { rampage: "#ff5948", runeRing: "#c18aff", crossCut: "#ffd27a", galeLanes: "#73f4ff", faultLine: "#d6a16a",
+  meteorRain: "#ff9b3d", quakeRing: "#ffcf57", voidLances: "#b98cff", kernelPanic: "#7dff9a" };
+function drawShapeTelegraph(f, t, age) {
+  const color = MOVE_COLORS[f.move] || "#ffffff", pulse = 0.5 + 0.5 * Math.sin(age / 85);
+  ctx.globalAlpha = 0.25 + 0.6 * t; ctx.strokeStyle = color; ctx.lineWidth = 3 + 3 * t; ctx.setLineDash(t > 0.8 ? [] : [12, 8]);
+  ctx.fillStyle = color + (t > 0.8 ? "44" : "22");
+  for (const s of f.points || []) {
+    ctx.beginPath();
+    if (s.s === "c") { ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.arc(s.x, s.y, s.r * t, 0, Math.PI * 2); ctx.fill(); }
+    else if (s.s === "d") { ctx.arc(s.x, s.y, s.r2, 0, Math.PI * 2); ctx.moveTo(s.x + s.r1, s.y); ctx.arc(s.x, s.y, s.r1, 0, Math.PI * 2, true); ctx.fill("evenodd"); ctx.stroke(); }
+    else if (s.s === "l") {
+      const a = Math.atan2(s.y2 - s.y1, s.x2 - s.x1), hx = Math.sin(a) * s.w / 2, hy = -Math.cos(a) * s.w / 2;
+      ctx.moveTo(s.x1 + hx, s.y1 + hy); ctx.lineTo(s.x2 + hx, s.y2 + hy); ctx.lineTo(s.x2 - hx, s.y2 - hy); ctx.lineTo(s.x1 - hx, s.y1 - hy); ctx.closePath();
+      ctx.fill(); ctx.stroke();
+    }
+  }
+  ctx.setLineDash([]);
+  if (t > 0.85) { ctx.globalAlpha = (t - 0.85) / 0.15 * (0.5 + 0.5 * pulse); ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2; for (const s of f.points || []) { ctx.beginPath(); if (s.s === "c") ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2); else if (s.s === "d") ctx.arc(s.x, s.y, s.r2, 0, Math.PI * 2); else { ctx.moveTo(s.x1, s.y1); ctx.lineTo(s.x2, s.y2); } ctx.stroke(); } }
+}
+let wbToastAt = 0;
+function wbSealedToast() {
+  if (performance.now() - wbToastAt < 3000) return; wbToastAt = performance.now();
+  const toast = document.getElementById("toast"); if (!toast) return;
+  toast.textContent = "⚔ The Elder Worldbreaker's arena is sealed! You can't leave until it's beaten.";
+  toast.hidden = false; clearTimeout(wbSealedToast.t); wbSealedToast.t = setTimeout(() => { toast.hidden = true; }, 6500);
+}
 function syncMegaBossArena(active) {
   active = !!active; if (active === clientMegaBossActive) return;
   clientMegaBossActive = active; setEliteArenasEnabled(world, !active);
@@ -161,7 +192,7 @@ function setReleased(open) {
 }
 
 function drawMinimaps({ inCaveMap, now, left, top, vw, vh, rx, ry, ents }) {
-  mmCanvas.hidden = inCaveMap;
+  mmCanvas.hidden = inCaveMap || insideHeaven(rx, ry); // v53: no chart up in Heaven
   caveMmCanvas.hidden = !inCaveMap;
   const legend = $("mmLegend");
   if (legend) legend.innerHTML = inCaveMap
@@ -304,6 +335,7 @@ let lastZoneCheck = 0;
 function musicZone(tiles, variant, inCave, x = me.x, y = me.y) { // the walkthrough plays the music of wherever it's showing
   const tx = Math.floor(x / TILE), ty = Math.floor(y / TILE), i = ty * MAP_W + tx, t = tiles?.[i], v = variant?.[i] || 0;
   if (insideMurky(x, y)) return ["murk", t === T.MURKY_DEEP ? 1 : 0]; // the Murk has its own music (heavier in the deep murk)
+  if (insideHeaven(x, y)) return ["heaven", 0]; // v53
   if (inCave) return [CAVE_TRACKS[(v >> 2) & 7] || "tunnel", 0];
   if (t === T.WATER) return ["shallow", 0];
   if (t === T.DEEP) return ["deep", Math.min(2, v & 3)];
@@ -373,11 +405,19 @@ const sea = createSea({
   onShopRefused: (which) => { if (which === "clap") shop.closeShop(); else if (which === "power") powerShop.close(); else if (which === "trading") social.close(); else if (which === "token") closeTokenCaveShop(); },
   panelChanged: (open) => { if (open) { keys.clear(); wantAtk = 0; } },
   setAtk: (code) => { wantAtk = code; },
+  shake: (ms) => { shakeUntil = Math.max(shakeUntil, performance.now() + (ms || 400)); },
   getStats: () => stats,
   inCave: () => insideTokenCave(me.x, me.y),
   sfx: (name) => audio.sfx(name, { gap: 0.1 }),
   setVirtualKey: (code, down) => { if (down) keys.add(code); else keys.delete(code); }, // mobile steering pad
   cinemaBusy: () => cinemaBusy(), afterCinema: (fn) => afterCinema(fn),
+});
+// v53: Heaven (clouds, gates, the lake, Bob's ghost and kid, the Devil and the Angel, boomerangs)
+const heaven = createHeaven({
+  send: (o) => send(o), getStats: () => stats, getMe: () => me, bobKilled: () => bobState === "kid",
+  toast: (text) => { const t = $("toast"); t.textContent = text; t.hidden = false; clearTimeout(handle.hvToast); handle.hvToast = setTimeout(() => { t.hidden = true; }, 5200); },
+  drawPlayer: (...a) => drawPlayer(...a), sfx: (name, o) => audio.sfx(name, { gap: 0.1, ...(o || {}) }),
+  panelChanged: (open) => { if (open) { keys.clear(); wantAtk = 0; } },
 });
 const quests = createQuests({ panelChanged: (open) => { if (open) { keys.clear(); wantAtk = 0; } }, released: () => !!world.seaOpen }); // v50 quest chain (shown once the update is released)
 // v50 mobile: aboard a ship, a quick tap on the water fires your cannon at that spot.
@@ -408,7 +448,7 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   if (powerShop.captureKey(e)) return;
-  if (!running || social.isOpen() || shop.isOpen() || powerShop.isOpen() || tokenCaveOpen || bobDialogueOpen || bobCutsceneOpen || sea.isOpen() || quests.isOpen() || (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA"))) return;
+  if (!running || social.isOpen() || shop.isOpen() || powerShop.isOpen() || tokenCaveOpen || bobDialogueOpen || bobCutsceneOpen || sea.isOpen() || heaven.isOpen() || quests.isOpen() || (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA"))) return;
   if (admin.onKey(e)) return;
   if (sea.onKey(e)) return; // v50: SPACE rows when you're a paddler
   if (e.code.startsWith("Arrow")) e.preventDefault();
@@ -743,7 +783,7 @@ const SEA_STOPS = [
     draw(now) { const [x, y] = wpx(290, 205); tourPulseRing(x, y, 40 * TILE, "#ffd166", now, 3 * TU()); tourLabel(x, y - 40 * TILE - 8 * TU(), "💰 DEEP SEA", "#ffd166", 16, "chests show up out here", true); } },
   { when: () => world.seaOpen,
     title: "The islands", at: seaMid, fitSea: true,
-    copy: "Fortune Isle has the Pack Stall, where points and levels get rolled for the whole server. Legends Isle has the leaderboards. The Null Isle, way out east, is where You lives. It takes a big group and a lot of time to beat.",
+    copy: "Fortune Isle has the Fortune Wheels, where points and XP get spun for the whole server. Legends Isle has the leaderboards. The Null Isle, way out east, is where You lives. It takes a big group and a lot of time to beat.",
     draw(now) { for (const isle of SEA_ISLANDS) { const x = (isle.cx + 0.5) * TILE, y = (isle.cy + 0.5) * TILE; tourPulseRing(x, y, isle.r * TILE * 1.6, isle.id === "null" ? "#7dffb8" : "#ffe9a8", now, 3 * TU()); tourLabel(x, y - isle.r * TILE * 1.6 - 10 * TU(), isle.name.toUpperCase(), isle.id === "null" ? "#7dffb8" : "#ffe9a8", 15, "", true); } } },
   { when: () => world.seaOpen,
     title: "Blackbeard's Ship", at: seaMid, fitSea: true,
@@ -859,7 +899,7 @@ const MURK_UPDATE_STOPS = [
     draw(now) { const d = westDock(); tourKeycap(d.shipX - 200, d.shipY - 70, "SPACE", 1.4); tourLabel(d.shipX - 200, d.shipY - 130, "REEL IT IN", "#9fe8ff", 18); } },
   { when: () => world.seaOpen,
     title: "Exotic fish", at: seaMid, fitSea: true,
-    copy: "There are 6 Exotic fish, rarer than Mythical. Three bite on a rod at sea (about 1 in 10,000), two only turn up in the holds of NPC fishing boats, and one lives in the deep murk. Each is worth 10,000 points and 5,000 XP, and all six pay 100,000 of each. A ship carrying one shows on everyone's sea chart, and if you get sunk before you dock, it's theirs.",
+    copy: "There are 6 Exotic fish, rarer than Mythical. Three bite on a rod at sea (about 1 in 1,000, or 1 in 500 on the Celestial Leviathan), two only turn up in the holds of NPC fishing boats, and one lives in the deep murk. Each is worth 10,000 points and 5,000 XP, and all six pay 100,000 of each. A ship carrying one shows on everyone's sea chart, and if you get sunk before you dock, it's theirs.",
     draw(now) { const [x, y] = seaMid(); tourPulseRing(x, y, 60 * TILE, "#39f0d8", now, 3 * TU()); tourLabel(x, y - 60 * TILE - 8 * TU(), "EXOTIC FISH", "#39f0d8", 18, "6 to collect", true); } },
   { title: "Fishing Rod", at: () => hubMid(POWER_HUB), w: 1000,
     copy: "Power Plaza has a Fishing Rod under Ship upgrades. Each level makes catch fights 1.5× easier and makes it less likely a fish gets away. Three levels, and each costs one of every Elite Cube.",
@@ -869,9 +909,9 @@ const MURK_UPDATE_STOPS = [
     copy: "Ships you don't want can be deleted with the bin button next to them in the dock's ship list, as long as they aren't out on the water. The treasure chest now shows on everyone's sea chart while it's out there.",
     draw(now) { const d = westDock(); tourPulseRing(d.standX, d.standY, 50, "#ffe9a8", now, 3); tourKeycap(d.standX, d.standY - 70, "F"); tourLabel(d.standX, d.standY - 120, "🗑 DELETE A SHIP", "#ffe9a8", 16); } },
   { when: () => world.seaOpen,
-    title: "Pack Stall", at: () => { const [x, y] = isleAt("packs"); return [x, y]; }, w: 1500,
-    copy: "Pack Stall rolls on Fortune Isle now spin the same strip as ability packs, and everyone with the stall open watches the same roll land. The countdown is the same for everyone too.",
-    draw(now) { const [x, y, i] = isleAt("packs"); tourPulseRing(x, y, i.r * TILE * 1.3, "#ffd166", now, 3 * TU()); tourLabel(x, y - i.r * TILE * 1.3 - 8, "FORTUNE ISLE", "#ffd166", 16, "Pack Stall"); } },
+    title: "Fortune Wheels", at: () => { const [x, y] = isleAt("packs"); return [x, y]; }, w: 1500,
+    copy: "The Pack Stall on Fortune Isle is now two roulette wheels, one for points and one for XP. Everyone watches the same wheel land, and they spin every 15 and 30 seconds.",
+    draw(now) { const [x, y, i] = isleAt("packs"); tourPulseRing(x, y, i.r * TILE * 1.3, "#ffd166", now, 3 * TU()); tourLabel(x, y - i.r * TILE * 1.3 - 8, "FORTUNE ISLE", "#ffd166", 16, "Fortune Wheels"); } },
   ARENA_STOP,
   { when: () => world.seaOpen,
     title: "Elder Worldbreaker", at: () => [WB_ARENA.x, WB_ARENA.y], w: 1400,
@@ -1297,6 +1337,7 @@ applyLocks();
 let nameCol = "#fff";
 function handle(m) {
   if (sea.handle(m)) return; // v50 sea / island / You messages
+  if (heaven.handle(m)) return; // v53 Heaven
   if (quests.handle(m)) return; // v50 quests
   switch (m.t) {
     case "welcome":
@@ -1378,7 +1419,7 @@ function handle(m) {
       me.speedScale = Math.min(2.5, 1 + statUpgradePower("speed") * 0.02)
         * (stats.power?.permanent?.includes("godComplex") ? 2 : 1)
         * ((Number(stats.power?.theOneUntil) || 0) > Date.now() ? 3 : 1);
-      powerShop.setState({ ...stats.power, points: m.points, eliteKeys: stats.power?.eliteKeys, eliteCubes: stats.power?.eliteCubes, ascendantSeals: m.ascendantSeals ?? stats.power?.ascendantSeals, tokens: m.tokens ?? stats.power?.tokens, packMarkupPct:m.packMarkupPct||0, shopMarkupPct:m.shopMarkupPct||0 });
+      powerShop.setState({ ...stats.power, points: m.points, level: m.level, eliteKeys: stats.power?.eliteKeys, eliteCubes: stats.power?.eliteCubes, ascendantSeals: m.ascendantSeals ?? stats.power?.ascendantSeals, tokens: m.tokens ?? stats.power?.tokens, packMarkupPct:m.packMarkupPct||0, shopMarkupPct:m.shopMarkupPct||0 });
       tokenInventory = { tokens: stats.power?.tokens || m.tokens || {green:0,purple:0,red:0}, swords: stats.power?.swords || {}, tokenAbilities: stats.power?.tokenAbilities || [], tokenBindings: stats.power?.tokenBindings || {}, permanent: stats.power?.permanent || [], theOneUsedDay:stats.power?.theOneUsedDay||"", theOneUntil:stats.power?.theOneUntil||0 };
       if (tokenCaveOpen) renderTokenShop();
       updateHud(); shop.setPoints(m.points); applyLocks();
@@ -1425,6 +1466,7 @@ function handle(m) {
       break;
     }
     case "packRoll": powerShop.showPackRoll(m.pack, m.reward, !!m.premium); break;
+    case "reborn": audio.sfx("victory", { vol: 0.9 }); break;
     case "powerResult": if (tokenCaveOpen) { $("tokenMessage").textContent=m.message||""; } else if (powerShop.isOpen() || powerShop.isTraderOpen()) powerShop.showResult(!!m.ok, m.message); else { const toast = $("toast"); toast.textContent = m.message || (m.ok ? "Done." : "That action could not be completed."); toast.hidden = false; clearTimeout(handle.tt); handle.tt = setTimeout(() => { toast.hidden = true; }, 5200); } break;
     case "error": banner(m.m); break;
   }
@@ -1516,10 +1558,13 @@ function onSnapshot(m) {
   crownInfo = Array.isArray(m.crown) ? { id: m.crown[0], name: m.crown[1], lockMs: Number(m.crown[2]) || 0 } : null;
   cubeDrops = Array.isArray(m.cubeDrops) ? m.cubeDrops : [];
   wbArenaOn = !!m.megaBossActive;
+  syncMegaBossArena(wbArenaOn); // clears the trees and rocks inside the ring (the server already has) and puts them back after
+  me.disableArenaLocks = wbArenaOn; me.wbArenaActive = wbArenaOn && !me.dead;
   if (!globalTrader && powerShop.isTraderOpen()) powerShop.closeTrader();
 
   admin.onSnapshot(m);
   sea.onSnapshot(m, me);
+  heaven.onSnapshot(m);
   // reconcile my own player
   const ox = me.x, oy = me.y;
   me.x = m.me[0]; me.y = m.me[1];
@@ -1527,8 +1572,10 @@ function onSnapshot(m) {
   me.hp = Math.min(m.me[2], me.maxHp);
   me.pvpSpawnProtectedMs = Math.max(0, Number(m.me[10]) || 0);
   me.npcSpawnSafe = !!m.me[11];
-  const previousArenaLock = me.arenaLock;
+  const previousArenaLock = me.arenaLock, previousWbLock = !!me.wbLock;
   me.arenaLock = m.me[8] || null;
+  me.wbLock = !!m.me[14];
+  if (!previousWbLock && me.wbLock) wbSealedToast();
   me.activeEliteLairs = new Set(Array.isArray(m.activeLairs) ? m.activeLairs : []);
   if (!previousArenaLock && me.arenaLock) {
     const lair = ELITE_LAIRS.find((item) => item.id === me.arenaLock);
@@ -1582,8 +1629,9 @@ function onSnapshot(m) {
     for (const ev of m.ev) {
       eventSound(ev); // v50 sound
       if (sea.onEvent(ev, m.st)) continue; // v50 sea / You events
+      if (heaven.onEvent(ev)) continue; // v53 axe strike, boomerang throw
       const k = ev[0], id = ev[1];
-      if (k === EV_HIT) { hitAt.set(id, m.st); effects.push({ k, id, dmg: ev[2], t0: m.st }); }
+      if (k === EV_HIT) { hitAt.set(id, m.st); effects.push({ k, id, dmg: ev[2], t0: m.st, flag: ev[3] || 0 }); }
       else if (k === EV_WIND) effects.push({ k, id, t0: m.st, which: ev[2], fx: ev[3], fy: ev[4], range: ev[5], angle: ev[6] });
       else if (k === EV_WIND_CANCEL) {
         for (let i = effects.length - 1; i >= 0; i--) {
@@ -1606,7 +1654,7 @@ function onSnapshot(m) {
       else if (k === EV_PARRY) effects.push({ k, id, t0: m.st, x: ev[2], y: ev[3], duration: ev[4] });
       else if (k === EV_SANCTUARY) effects.push({ k, id, t0: m.st, x: ev[2], y: ev[3], radius: ev[4], duration: ev[5] });
       else if (k === EV_HEAL) effects.push({ k, id, t0: m.st, x: ev[2], y: ev[3], amount: ev[4] });
-      else if (k === EV_ELITE_CAST) effects.push({ k, id, t0: m.st, type: ev[2], x: ev[3], y: ev[4], tx: ev[5], ty: ev[6], radius: ev[7], duration: ev[8], phase: ev[9] || 1, points: ev[10] || [] });
+      else if (k === EV_ELITE_CAST) effects.push({ k, id, t0: m.st, type: ev[2], x: ev[3], y: ev[4], tx: ev[5], ty: ev[6], radius: ev[7], duration: ev[8], phase: ev[9] || 1, points: ev[10] || [], move: ev[11] || "" });
       else if (k === EV_ELITE_IMPACT) effects.push({ k, id, t0: m.st, type: ev[2], x: ev[3], y: ev[4], radius: ev[5], phase: ev[6] || 1 });
       else if (k === EV_ELITE_PHASE) {
         const actor = remote.get(id); if (actor) actor.phase = ev[2] || 2;
@@ -1623,7 +1671,7 @@ function onSnapshot(m) {
       else if (k === 32) effects.push({k:32,id:ev[2],caster:id,t0:m.st,x:ev[3],y:ev[4]});
       else if (k === 34) { shakeUntil=performance.now()+1000; effects.push({k:34,id,t0:m.st,x:ev[2],y:ev[3],duration:ev[4]}); }
       else if (k === 35) effects.push({k:35,id,t0:m.st,x:ev[2],y:ev[3]});
-      else if (k === 36) { const toast=$("toast"); toast.textContent="🗡 The Sword of Life has bound an NPC to your service."; toast.hidden=false; clearTimeout(handle.tt); handle.tt=setTimeout(()=>toast.hidden=true,3200); }
+      else if (k === 36) { const toast=$("toast"); toast.textContent=`🗡 The ${lifeDeathName(stats?.power, "life")} has bound an NPC to your service.`; toast.hidden=false; clearTimeout(handle.tt); handle.tt=setTimeout(()=>toast.hidden=true,3200); }
       else if (k === 37) effects.push({k:37,id:ev[2],caster:id,t0:m.st,x:ev[3],y:ev[4]});
       else effects.push({ k, id, t0: m.st, x: ev[2], y: ev[3], fx: ev[4], fy: ev[5], len: ev[6], range: ev[7] });
     }
@@ -1639,20 +1687,21 @@ function samplePos(e, rt) { return samplePosition(e.buf, rt); }
 function statUpgradePower(id) {
   const upgrades = stats?.power?.upgrades || {};
   const skillLevels = stats?.power?.skillLevels || {};
-  const level = Math.max(0, Math.min(6, Math.floor(Number(upgrades[id]) || 0)));
+  const level = Math.max(0, Math.min(10, Math.floor(Number(upgrades[id]) || 0)));
   const skill = Math.max(0, Math.floor(Number(skillLevels[id]) || 0));
-  const units = Math.min(Number.MAX_SAFE_INTEGER, ([0, 1, 2, 4, 8, 16, 40][level] || 0) + skill);
+  const units = Math.min(Number.MAX_SAFE_INTEGER, ([0, 1, 2, 4, 8, 16, 40, ...EXTRA_MAIN_UNITS][level] || 0) + skill); // v52: rebirth levels 7-10
   return id === "range" || id === "speed" ? Math.min(65, units) : units;
 }
 function weaponCooldownMs(isSwing) {
   const units = statUpgradePower("cooldown");
+  if (weaponOf(stats?.power) === "axe") return Math.max(100, Math.round((isSwing ? E_COOLDOWN_MS : Q_COOLDOWN_MS) / (1 + units * AXE.cooldownUpgrades * 0.1) * AXE.cooldown)); // v53
   return Math.max(100, Math.round((isSwing ? E_COOLDOWN_MS : Q_COOLDOWN_MS) / (1 + units * 0.1)));
 }
 function simStep() {
   me.px = me.x; me.py = me.y;
   if (tour.active) { wantAtk = 0; return; } // hold still during the tutorial
   if (performance.now() < crownWatchUntil) { wantAtk = 0; return; } // the Crown ceremony freezes everyone, exactly like the server
-  if (!ready || me.statePending || shop.isOpen() || powerShop.isOpen() || powerShop.isTraderOpen() || social.isOpen() || sea.isOpen() || quests.isOpen()) { wantAtk = 0; return; }
+  if (!ready || me.statePending || shop.isOpen() || powerShop.isOpen() || powerShop.isTraderOpen() || social.isOpen() || sea.isOpen() || heaven.isOpen() || quests.isOpen()) { wantAtk = 0; return; }
   if (me.dead && !world.seaOpen) { wantAtk = 0; return; } // before the v50 release a downed player just waits
   if (me.dead) { // v50: a downed player is a ghost that can drift around (predicted with the same movement code)
     wantAtk = 0;
@@ -1677,9 +1726,10 @@ function simStep() {
   if (!dx && !dy && !atk && !aimChanged) return;
   seq++;
   me.fx = aimX; me.fy = aimY;
-  const oldArenaLock = me.arenaLock;
+  const oldArenaLock = me.arenaLock, oldWbLock = !!me.wbLock;
   const adminOn = admin.active || !!sea.aboard; // aboard a ship the server moves you (no local prediction)
   if (!adminOn) moveStep(world, me, dx, dy);
+  if (!oldWbLock && me.wbLock) wbSealedToast();
   if (!oldArenaLock && me.arenaLock) {
     const lair = ELITE_LAIRS.find((item) => item.id === me.arenaLock);
     const toast = $("toast");
@@ -1739,6 +1789,7 @@ const solid = (tx, ty, t) => tx >= 0 && ty >= 0 && tx < MAP_W && ty < MAP_H && t
 function drawGround(tx, ty, target = ctx) {
   const g = target;
   const i = ty * MAP_W + tx, t = tiles[i], v = variant[i];
+  if (t >= T.CLOUD && heaven.drawGroundTile(g, tiles, tx, ty, t, v)) return; // v53 Heaven tiles
   if (t >= T.WATER && sea.drawGroundTile(g, tiles, tx, ty, t, v)) return; // v50 sea tiles
   const x = tx * TILE, y = ty * TILE, s = TILE + 1; // +1 hides hairline seams between tiles
   if (t >= T.CAVE_FLOOR && caveUi.drawCaveTile(g, t, v, x, y, tx, ty)) return; // v50: region-tinted Caverns
@@ -1784,7 +1835,7 @@ function drawGround(tx, ty, target = ctx) {
     const power = t === T.POWER_HUB || t === T.POWER_DOOR;
     const trading = t === T.TRADE_HUB || t === T.TRADE_DOOR;
     const door = t === T.SHOP_DOOR || t === T.POWER_DOOR || t === T.TRADE_DOOR;
-    const building = trading ? TRADE_HUB : power ? POWER_HUB : SHOP;
+    const building = tx >= CAVE_BLOCK_END ? HEAVEN_SHOPS[trading ? "trade" : power ? "power" : "clap"] : trading ? TRADE_HUB : power ? POWER_HUB : SHOP; // v53: Heaven has its own three
     const front = ty === building.y0 + building.h - 1;
     const wall = trading ? "#f0dfcc" : power ? "#c7e7e9" : "#eadfc0";
     const trim = trading ? "#b87943" : power ? "#287f98" : "#b5523b";
@@ -2542,6 +2593,7 @@ function drawEffects(st, rt, rx, ry) {
       const colors = { crusher: "#ff5948", stormcaller: "#c18aff", duelist: "#ffd27a", afterimage: "#73f4ff", earthshatter: "#d6a16a", worldbreaker: "#ffcf57" };
       const color = colors[f.type] || "#ffffff";
       ctx.save(); ctx.globalAlpha = 0.2 + 0.65 * t; ctx.strokeStyle = color; ctx.fillStyle = `${color}22`; ctx.lineWidth = 4;
+      if (f.type === "shapes") { drawShapeTelegraph(f, t, age); ctx.restore(); continue; }
       if (f.type === "worldbreaker") {
         ctx.lineWidth = 7; ctx.setLineDash([13, 9]);
         const points = f.points?.length ? f.points : [{ x: f.tx, y: f.ty }];
@@ -2613,10 +2665,13 @@ function drawEffects(st, rt, rx, ry) {
       const e = f.id === me.id ? null : remote.get(f.id);
       if (f.id !== me.id && !e) continue;
       const [px, py] = where(f.id, 0, 0);
-      ctx.font = "bold 16px Outfit, system-ui, sans-serif"; ctx.textAlign = "center";
-      ctx.lineWidth = 3; ctx.strokeStyle = `rgba(0,0,0,${1 - t})`; ctx.fillStyle = `rgba(255,107,91,${1 - t * t})`;
-      const ty = py - 52 - 26 * t;
-      ctx.strokeText(`-${f.dmg}`, px, ty); ctx.fillText(`-${f.dmg}`, px, ty);
+      // v52: a critical hit is bigger and gold, a dodge is blue
+      const num = Math.round(Number(f.dmg) * 10) / 10, label = f.flag === 1 ? `CRIT -${num}` : f.flag === 2 ? `DODGE -${num}` : `-${num}`;
+      ctx.font = f.flag === 1 ? "900 22px Outfit, system-ui, sans-serif" : "bold 16px Outfit, system-ui, sans-serif"; ctx.textAlign = "center";
+      ctx.lineWidth = 3; ctx.strokeStyle = `rgba(0,0,0,${1 - t})`;
+      ctx.fillStyle = f.flag === 1 ? `rgba(255,209,102,${1 - t * t})` : f.flag === 2 ? `rgba(120,200,255,${1 - t * t})` : `rgba(255,107,91,${1 - t * t})`;
+      const ty = py - 52 - 26 * t - (f.flag === 1 ? 8 : 0);
+      ctx.strokeText(label, px, ty); ctx.fillText(label, px, ty);
     }
   }
   // Token abilities (v50 visuals, see drawDomain and friends above).
@@ -2646,7 +2701,8 @@ function render(now, alpha) {
   const reallyInCave = insideTokenCave(me.x, me.y);
   const inCaveMap = tour.active && tour.stops[tour.i] ? !!tour.stops[tour.i].cave : reallyInCave; // a cave stop in the walkthrough shows the Caverns
   // v50: the camera stays on the island until the sea is revealed, then the whole sea is in bounds.
-  const mapBounds = inCaveMap ? (caveRevamped() ? CAVE_VIEW : CAVE_MAP) : world.seaOpen ? SEA : ISLAND; // the Caverns' view includes the Murk under them
+  const inHeavenView = !tour.active && insideHeaven(me.x, me.y); // v53: Heaven has its own camera bounds
+  const mapBounds = inHeavenView ? HEAVEN_VIEW : inCaveMap ? (caveRevamped() ? CAVE_VIEW : CAVE_MAP) : world.seaOpen ? SEA : ISLAND; // the Caverns' view includes the Murk under them
   const mapLeft = mapBounds.x0 * TILE, mapTop = mapBounds.y0 * TILE;
   const mapWidth = mapBounds.w * TILE, mapHeight = mapBounds.h * TILE;
   const mapRight = mapLeft + mapWidth, mapBottom = mapTop + mapHeight;
@@ -2698,6 +2754,7 @@ function render(now, alpha) {
   for (const d of activeDomains) { ctx.save(); ctx.fillStyle="rgba(105,70,190,.12)"; ctx.strokeStyle="rgba(190,155,255,.95)"; ctx.lineWidth=4; ctx.beginPath(); ctx.arc(d[0],d[1],d[2],0,Math.PI*2); ctx.fill(); ctx.stroke(); ctx.restore(); }
   drawEliteArenaDecorations(now, left, top, vw, vh);
   if (!inCaveMap || murkView) sea.drawDecor(ctx, now, left, top, vw, vh);
+  if (!inCaveMap && world.seaOpen) heaven.drawWorld(ctx, now, left, top, vw, vh);
 
   if (SHOP.x0 * TILE < left + vw + 100 && (SHOP.x0 + SHOP.w) * TILE > left - 100 && SHOP.y0 * TILE < top + vh + 60 && (SHOP.doorTy + 1) * TILE > top - 60) drawShopSign(now);
   if (POWER_HUB.x0 * TILE < left + vw + 100 && (POWER_HUB.x0 + POWER_HUB.w) * TILE > left - 100 && POWER_HUB.y0 * TILE < top + vh + 60 && (POWER_HUB.doorTy + 1) * TILE > top - 60) drawPowerSign(now);
@@ -2763,6 +2820,7 @@ function render(now, alpha) {
       const bobY = kind === "bob" ? ((now / 1000) % 2.2 < 0.9 ? Math.abs(Math.sin(((now / 1000) % 2.2) / 0.45 * Math.PI)) * 6 : 0) : 0;
       if (crownInfo && crownInfo.id && crownInfo.id === en.id) drawCrownMark(en.x, en.y - RADIUS - 34, now);
       drawPlayer(en.x, en.y - bobY, (en.e.level ? `Lv ${en.e.level} ` : "") + en.e.name, en.e.hue, en.e.hp, en.e.maxHp, false, en.fx, en.fy, flashOf(en.id, rt), en.e.look, now, theOneIds.has(en.id)?"theOne":kind, !!en.e.spawnProtected, en.e.phase || 1);
+      if (kind === "elite") heaven.drawBossDecor(ctx, en.x, en.y, en.e.name, now); // v53 horns, wings and halos
       if (adminHoverId && en.id === adminHoverId) {
         ctx.save(); ctx.strokeStyle = "#ffd86b"; ctx.lineWidth = 3; ctx.setLineDash([7, 5]); ctx.lineDashOffset = -now / 50;
         ctx.beginPath(); ctx.arc(en.x, en.y, adminPickRadius(kind) + 4, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
@@ -2794,6 +2852,7 @@ function render(now, alpha) {
 
   if (clockOffset !== null) drawEffects(st, rt, rx, ry);
   if (clockOffset !== null && seaDraw) { sea.drawShipLabels(ctx); sea.drawEffects(ctx, rt, now); }
+  if (!inCaveMap) heaven.drawTop(ctx, now);
 
   // Elite cubes dropped by defeated champions can be collected by walking over them.
   for (const drop of cubeDrops) {
@@ -2836,6 +2895,7 @@ function render(now, alpha) {
   const nearTrader = ready && !inAnyShop && !!globalTrader && Date.now() < globalTrader.expiresAt && Math.hypot(me.x - globalTrader.x, me.y - globalTrader.y) <= 125;
   $("enterTraderPrompt").hidden = !nearTrader;
   sea.updatePrompt(me, me.dead, !ready || inAnyShop || sea.isOpen() || tour.active);
+  if (ready && !tour.active && world.seaOpen) heaven.updateHud(inAnyShop ? null : me);
   sea.updateHud(me, now);
 }
 let nearShown = false, nearPowerShown = false, nearTradeShown = false;
@@ -2845,8 +2905,8 @@ const myName = () => user.displayName || String(user.email || "You").split("@")[
 let tokenTab = "green", tokenCaveOpen = false, keeperDialogueOpen = false, tokenBindCapture = null, tokenTargets = [], tokenTargetId = 0, tokenInventory = { tokens: { green: 0, purple: 0, red: 0 }, swords: {}, tokenAbilities: [], tokenBindings: {}, permanent: [], theOneUsedDay:"", theOneUntil:0 };
 const tokenItems = {
   green: [
-    ["swordOfLife","Sword of Life","1 green token","Stab ordinary NPC enemies to recruit them as temporary followers. They follow you and attack nearby hostile players. Elite enemies, Eldritch bosses and Apostles are immune. Only one exists server-wide; the newest buyer takes it from its previous owner."],
-    ["swordOfDeath","Sword of Death","1 green token","Player kills double the victim's respawn wait and make instant respawn cost 10×. Only one exists server-wide; the newest buyer takes it from its previous owner."],
+    ["swordOfLife",lifeDeathName(stats?.power,"life"),"1 green token","Stab ordinary NPC enemies to recruit them as temporary followers. They follow you and attack nearby hostile players. Elite enemies, Eldritch bosses and Apostles are immune. Only one exists server-wide; the newest buyer takes it from its previous owner."],
+    ["swordOfDeath",lifeDeathName(stats?.power,"death"),"1 green token","Player kills double the victim's respawn wait and make instant respawn cost 10×. Only one exists server-wide; the newest buyer takes it from its previous owner."],
   ],
   purple: [
     ["domainExpansion","Domain Expansion","2 purple tokens","A visible 360° domain. Players and ordinary NPC enemies inside have 3 seconds to escape before being killed. 10-minute cooldown; does not affect elites, Eldritch bosses or Apostles."],
@@ -2887,6 +2947,7 @@ function closeKeeperDialogue() { keeperDialogueOpen=false; const el=$("keeperDia
 let bobDialogueOpen = false;
 function openBobDialogue() {
   if (Math.hypot(me.x-BOB_NPC.x,me.y-BOB_NPC.y)>135) return;
+  if (bobState === "kid" && world.seaOpen) { heaven.talkToKid(); return; } // v53: the server says what he has to say (and he may sell weapons)
   bobDialogueOpen = true;
   const el=$("bobDialogue"); if (!el) return;
   $("bobDialogueTitle").textContent = bobState === "kid" ? "Bob's Kid" : "Bob";
@@ -2969,7 +3030,7 @@ window.addEventListener("keydown", (e) => {
   if (sea.isOpen()) { if (e.code === "Escape" || e.code === "KeyF") sea.closePanel(); return; }
   if (powerShop.actionForKey(e.code)) return; // a custom ability binding takes priority over the F door shortcut
   if (e.code === "KeyF" && sea.pressF()) return; // v50: docks, ships and island stalls
-  if (e.code === "KeyF") { if (Math.hypot(me.x-BOB_NPC.x,me.y-BOB_NPC.y)<=125) { openBobDialogue(); return; } const keeperX=CAVE_MAP.keeperX, keeperY=CAVE_MAP.keeperY; if (insideTokenCave(me.x,me.y) && Math.hypot(me.x-keeperX,me.y-keeperY)<=135) { openKeeperDialogue(); return; } const fountain = CITIES.some(c => Math.hypot(me.x - (c.x + 16) * TILE, me.y - (c.y + 16) * TILE) <= 3.5 * TILE); const lair = ELITE_LAIRS.find(l => Math.hypot(me.x - (l.x + .5) * TILE, me.y - (l.y + .5) * TILE) <= 9.5 * TILE); if (fountain) send({ t: "fountain" }); else if (lair) send({ t: "eliteSummon", id: lair.id }); else if (globalTrader && Date.now() < globalTrader.expiresAt && Math.hypot(me.x - globalTrader.x, me.y - globalTrader.y) <= 125) enterGlobalTrader(); else if (nearTradeHubDoor(me.x, me.y)) enterTradingPlaza(); else if (nearPowerHubDoor(me.x, me.y)) enterPowerPlaza(); else if (nearTokenCaveDoor(me.x, me.y)) { if (featureOpen("cave", "The Eldritch Caverns")) send({t:"tokenCave",on:true}); } else if (insideTokenCave(me.x,me.y)) send({t:"tokenCave",on:true}); else enterShop(); }
+  if (e.code === "KeyF") { if (world.seaOpen && heaven.pressF(me)) return; if (Math.hypot(me.x-BOB_NPC.x,me.y-BOB_NPC.y)<=125) { openBobDialogue(); return; } const keeperX=CAVE_MAP.keeperX, keeperY=CAVE_MAP.keeperY; if (insideTokenCave(me.x,me.y) && Math.hypot(me.x-keeperX,me.y-keeperY)<=135) { openKeeperDialogue(); return; } const fountain = CITIES.some(c => Math.hypot(me.x - (c.x + 16) * TILE, me.y - (c.y + 16) * TILE) <= 3.5 * TILE); const lair = ELITE_LAIRS.find(l => Math.hypot(me.x - (l.x + .5) * TILE, me.y - (l.y + .5) * TILE) <= 9.5 * TILE); if (fountain) send({ t: "fountain" }); else if (lair) send({ t: "eliteSummon", id: lair.id }); else if (globalTrader && Date.now() < globalTrader.expiresAt && Math.hypot(me.x - globalTrader.x, me.y - globalTrader.y) <= 125) enterGlobalTrader(); else if (nearTradeHubDoor(me.x, me.y)) enterTradingPlaza(); else if (nearPowerHubDoor(me.x, me.y)) enterPowerPlaza(); else if (nearTokenCaveDoor(me.x, me.y)) { if (featureOpen("cave", "The Eldritch Caverns")) send({t:"tokenCave",on:true}); } else if (insideTokenCave(me.x,me.y)) send({t:"tokenCave",on:true}); else enterShop(); }
    else if (e.code === "Escape" && document.getElementById("globalTrader") && !document.getElementById("globalTrader").hidden) powerShop.closeTrader();
    else if (e.code === "Escape" && powerShop.isOpen()) powerShop.close();
   else if (e.code === "Escape" && shop.isOpen() && $("linkModal").hidden) shop.closeShop();

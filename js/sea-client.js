@@ -6,33 +6,51 @@
 // ============================================================================
 import {
   TILE, T, MAP_W, SEA, ISLAND, DOCKS, ALL_DOCKS, SEA_ISLANDS, MOORINGS, NULL_ARENA, HARBOR_RADIUS,
-  nearDock, nearMooringStand, nearStall, DOCK_RANGE, SHIP_BOARD_RANGE,
+  nearDock, nearMooringStand, nearStall, DOCK_RANGE, SHIP_BOARD_RANGE, CAVE_BLOCK_END,
 } from "./shared/world.js";
 import { samplePosition } from "./shared/interpolation.js";
-import { packRollOffset } from "./shared/pack-roll.js";
+import * as wheels from "./fortune-wheel.js";
 import { FISH, FISH_TIERS, fishOdds, ROD_COOLDOWN_MS, FISH_BOOK_REWARDS, FISH_BOOK_COMPLETE, EXOTIC_FISH, EXOTIC_TIER, EXOTIC_REWARD, EXOTIC_COLLECTION, CATCH_FIGHT } from "./shared/fish.js";
 // v50 Exotic fish show up as tier 6 (one above Mythical) on the chart, in labels and in the leap effect.
 const EXO_FISH = EXOTIC_FISH.map((f) => ({ ...f, tier: FISH_TIERS.length }));
 const tierOf = (t) => t === FISH_TIERS.length ? EXOTIC_TIER : FISH_TIERS[t];
 import { QUEST_COUNT as QUEST_TOTAL } from "./shared/quests.js";
+import { FLAG_PALETTE, FLAG_W, FLAG_H, SEA_PACKS, SEA_ABILITIES, SEA_PACK_COST, SEA_RARITY_WEIGHTS } from "./shared/rebirth-data.js";
+const SEA_ABILITY_IDS = Object.keys(SEA_ABILITIES);
+// Painted flags (rebirth 1+): drawn once into a tiny canvas and reused.
+const flagCache = new Map();
+function flagCanvas(art) {
+  let c = flagCache.get(art);
+  if (c) return c;
+  if (typeof document === "undefined") return null;
+  c = document.createElement("canvas"); c.width = FLAG_W; c.height = FLAG_H;
+  const g = c.getContext("2d");
+  for (let i = 0; i < FLAG_W * FLAG_H; i++) { g.fillStyle = FLAG_PALETTE[parseInt(art[i], 16)] || "#fff"; g.fillRect(i % FLAG_W, Math.floor(i / FLAG_W), 1, 1); }
+  if (flagCache.size > 60) flagCache.clear();
+  flagCache.set(art, c);
+  return c;
+}
+export { flagCanvas };
 import { CHEST_TIERS, CHEST_TIER_IDS, SHIP_UPGRADES, SHIP_UPGRADE_COST, SHIP_COSMETICS, MAP_FRAGMENTS_NEEDED, GRAND_TREASURE } from "./shared/treasure-data.js";
 
 // Same order as the server's SHIP_TYPE_LIST / SHIP_ROLES.
-export const SHIP_TYPE_LIST = ["fisher", "transport", "stone", "fishermans", "pirate", "defence", "luxury", "cruise", "marine", "royal", "ghost", "kraken", "blackbeard"]; // blackbeard: the sea boss (index 12)
+export const SHIP_TYPE_LIST = ["fisher", "transport", "stone", "fishermans", "pirate", "defence", "luxury", "cruise", "marine", "royal", "ghost", "kraken", "ironclad", "leviathan", "blackbeard"]; // blackbeard (the sea boss) is always last
 export const SHIP_ROLES = ["captain", "attacker", "fisher", "paddler", "passenger"];
 export const SHIPS = {
   fisher:     { name: "Basic Fisher Boat", rarity: "common", hp: 100, speed: 104, len: 52, beam: 24, hull: "#8a5a32", deck: "#c79558", trim: "#f2e6cf", sail: "#f4efe2", fishing: 1, slots: ["captain"], blurb: "Fishing rod. Weakest hull. Captain only." },
   transport:  { name: "Transport Ship", rarity: "common", hp: 150, speed: 95, len: 66, beam: 30, hull: "#2f6f74", deck: "#a7c9b8", trim: "#e3f2ec", sail: "#e9f4ef", slots: ["captain", "passenger", "passenger"], blurb: "No items. Captain + 2 passengers." },
   stone:      { name: "Stone Ship", rarity: "common", hp: 200, speed: 81, len: 56, beam: 28, hull: "#6d7178", deck: "#9ea3aa", trim: "#c9ccd1", sail: "#d7d2c6", slots: ["captain"], blurb: "No items. Double the fisher's hull, but tubby and slow. Captain only." },
-  fishermans: { name: "Fisherman's Ship", rarity: "rare", hp: 200, speed: 178, len: 64, beam: 26, hull: "#1f5aa6", deck: "#dbe8f6", trim: "#ffffff", sail: "#ffffff", fishing: 1.2, slots: ["captain", "fisher"], blurb: "The fastest common/rare. Two rods: the captain and a fisher." },
-  pirate:     { name: "Pirate Ship", rarity: "rare", hp: 150, speed: 154, len: 76, beam: 32, hull: "#2a2220", deck: "#6b4a32", trim: "#c8a26a", sail: "#1b1b1b", cannon: 25, slots: ["captain", "attacker", "attacker"], blurb: "Cannons (25). Captain + 2 attackers. Quite fast." },
-  defence:    { name: "Defence Boat", rarity: "rare", hp: 400, speed: 113, len: 80, beam: 38, hull: "#4b5563", deck: "#8b95a3", trim: "#d1d5db", sail: "#cbd5e1", ram: true, slots: ["captain", "passenger", "passenger", "passenger", "passenger"], blurb: "Bow ram saws ships in half. 5 aboard. Tough, but its wide hull is slower." },
-  luxury:     { name: "Luxury Fisherboat", rarity: "legendary", hp: 700, speed: 136, len: 92, beam: 38, hull: "#f5f1e6", deck: "#d8b46a", trim: "#c99a2e", sail: "#fffaf0", fishing: 1.5, slots: ["captain", "fisher", "fisher", "fisher", "fisher"], blurb: "Captain + 4 fishers. Very strong hull. 1.5x catches." },
+  fishermans: { name: "Fisherman's Ship", rarity: "rare", hp: 200, speed: 178, len: 64, beam: 26, hull: "#1f5aa6", deck: "#dbe8f6", trim: "#ffffff", sail: "#ffffff", fishing: 1.2, paddle: true, slots: ["captain", "fisher", "paddler"], blurb: "The fastest common/rare. Two rods: the captain and a fisher. Plus a paddler." },
+  pirate:     { name: "Pirate Ship", rarity: "rare", hp: 150, speed: 154, len: 76, beam: 32, hull: "#2a2220", deck: "#6b4a32", trim: "#c8a26a", sail: "#1b1b1b", cannon: 25, paddle: true, slots: ["captain", "attacker", "attacker", "paddler"], blurb: "Cannons (25). Captain + 2 attackers. Quite fast. Plus a paddler." },
+  defence:    { name: "Defence Boat", rarity: "rare", hp: 400, speed: 113, len: 80, beam: 38, hull: "#4b5563", deck: "#8b95a3", trim: "#d1d5db", sail: "#cbd5e1", ram: true, paddle: true, slots: ["captain", "passenger", "passenger", "passenger", "passenger", "paddler"], blurb: "Bow ram saws ships in half. 5 aboard. Tough, but its wide hull is slower. Plus a paddler." },
+  luxury:     { name: "Luxury Fisherboat", rarity: "legendary", hp: 700, speed: 136, len: 92, beam: 38, hull: "#f5f1e6", deck: "#d8b46a", trim: "#c99a2e", sail: "#fffaf0", fishing: 1.5, paddle: true, slots: ["captain", "fisher", "fisher", "fisher", "fisher", "paddler"], blurb: "Captain + 4 fishers. Very strong hull. 1.5x catches. Plus a paddler." },
   cruise:     { name: "Pirate Cruise", rarity: "legendary", hp: 500, speed: 101, len: 110, beam: 44, hull: "#5a1717", deck: "#8b5a3c", trim: "#e0b35a", sail: "#2a0f0f", cannon: 45, paddle: true, slots: ["captain", "attacker", "attacker", "attacker", "attacker", "paddler", "paddler", "paddler", "paddler"], blurb: "Cannons (45). 4 attackers + 4 paddlers: row with SPACE for up to 1.5x." },
-  marine:     { name: "Marine Voyage", rarity: "legendary", hp: 900, speed: 135, len: 110, beam: 46, hull: "#1b2c4f", deck: "#7d8ca8", trim: "#e5e9f2", sail: "#e8edf6", cannon: 45, ram: true, slots: ["captain", "attacker", "attacker", "passenger", "passenger", "passenger", "passenger", "passenger", "passenger"], blurb: "Ram + cannons (45). 9 aboard. One of the toughest." },
+  marine:     { name: "Marine Voyage", rarity: "legendary", hp: 900, speed: 135, len: 110, beam: 46, hull: "#1b2c4f", deck: "#7d8ca8", trim: "#e5e9f2", sail: "#e8edf6", cannon: 45, ram: true, paddle: true, slots: ["captain", "attacker", "attacker", "passenger", "passenger", "passenger", "passenger", "passenger", "passenger", "paddler", "paddler"], blurb: "Ram + cannons (45). 9 aboard. One of the toughest. Plus 2 paddlers." },
   royal:      { name: "Royal Voyage", rarity: "mythical", hp: 1500, speed: 214, len: 124, beam: 50, hull: "#3b1a5a", deck: "#d6b25e", trim: "#ffe08a", sail: "#7b3fb0", cannon: 160, fishing: 2, paddle: true, slots: ["captain", "fisher", "fisher", "paddler", "paddler", "attacker", "attacker"], blurb: "Best all-rounder. Mythical cannons (160), 2× catch, 1,500 hull; paddle up to 257. Bow thrusters: quick to full speed and nimble for its size." },
-  ghost:      { name: "Ghost Ship", rarity: "chest", hp: 300, speed: 277, len: 128, beam: 48, hull: "#9fd8d0", deck: "#d8f4ef", trim: "#e9fffb", sail: "#e6fffb", fishing: 1.3, ghost: true, slots: ["captain", "passenger", "passenger"], blurb: "Chest-only. Fastest hull on the sea (277; long and slim), but only 300 hull, no cannons, 3 crew. Raiders barely notice it." },
-  kraken:     { name: "Kraken Hull", rarity: "chest", hp: 1800, speed: 125, len: 132, beam: 50, hull: "#1d4a3c", deck: "#4f7f63", trim: "#7dffb8", sail: "#0f2e25", cannon: 45, ram: true, slots: ["captain", "attacker", "attacker", "passenger", "passenger", "passenger"], blurb: "Chest-only. Toughest hull on the sea (1,800) with a tentacle ram, but slow, light cannons (45), no rod." },
+  ghost:      { name: "Ghost Ship", rarity: "chest", hp: 300, speed: 277, len: 128, beam: 48, hull: "#9fd8d0", deck: "#d8f4ef", trim: "#e9fffb", sail: "#e6fffb", fishing: 1.3, ghost: true, paddle: true, slots: ["captain", "passenger", "paddler"], blurb: "Chest-only. Fastest hull on the sea (277; long and slim), but only 300 hull, no cannons, 3 crew. Raiders barely notice it. Plus a paddler." },
+  kraken:     { name: "Kraken Hull", rarity: "chest", hp: 1800, speed: 125, len: 132, beam: 50, hull: "#1d4a3c", deck: "#4f7f63", trim: "#7dffb8", sail: "#0f2e25", cannon: 45, ram: true, paddle: true, slots: ["captain", "attacker", "attacker", "passenger", "passenger", "paddler"], blurb: "Chest-only. Toughest hull on the sea (1,800) with a tentacle ram, but slow, light cannons (45), no rod. Plus a paddler." },
+  ironclad:   { name: "Ironclad Ram", rarity: "mythical", hp: 2600, speed: 185, len: 84, beam: 34, hull: "#2b2f36", deck: "#5d636e", trim: "#d9a441", sail: "#8a1c1c", cannon: 90, fishing: 1.5, ram: true, slots: ["captain"], blurb: "One player only. The toughest hull on the sea, a bow ram, a cannon and a rod, and quick for its size." },
+  leviathan:  { name: "Celestial Leviathan", rarity: "exotic", hp: 2000, speed: 200, len: 120, beam: 46, hull: "#0f3d4a", deck: "#39f0d8", trim: "#fff3b0", sail: "#132a5c", cannon: 210, fishing: 2.2, paddle: true, flexSeats: true, slots: ["captain", "any", "any", "any", "any"], blurb: "Exotic. Five aboard and every seat can be any role. The hardest-hitting cannons on the sea, and 0.2% of hooks are an Exotic fish." },
   blackbeard: { name: "Blackbeard's Ship", rarity: "boss", hp: 90000, speed: 187, len: 150, beam: 56, hull: "#151214", deck: "#3a2a1f", trim: "#b3261e", sail: "#0b0b0d", cannon: 140, slots: [], blurb: "The sea boss." },
 };
 // Same as the server's shipItems(): what your E / Q / R buttons become aboard, by role.
@@ -51,7 +69,10 @@ export function shipItems(type, role) {
   if (role === "paddler") return def.paddle ? ["paddle"] : [];
   return [];
 }
-const RARITY_COLOR = { common: "#c9d2dc", rare: "#5fb4ff", legendary: "#ffb547", mythical: "#d27bff", chest: "#7dffb8" };
+const RARITY_COLOR = { common: "#c9d2dc", rare: "#5fb4ff", legendary: "#ffb547", mythical: "#d27bff", chest: "#7dffb8", exotic: "#39f0d8" };
+// v51 (same numbers as the server): fish a hold carries at once, and the sailing / docking / unloading fees
+const HOLD_FISH_MAX = { common: 5, rare: 10, legendary: 15, chest: 15, mythical: 25, exotic: 30 };
+const SAIL_COST = 500, DOCK_COST = 1000, UNLOAD_COST = 500, REPAIR_PTS_PER_HP = 5;
 const NPC_LABEL = ["", "#cfe9ff", "#a9c8ff", "#ff8b7a", "#ff4d4d", "#9fe0c8", "#7dffd8"]; // 4 = Blackbeard, 5 = Drowned Corsair, 6 = the Abyssal Maw
 const r2 = (v) => Math.round(v * 100) / 100;
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -82,6 +103,10 @@ const CSS = `
 .seaMsg{min-height:18px;color:#ffd98a;font-size:13px;margin-top:8px}
 .seaOdds{font-size:12px;color:#c3d6e4;display:flex;gap:6px;flex-wrap:wrap}.seaOdds span{padding:2px 7px;border-radius:999px;background:rgba(255,255,255,.07)}
 .seaLB{display:grid;grid-template-columns:1fr 1fr;gap:10px}.seaLB ol{margin:0;padding-left:20px}.seaLB li{margin:2px 0}
+.seaPackGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:9px;margin:8px 0}
+.seaPackCard{border:1px solid rgba(255,180,71,.35);border-radius:12px;padding:9px;background:rgba(255,140,40,.06);display:flex;flex-direction:column;gap:6px}
+.seaPackCard h3{margin:0 0 2px}.seaAbRow{display:grid;grid-template-columns:22px 1fr auto;gap:6px;align-items:start;font-size:12px}
+.seaAbRow small{color:#a9bfd0}.seaAbRow em{font-style:normal;color:#ffd98a;font-weight:700}
 .seaHolders{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:6px}.seaHolders div{padding:7px 9px;border-radius:9px;background:rgba(255,255,255,.05)}
 #seaHud{position:fixed;left:50%;bottom:118px;transform:translateX(-50%);z-index:30;pointer-events:none;display:flex;flex-direction:column;align-items:center;gap:6px}
 #seaHud[hidden]{display:none}
@@ -246,6 +271,9 @@ export function createSea(d) {
       case "packState": st.packState = m; if (st.panelKind === "packs") renderPacks(); return true;
       case "seaPackRoll": onPackRoll(m); return true;
       case "leaderboard": renderLeaderboard(m); return true;
+      case "seaPacks": st.seaPacks = m; if (st.panelKind === "reborn") renderReborn(); return true;
+      case "seaPackRoll2": st.seaPackGot = { pack: m.pack, got: m.got, at: performance.now() }; d.sfx?.(SEA_ABILITIES[m.got]?.rarity === "mythical" ? "roar" : "chest"); return true;
+      case "seaAbility": st.seaReadyAt = performance.now() + (Number(m.readyMs) || 0); return true;
       case "tokenChoice": showTokenChoice(m.count); return true;
       case "shopRefused": d.onShopRefused?.(m.shop); return true;
       case "chestOpened": showChest(m); return true;
@@ -256,6 +284,7 @@ export function createSea(d) {
   function onFish(m) {
     const say = { cast: "🎣 Line out… wait for the bite, then use your rod again.", bite: "❗ BITE! Use your rod now!", scare: "You reeled in too early and scared it off. Rod resting 5 s.",
       escape: "It got away. Rod resting 5 s.", slow: "Slow the ship down to fish.", harbor: "No fish in the harbour. Sail out a bit.",
+      full: `🐟 The hold is full (${m.max || ""} fish). Unload at a dock to fish again.`,
       cooldown: `🎣 Rod resting (${Math.ceil((m.ms || 0) / 1000)} s)` }[m.k];
     if (m.k === "fight") { // a Mythical or Exotic is on the line
       st.fight = { kind: m.kind, meter: Number(m.start) || CATCH_FIGHT.start, ms: Number(m.ms) || CATCH_FIGHT.ms, at: performance.now(), pull: 0, local: 0, began: performance.now() };
@@ -274,6 +303,7 @@ export function createSea(d) {
       d.toast(`${f.emoji} EXOTIC ${f.name}! +${fmt(m.pts)} pts · +${fmt(m.xp)} XP into the hold. Everyone at sea knows you've got it, so get it to a dock.`);
       return;
     }
+    if (m.k === "catch" && m.fish < 0) return; // v53: a heavenly catch (the Heaven page tells you about it)
     if (m.k === "catch") {
       if (st.fight) { st.fight = null; d.sfx?.("coin"); }
       const fish = FISH[m.fish] || FISH[0], tier = FISH_TIERS[fish.tier];
@@ -285,6 +315,8 @@ export function createSea(d) {
 
   // ------------------------------------------------------------------ snapshots
   function onSnapshot(m, me) {
+    // v51 waves (the same for everyone): [id, x, y, dirX, dirY, len, thick, speed, kind, travelLeft]
+    st.bigWaves = Array.isArray(m.waves) ? m.waves.map((w) => ({ id: w[0], x: w[1], y: w[2], dx: w[3], dy: w[4], len: w[5], thick: w[6], speed: w[7], kind: w[8], left: w[9], at: performance.now() })) : [];
     const wasOpen = st.open;
     st.open = !!m.sea; if (st.open !== wasOpen) d.setSeaOpen(st.open);
     st.combatMs = Math.max(0, Number(m.me?.[12]) || 0); st.combatAt = performance.now();
@@ -310,7 +342,8 @@ export function createSea(d) {
       if (lastB && Math.hypot(lastB.x - x, lastB.y - y) > 400) s.buf.length = 0;
       s.buf.push({ t: m.st, x, y, a }); if (s.buf.length > 8) s.buf.shift();
     }
-    if (m.shipMeta) for (const [id, meta] of Object.entries(m.shipMeta)) { const s = st.ships.get(Number(id)); if (s) s.meta = { name: meta[0], npc: !!meta[1], crew: meta[2] || [], open: !!meta[3], fish: meta[4] || 0, cos: { sail: meta[5] || null, flag: meta[6] || null, wake: meta[7] || null }, cursed: !!meta[8], shipName: typeof meta[9] === "string" ? meta[9] : null, bounty: Array.isArray(meta[10]) ? meta[10] : null, fishTier: Number.isInteger(meta[11]) ? meta[11] : null }; }
+    if (m.shipMeta) for (const [id, meta] of Object.entries(m.shipMeta)) { const s = st.ships.get(Number(id)); if (s) s.meta = { name: meta[0], npc: !!meta[1], crew: meta[2] || [], open: !!meta[3], fish: meta[4] || 0, cos: { sail: meta[5] || null, flag: meta[6] || null, wake: meta[7] || null }, cursed: !!meta[8], shipName: typeof meta[9] === "string" ? meta[9] : null, bounty: Array.isArray(meta[10]) ? meta[10] : null, fishTier: Number.isInteger(meta[11]) ? meta[11] : null };
+      if (s.meta && typeof meta[12] === "string") s.meta.cos.art = meta[12]; }
     for (const id of [...st.ships.keys()]) if (!seen.has(id)) st.ships.delete(id);
     st.you = Array.isArray(m.you) ? { id: m.you[0], hp: m.you[1], maxHp: m.you[2], phase: m.you[3], firewall: !!m.you[4], engaged: m.you[5], need: m.you[6] } : null;
     if (Array.isArray(m.packs)) st.packs = { at: performance.now(), points: m.packs.slice(0, 3), levels: m.packs.slice(3, 6) };
@@ -361,6 +394,8 @@ export function createSea(d) {
     else if (k === 71) { st.effects.push({ k, t0: stime, id: ev[1], type: ev[2], p: ev.slice(3) }); for (const f of st.effects) if (f.k === 70 && f.type === ev[2] && f.id === ev[1]) f.done = true; }
     else if (k === 72) st.effects.push({ k, t0: stime, x: ev[3], y: ev[4] });
     else if (k === 73) st.effects.push({ k, t0: stime, x: ev[2], y: ev[3] });
+    else if (k === 80) { st.effects.push({ k, t0: stime, x: ev[2], y: ev[3] }); if (ev[1] === st.aboard) { d.sfx?.("boom"); d.shake?.(400); } } // a wave hit a ship
+    else if (k === 83) { st.effects.push({ k, t0: stime, x: ev[3], y: ev[4], id: SEA_ABILITY_IDS[ev[2]] }); d.sfx?.("shield"); } // a captain used a sea ability
     else return false;
     return true;
   }
@@ -442,8 +477,9 @@ export function createSea(d) {
   function drawStall(ctx, isle, now) {
     if (!isle.stall) return;
     const [x0, y0, x1, y1] = isle.stall, x = x0 * TILE, y = y0 * TILE, w = (x1 - x0 + 1) * TILE, h = (y1 - y0 + 1) * TILE;
-    const packs = isle.id === "packs";
-    const a = packs ? "#7b3fb0" : "#1f5fa8", b = packs ? "#ffd166" : "#e6eef8";
+    if (isleLocked(isle)) return;
+    const packs = isle.id === "packs", reborn = isle.id === "reborn";
+    const a = packs ? "#7b3fb0" : reborn ? "#b3261e" : "#1f5fa8", b = packs ? "#ffd166" : reborn ? "#ffb347" : "#e6eef8";
     ctx.save();
     ctx.fillStyle = "rgba(0,0,0,.22)"; ctx.fillRect(x + 4, y + h - 4, w, 8);
     ctx.fillStyle = "#6b4423"; ctx.fillRect(x + 4, y + 10, 5, h - 6); ctx.fillRect(x + w - 9, y + 10, 5, h - 6);
@@ -453,8 +489,8 @@ export function createSea(d) {
     ctx.font = "900 13px Outfit,system-ui,sans-serif"; ctx.textAlign = "center";
     const bob = Math.sin(now / 700) * 2;
     ctx.fillStyle = "rgba(6,14,22,.82)"; ctx.fillRect(x + w / 2 - 70, y - 34 + bob, 140, 20);
-    ctx.fillStyle = b; ctx.fillText(packs ? "📦 PACK STALL" : "🏆 LEADERBOARDS", x + w / 2, y - 19 + bob);
-    ctx.fillStyle = packs ? "#ffe9a8" : "#ffffff"; ctx.font = "26px system-ui"; ctx.fillText(packs ? "🎟" : "📜", x + w / 2, y + h - 22);
+    ctx.fillStyle = b; ctx.fillText(packs ? "🎡 FORTUNE WHEELS" : reborn ? "🌊 SEA ABILITIES" : "🏆 LEADERBOARDS", x + w / 2, y - 19 + bob);
+    ctx.fillStyle = packs ? "#ffe9a8" : "#ffffff"; ctx.font = "26px system-ui"; ctx.fillText(packs ? "🎟" : reborn ? "🔥" : "📜", x + w / 2, y + h - 22);
     ctx.restore();
   }
   function drawDecor(ctx, now, left, top, vw, vh) {
@@ -471,11 +507,19 @@ export function createSea(d) {
     for (const isle of SEA_ISLANDS) {
       const cx = isle.cx * TILE, cy = isle.cy * TILE;
       if (!inView(cx, cy, 900)) continue;
+      const locked = isleLocked(isle);
+      if (locked) { // blacked out: you can see it's there (and bump into it) but not what's on it
+        ctx.save(); ctx.fillStyle = "#05070b";
+        ctx.beginPath(); ctx.arc(isle.cx * TILE, isle.cy * TILE, (isle.r + 1.6) * TILE, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = "rgba(255,120,60,.35)"; ctx.lineWidth = 3; ctx.setLineDash([10, 8]); ctx.stroke(); ctx.setLineDash([]);
+        ctx.restore();
+      }
+      const label = locked ? `🔒 ${isle.name} · rebirth ${isle.rebirth}` : isle.name;
       ctx.save(); ctx.textAlign = "center"; ctx.font = "900 18px Outfit,system-ui,sans-serif";
-      ctx.fillStyle = "rgba(4,14,24,.75)"; const w = ctx.measureText(isle.name).width + 24;
+      ctx.fillStyle = "rgba(4,14,24,.75)"; const w = ctx.measureText(label).width + 24;
       const ly = (isle.cy - isle.r - 2.5) * TILE;
       ctx.fillRect(cx - w / 2, ly - 22, w, 30);
-      ctx.fillStyle = isle.id === "null" ? "#7dffb8" : isle.id === "packs" ? "#ffd166" : "#bfe3ff"; ctx.fillText(isle.name, cx, ly);
+      ctx.fillStyle = locked ? "#9aa3ad" : isle.id === "null" ? "#7dffb8" : isle.id === "packs" ? "#ffd166" : isle.id === "reborn" ? "#ffb347" : "#bfe3ff"; ctx.fillText(label, cx, ly);
       ctx.restore();
       drawStall(ctx, isle, now);
     }
@@ -489,8 +533,11 @@ export function createSea(d) {
       const by = (fortune.cy - fortune.r - 6.5) * TILE + Math.sin(now / 900) * 4;
       ctx.textAlign = "center"; ctx.fillStyle = "rgba(40,16,64,.92)"; ctx.strokeStyle = "#ffd166"; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.roundRect(fx - 150, by - 46, 300, 56, 12); ctx.fill(); ctx.stroke();
-      ctx.font = "900 20px Outfit,system-ui,sans-serif"; ctx.fillStyle = "#ffe9a8"; ctx.fillText("📦 PACK STALL", fx, by - 20);
-      ctx.font = "700 12px Outfit,system-ui,sans-serif"; ctx.fillStyle = "#f3e6ff"; ctx.fillText("Up to 1,000 pts or 10 levels per slot · every 60 s / 120 s", fx, by - 2);
+      ctx.font = "900 20px Outfit,system-ui,sans-serif"; ctx.fillStyle = "#ffe9a8"; ctx.fillText("🎡 FORTUNE WHEELS", fx, by - 20);
+      ctx.font = "700 12px Outfit,system-ui,sans-serif"; ctx.fillStyle = "#f3e6ff"; ctx.fillText("Up to 1,000 pts a slot or ×10 your XP · spins every 15 s / 30 s", fx, by - 2);
+      // the two wheels themselves, either side of the sign, spinning with every round (the same spin as the stall)
+      wheels.drawWheel(ctx, "points", fx - 210, by - 18, 46, performance.now(), false);
+      wheels.drawWheel(ctx, "levels", fx + 210, by - 18, 46, performance.now(), false);
       // bunting from the stall to the pier
       ctx.strokeStyle = "rgba(255,255,255,.6)"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(fortune.stallX - 60, fortune.stallY - 50); ctx.quadraticCurveTo(fortune.stallX + 60, fortune.stallY - 20, fortune.standX, fortune.standY - 30); ctx.stroke();
       for (let i = 0; i < 9; i++) { const u = i / 8, bx = (1 - u) * (1 - u) * (fortune.stallX - 60) + 2 * (1 - u) * u * (fortune.stallX + 60) + u * u * fortune.standX, byy = (1 - u) * (1 - u) * (fortune.stallY - 50) + 2 * (1 - u) * u * (fortune.stallY - 20) + u * u * (fortune.standY - 30);
@@ -642,8 +689,11 @@ export function createSea(d) {
     ctx.closePath();
   }
   const SHIP_ART_SCALE = 1.15; // hulls are drawn a little larger than their collision circle so the crew fits on deck
-  function drawShipBody(ctx, type, x, y, a, now, { speed = 0, effort = 0, npc = 0, scale = 1, hp = 1, maxHp = 1, cos = null } = {}) {
-    const def = SHIPS[type] || SHIPS.fisher, len = def.len * scale * SHIP_ART_SCALE, beam = def.beam * scale * SHIP_ART_SCALE;
+  // v53: Heaven's own ships are the sea's ones in white and gold, with a halo over the mast
+  const HEAVENLY = { hull: "#f6f1e2", deck: "#fff6d8", trim: "#e0b84a", sail: "#ffffff" };
+  function drawShipBody(ctx, type, x, y, a, now, { speed = 0, effort = 0, npc = 0, scale = 1, hp = 1, maxHp = 1, cos = null, heaven = false } = {}) {
+    const def0 = SHIPS[type] || SHIPS.fisher, def = heaven ? { ...def0, ...HEAVENLY } : def0, len = def.len * scale * SHIP_ART_SCALE, beam = def.beam * scale * SHIP_ART_SCALE;
+    if (heaven) { ctx.save(); ctx.globalCompositeOperation = "lighter"; const g = ctx.createRadialGradient(x, y, 0, x, y, len * 0.8); g.addColorStop(0, "rgba(255,236,170,.35)"); g.addColorStop(1, "rgba(255,236,170,0)"); ctx.fillStyle = g; ctx.fillRect(x - len, y - len, len * 2, len * 2); ctx.restore(); }
     const sailCos = cos?.sail ? SHIP_COSMETICS[cos.sail] : null, flagCos = cos?.flag ? SHIP_COSMETICS[cos.flag] : null, wakeCos = cos?.wake ? SHIP_COSMETICS[cos.wake] : null;
     ctx.save(); ctx.translate(x, y); ctx.rotate(a);
     if (def.ghost) ctx.globalAlpha = 0.72 + Math.sin(now / 900) * 0.08; // the Ghost Ship drifts half-seen
@@ -668,7 +718,7 @@ export function createSea(d) {
     ctx.rotate(bob);
     // v50: rare ships are speedboats, legendary ships are small cruise ships / yachts, the rest keep their sails.
     const style = def.rarity === "rare" ? "speed" : def.rarity === "legendary" || def.rarity === "mythical" ? "yacht" : "sail"; // the Royal Voyage is a grand cruise liner
-    const hullCol = npc === 3 ? "#3a1414" : npc === 2 ? "#22385f" : npc === 1 ? "#4f6b4a" : def.hull;
+    const hullCol = heaven ? (npc === 3 ? "#f3e2c8" : npc === 2 ? "#e8eefc" : "#f6f1e2") : npc === 3 ? "#3a1414" : npc === 2 ? "#22385f" : npc === 1 ? "#4f6b4a" : def.hull;
     const accentA = sailCos ? sailCos.a : def.trim, accentB = sailCos ? sailCos.b : def.trim;
     if (style === "speed") drawSpeedboat(ctx, type, len, beam, hullCol, accentA, accentB, speed, now, npc, scale);
     else if (style === "yacht") drawYacht(ctx, type, len, beam, hullCol, accentA, accentB, now, npc, scale);
@@ -737,14 +787,24 @@ export function createSea(d) {
       }
       ctx.restore();
     }
-    // flag at the stern
+    // flag at the stern (a painted one, rebirth 1+, is a little banner of its own)
     const fw = Math.sin(now / 300) * 2;
+    const art = cos?.art && !npc ? flagCanvas(cos.art) : null;
+    if (art) {
+      const fwid = 26 * scale, fh = fwid * FLAG_H / FLAG_W, x0 = -len * 0.46 - fwid;
+      ctx.fillStyle = "#5a3a1f"; ctx.fillRect(-len * 0.46 - 1.5 * scale, -fh / 2 - 3 * scale + fw * 0.5, 2.5 * scale, fh + 6 * scale);
+      ctx.save(); ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(art, x0, -fh / 2 + fw * 0.5, fwid, fh);
+      ctx.strokeStyle = "rgba(0,0,0,.45)"; ctx.lineWidth = 1; ctx.strokeRect(x0, -fh / 2 + fw * 0.5, fwid, fh);
+      ctx.restore();
+    } else {
     ctx.fillStyle = npc === 3 || npc === 4 ? "#111" : npc === 2 ? "#2b59c3" : flagCos ? flagCos.a : RARITY_COLOR[def.rarity];
     const flagW = flagCos ? 1.6 : 1;
     ctx.beginPath(); ctx.moveTo(-len * 0.46, 0); ctx.lineTo(-len * 0.46 - 14 * flagW * scale, -5 * flagW + fw); ctx.lineTo(-len * 0.46 - 14 * flagW * scale, 5 * flagW + fw); ctx.closePath(); ctx.fill();
     if (flagCos) {
       ctx.fillStyle = flagCos.pattern === "rainbow" ? `hsl(${(now / 15) % 360} 85% 65%)` : flagCos.b;
       ctx.beginPath(); ctx.arc(-len * 0.46 - 9 * flagW * scale, fw, 2.6 * scale, 0, Math.PI * 2); ctx.fill();
+    }
     }
     // damage scorch
     const dmg = 1 - Math.max(0, Math.min(1, hp / Math.max(1, maxHp)));
@@ -763,7 +823,39 @@ export function createSea(d) {
       ctx.restore();
     }
   }
+  // v51: a wave is a band of foam rolling one way across the sea. Brighter crest on the front edge, chevrons
+  // showing which way it's going, and a faint shadow ahead so you can see it coming.
+  const WAVE_TINT = ["rgba(200,240,255,", "rgba(120,215,255,", "rgba(70,150,235,"];
+  function drawBigWaves(ctx) {
+    if (!st.bigWaves?.length) return;
+    const t = performance.now();
+    for (const w of st.bigWaves) {
+      const moved = Math.min(w.left, w.speed * (t - w.at) / 1000);
+      const x = w.x + w.dx * moved, y = w.y + w.dy * moved, a = Math.atan2(w.dy, w.dx), tint = WAVE_TINT[w.kind] || WAVE_TINT[0];
+      const fade = Math.min(1, (w.left - moved) / 300);
+      ctx.save(); ctx.translate(x, y); ctx.rotate(a); ctx.globalAlpha = Math.max(0, fade);
+      const L = w.len / 2, H = w.thick / 2;
+      // shadow ahead
+      const ahead = ctx.createLinearGradient(H, 0, H + 110, 0); ahead.addColorStop(0, tint + ".16)"); ahead.addColorStop(1, tint + "0)");
+      ctx.fillStyle = ahead; ctx.beginPath(); ctx.moveTo(H, -L); ctx.lineTo(H + 110, -L + 60); ctx.lineTo(H + 110, L - 60); ctx.lineTo(H, L); ctx.closePath(); ctx.fill();
+      // the body: dark trough at the back, foam at the front
+      const body = ctx.createLinearGradient(-H, 0, H, 0); body.addColorStop(0, tint + ".15)"); body.addColorStop(0.6, tint + ".55)"); body.addColorStop(1, "rgba(255,255,255,.9)");
+      ctx.fillStyle = body;
+      ctx.beginPath(); ctx.moveTo(-H, -L);
+      for (let i = 0; i <= 24; i++) { const v = -L + (i / 24) * L * 2; ctx.lineTo(H + Math.sin(v / 26 + t / 260) * 7, v); }
+      ctx.lineTo(-H, L); ctx.closePath(); ctx.fill();
+      // crest + chevrons
+      ctx.strokeStyle = "rgba(255,255,255,.95)"; ctx.lineWidth = 3; ctx.beginPath();
+      for (let i = 0; i <= 24; i++) { const v = -L + (i / 24) * L * 2, cx = H + Math.sin(v / 26 + t / 260) * 7; if (i) ctx.lineTo(cx, v); else ctx.moveTo(cx, v); }
+      ctx.stroke();
+      ctx.strokeStyle = "rgba(255,255,255,.55)"; ctx.lineWidth = 2.5;
+      for (let v = -L + 50; v < L - 30; v += 90) { ctx.beginPath(); ctx.moveTo(-H * 0.4, v - 14); ctx.lineTo(H * 0.35, v); ctx.lineTo(-H * 0.4, v + 14); ctx.stroke(); }
+      ctx.restore();
+    }
+  }
+
   function drawShips(ctx, rt, now, left, top, vw, vh) {
+    drawBigWaves(ctx);
     drawKegs(ctx, now);
     for (const s of st.ships.values()) {
       const pos = sampleShip(s, rt); if (!pos) continue;
@@ -771,7 +863,8 @@ export function createSea(d) {
       if (x < left - 200 || x > left + vw + 200 || y < top - 200 || y > top + vh + 200) continue;
       s.rx = x; s.ry = y; s.ra = a;
       if (s.npc === 6) drawMaw(ctx, x, y, a, now, s.speed); // the Abyssal Maw is a creature, not a ship
-      else drawShipBody(ctx, s.type, x, y, a, now, { speed: s.speed, effort: s.effort / 100, npc: s.npc, hp: s.hp, maxHp: s.maxHp, cos: s.meta?.cos });
+      else drawShipBody(ctx, s.type, x, y, a, now, { speed: s.speed, effort: s.effort / 100, npc: s.npc, hp: s.hp, maxHp: s.maxHp, cos: s.meta?.cos, heaven: !!s.npc && x >= CAVE_BLOCK_END * TILE });
+      if (s.npc && x >= CAVE_BLOCK_END * TILE) { ctx.save(); ctx.strokeStyle = "#ffd84a"; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(x, y - 30, 14, 4, 0, 0, Math.PI * 2); ctx.stroke(); ctx.restore(); }
       if (s.npc === 5) { ctx.save(); ctx.globalAlpha = 0.35 + 0.1 * Math.sin(now / 900); ctx.fillStyle = "#0a1a16"; ctx.beginPath(); ctx.ellipse(x, y, 52, 30, a, 0, Math.PI * 2); ctx.fill(); ctx.restore(); } // the Corsair trails murk
       if (s.meta?.cursed) { ctx.save(); ctx.strokeStyle = "rgba(178,92,255,.7)"; ctx.lineWidth = 3; ctx.setLineDash([10, 8]); ctx.lineDashOffset = -now / 40; ctx.beginPath(); ctx.arc(x, y, (SHIPS[s.type]?.len || 60) * 0.7, 0, Math.PI * 2); ctx.stroke(); ctx.restore(); }
     }
@@ -914,6 +1007,8 @@ export function createSea(d) {
         ctx.font = `${18 + f.fish.tier * 2}px system-ui`; ctx.textAlign = "center"; ctx.fillText(f.fish.emoji, hx, hy);
         keep.push(f);
       } else if (f.k === 70 || f.k === 71) { if (drawYouCast(ctx, f, age, now)) keep.push(f); }
+      else if (f.k === 83) { if (age > 1200) continue; const k = age / 1200, a = SEA_ABILITIES[f.id]; ctx.save(); ctx.globalAlpha = 1 - k; ctx.strokeStyle = a?.rarity === "mythical" ? "#ff6bd6" : a?.rarity === "legendary" ? "#ffd166" : a?.rarity === "rare" ? "#6fb7ff" : "#e6f6ff"; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(f.x, f.y, 50 + k * 120, 0, Math.PI * 2); ctx.stroke(); ctx.font = "34px system-ui"; ctx.textAlign = "center"; ctx.fillStyle = "#fff"; ctx.fillText(a?.icon || "✨", f.x, f.y - 60 - k * 40); ctx.restore(); keep.push(f); }
+      else if (f.k === 80) { if (age > 1400) continue; const k = age / 1400; ctx.save(); ctx.globalAlpha = 1 - k; ctx.strokeStyle = "#eafcff"; ctx.lineWidth = 6 * (1 - k) + 1; for (const r of [40, 70]) { ctx.beginPath(); ctx.arc(f.x, f.y, r + k * 90, 0, Math.PI * 2); ctx.stroke(); } ctx.restore(); keep.push(f); }
       else if (f.k === 72) { if (age > 900) continue; const k = age / 900; ctx.strokeStyle = `rgba(57,217,138,${1 - k})`; ctx.lineWidth = 3; ctx.strokeRect(f.x - 14 - k * 20, f.y - 14 - k * 20, 28 + k * 40, 28 + k * 40); keep.push(f); }
       else if (f.k === 73) { if (age > 3000) continue; const k = age / 3000; ctx.save(); ctx.globalAlpha = 1 - k; ctx.fillStyle = "#39d98a"; ctx.font = "bold 16px ui-monospace,monospace"; ctx.textAlign = "center";
         for (let i = 0; i < 24; i++) { const a = i / 24 * Math.PI * 2, r = 20 + k * 260; ctx.fillText(i % 2 ? "1" : "0", f.x + Math.cos(a) * r, f.y + Math.sin(a) * r); } ctx.restore(); keep.push(f); }
@@ -1036,14 +1131,15 @@ export function createSea(d) {
       hud.hidden = false;
       hud.innerHTML = `<div class="pill">⛵ ${esc(def.name)} · ${role.toUpperCase()} · Hull ${fmt(ship.hp)}/${fmt(ship.maxHp)} · ${Math.round(ship.speed)} kn · Hold 🐟${st.myShip.fish} (+${fmt(st.myShip.pts)} pts, +${fmt(st.myShip.xp)} XP)${bestTxt}${line}</div>`
         + (def.paddle ? `<div class="bar"><i style="width:${Math.round(ship.effort)}%"></i></div>` : "")
-        + `<div class="pill hint">${hints[role] || ""}</div>`;
+        + `<div class="pill hint">${hints[role] || ""}</div>`
+        + seaAbilityHud(ship, role, nowMs);
     } else hud.hidden = true;
     // Fortune Isle banner while you're approaching it
     if (st.packs && nowMs - st.packs.at < 2500 && !me.dead && !st.panelKind) {
       const el = (nowMs - st.packs.at);
       const [pt, pn] = [st.packs.points[0], Math.max(0, st.packs.points[1] - el)], [lt, ln] = [st.packs.levels[0], Math.max(0, st.packs.levels[1] - el)];
       packBanner.hidden = false;
-      packBanner.textContent = `📦 Fortune Isle Pack Stall · Points Pack ${pn ? `rolls in ${Math.ceil(pn / 1000)}s` : "open"} (${pt}/100 slots) · Level Pack ${ln ? `rolls in ${Math.ceil(ln / 1000)}s` : "open"} (${lt}/100) · Top prize 1,000 pts / 10 levels per slot`;
+      packBanner.textContent = `🎡 Fortune Wheels · Points Wheel ${pn ? `spins in ${Math.ceil(pn / 1000)}s` : "open"} (${pt}/100 slots) · XP Wheel ${ln ? `spins in ${Math.ceil(ln / 1000)}s` : "open"} (${lt}/100) · Top prize 1,000 pts a slot / ×10 your XP`;
     } else packBanner.hidden = true;
     pad.hidden = !(coarse && st.aboard && st.role === "captain");
     // Blackbeard's health bar, when it's near
@@ -1062,6 +1158,12 @@ export function createSea(d) {
         + (y.firewall ? `<div class="fw">FIREWALL UP. It repairs every second until ${y.need} fighters are on it (${y.engaged}/${y.need}).</div>` : `<div>${y.engaged} fighters connected · firewall down.</div>`);
     } else youHud.hidden = true;
   }
+  function seaAbilityHud(ship, role, nowMs) {
+    const power = d.getStats?.()?.power, id = power?.seaEquipped, a = id && SEA_ABILITIES[id];
+    if (!a || role !== "captain") return "";
+    const left = Math.max(0, (st.seaReadyAt || 0) - nowMs);
+    return `<div class="pill">G · ${a.icon} ${esc(a.name)} ${left > 0 ? `· ${Math.ceil(left / 1000)}s` : "· ready"}</div>`;
+  }
   function promptFor(me, dead) {
     if (!st.open || dead) return null;
     if (st.aboard) {
@@ -1074,7 +1176,7 @@ export function createSea(d) {
     const dig = d.getStats?.()?.power?.digSpot;
     if (dig && Math.hypot(me.x - dig.x, me.y - dig.y) <= 60) return { text: "Dig for the Grand Treasure", act: "dig" };
     const stall = nearStall(me.x, me.y);
-    if (stall) return { text: stall.id === "packs" ? "Open the Pack Stall" : "Read the Leaderboards", act: stall.id };
+    if (stall && !isleLocked(stall)) return { text: stall.id === "packs" ? "Spin the Fortune Wheels" : stall.id === "reborn" ? "Open sea ability packs" : "Read the Leaderboards", act: stall.id };
     const dock = nearDock(me.x, me.y);
     if (dock) return { text: `${dock.name}: ships`, act: "dock" };
     const stand = nearMooringStand(me.x, me.y, DOCK_RANGE + 40);
@@ -1096,6 +1198,7 @@ export function createSea(d) {
     const p = st.prompt; if (!p) return false;
     if (p.act === "dig") { d.send({ t: "treasureMap", a: "dig" }); return true; }
     if (p.act === "packs" || p.act === "leaders") { openPanel(p.act); d.send({ t: "stall" }); return true; }
+    if (p.act === "reborn") { openPanel("reborn"); d.send({ t: "reborn", a: "state" }); return true; }
     openPanel(p.act === "ship" ? "ship" : "dock"); d.send({ t: "sea", a: "panel" }); return true;
   }
   // SPACE: paddle. Presses are counted locally and sent in small batches (max 4 per message).
@@ -1110,6 +1213,7 @@ export function createSea(d) {
   function onKey(e) {
     if (st.fight && e.code === "Space") { e.preventDefault(); if (!e.repeat) reelPress(); return true; }
     if (!st.aboard) return false;
+    if (e.code === "KeyG") { e.preventDefault(); if (!e.repeat) d.send({ t: "seaAbility" }); return true; } // v52 sea ability (captain of your own ship)
     if (e.code === "KeyR" || e.code === "KeyT" || e.code === "ShiftLeft" || e.code === "ShiftRight") { // abilities are swapped for ship items aboard
       e.preventDefault();
       if (e.code === "KeyR" && !e.repeat && shipItems(st.ships.get(st.aboard)?.type, st.role).length >= 3) d.setAtk(3);
@@ -1146,20 +1250,20 @@ export function createSea(d) {
     if (m.ship) {
       const s = m.ship, def = SHIPS[s.type];
       html += `<h2>⛵ ${esc(def.name)} <button class="x" data-close>✕</button></h2><div class="sub">Captain ${esc(s.owner)} · You are the ${esc(s.role)} · Hull ${fmt(s.hp)}/${fmt(s.maxHp)}${s.moor ? ` · Moored at ${esc(s.moor.name)}` : " · At sea"}</div>`;
-      html += `<h3>Hold</h3><div>🐟 ${fmt(s.hold.fish)} fish · ${fmt(s.hold.points)} points · ${fmt(s.hold.xp)} XP <span class="sub">Gets split between everyone aboard when the captain unloads at a dock, and the fish go in everyone's fish book. If another ship sinks you first, they take the lot.</span></div>${holdCatchHtml(s.hold.catch, s.hold.exo)}`;
+      html += `<h3>Hold</h3><div>🐟 ${fmt(s.hold.fish)} / ${HOLD_FISH_MAX[def.rarity] || 10} fish · ${fmt(s.hold.points)} points · ${fmt(s.hold.xp)} XP <span class="sub">Gets split between everyone aboard when the captain unloads at a dock (${UNLOAD_COST} pts, or docking ${fmt(DOCK_COST)} pts, taken from the hold first). Each fish goes in the book of whoever caught it. If another ship sinks you first, they take the lot.</span></div>${holdCatchHtml(s.hold.catch, s.hold.exo)}`;
       if (def.fishing) html += `<h3>Catch odds on a ${esc(def.rarity)} boat</h3>${oddsTable(s.type)}<div class="sub">${FISH.length} kinds of fish. Rarer boats catch rarer fish. Legendary and Mythical fish only live in deep water. The rod rests 5 s after every fish.</div>`;
       html += `<h3>Crew (${s.crew.length}/${s.slots.length})</h3><div class="seaCrew">`;
-      const roles = [...new Set(s.slots.filter((r) => r !== "captain")), "passenger"];
+      const roles = def.flexSeats ? ["attacker", "fisher", "paddler", "passenger"] : [...new Set(s.slots.filter((r) => r !== "captain")), "passenger"];
       for (const c of s.crew) {
         html += `<b>${esc(c.name)}</b>`;
         if (s.isOwner && c.role !== "captain") html += `<select data-role="${c.id}">${[...new Set(roles)].map((r) => `<option value="${r}" ${r === c.role ? "selected" : ""}>${r}</option>`).join("")}</select><button data-kick="${c.id}" class="red" ${s.moor ? "" : "disabled"}>Put ashore</button>`;
         else html += `<span>${esc(c.role)}</span><span></span>`;
       }
-      html += `</div><div class="sub">Slots: ${s.slots.join(", ")}</div>`;
+      html += `</div><div class="sub">Slots: ${def.flexSeats ? "captain + 4 seats that can be any role" : s.slots.join(", ")}. Anyone put ashore early takes their share of the hold, and the fish they caught go in their book.</div>`;
       html += `<h3>Actions</h3><div class="seaRow">`;
       if (s.isOwner) {
-        html += `<button data-act="redeem" class="gold" ${s.moor?.kind === "dock" ? "" : "disabled"}>Unload the hold</button>`;
-        html += `<button data-act="stow" ${s.moor?.kind === "dock" ? "" : "disabled"}>Stow ship & go ashore</button>`;
+        html += `<button data-act="redeem" class="gold" ${s.moor?.kind === "dock" ? "" : "disabled"}>Unload the hold (${UNLOAD_COST} pts)</button>`;
+        html += `<button data-act="stow" ${s.moor?.kind === "dock" ? "" : "disabled"}>Dock & go ashore (${fmt(DOCK_COST)} pts)</button>`;
         html += `<button data-act="lock">${s.open ? "🔓 Boarding open" : "🔒 Boarding locked"}</button>`;
         if (s.moor && s.moor.kind === "island") html += `<button data-act="leave">Go ashore (ship waits here)</button>`;
       } else html += `<button data-act="leave" ${s.moor ? "" : "disabled"}>Step ashore</button>`;
@@ -1173,7 +1277,7 @@ export function createSea(d) {
       if (m.dock && st.dockTab !== "harbour") html += dockSubTab(m);
       else if (m.dock) {
         html += `<div class="rollBar"><button data-act="roll" class="gold">🎲 Roll a ship · ${fmt(m.cost)} pts</button>
-          <span class="odds"><i style="color:${RARITY_COLOR.common}">60%</i> common · <i style="color:${RARITY_COLOR.rare}">28%</i> rare · <i style="color:${RARITY_COLOR.legendary}">10%</i> legendary · <i style="color:${RARITY_COLOR.mythical}">2%</i> mythical</span></div>`;
+          <span class="odds"><i style="color:${RARITY_COLOR.common}">65.8%</i> common · <i style="color:${RARITY_COLOR.rare}">28%</i> rare · <i style="color:${RARITY_COLOR.legendary}">5%</i> legendary · <i style="color:${RARITY_COLOR.mythical}">1%</i> mythical · <i style="color:${RARITY_COLOR.exotic}">0.2%</i> exotic</span></div>`;
         html += `<div class="listHead">Your harbour <span>${m.ships.length}</span></div>`;
         if (!m.ships.length) html += `<div class="empty">No ships yet. Roll one above. A ship that sinks is gone for good.</div>`;
         else {
@@ -1185,12 +1289,12 @@ export function createSea(d) {
             html += `<div class="shipRow" title="${esc(def.blurb)}"><canvas data-preview="${s.type}" width="220" height="100"></canvas>
               <div class="meta">${st.renaming === s.id
                 ? `<span class="renameRow"><input data-rename-input maxlength="18" placeholder="Name this ship" value="${esc(s.name || "")}"><button data-rename-save="${s.id}" class="mini">Save</button><button data-rename-cancel class="mini ghostBtn">✕</button></span>`
-                : `<b style="color:${RARITY_COLOR[def.rarity]}">${esc(shipLabel(m.ships, s))} <button class="pen" data-rename="${s.id}" title="Name this ship">✏️</button>${deployed ? "" : `<button class="pen" data-scrap="${s.id}" title="Delete this ship">🗑</button>`}</b>`}<small>${s.name ? `${esc(def.name)} · ` : ""}${def.rarity === "chest" ? "chest-only" : def.rarity} · hull ${fmt(Math.round(def.hp * (1 + 0.1 * (s.up?.hull || 0))))} · ${def.slots.length} crew${ups ? ` · <span class="pips">${"●".repeat(ups)}</span>` : ""}</small></div>
-              <button data-deploy="${s.id}" ${m.deployed && !deployed ? `title="Your ship that's out gets called home first"` : ""}>${deployed ? "Bring it here" : "Launch"}</button></div>`;
+                : `<b style="color:${RARITY_COLOR[def.rarity]}">${esc(shipLabel(m.ships, s))} <button class="pen" data-rename="${s.id}" title="Name this ship">✏️</button>${deployed ? "" : `<button class="pen" data-scrap="${s.id}" title="Delete this ship">🗑</button>`}</b>`}<small>${s.name ? `${esc(def.name)} · ` : ""}${def.rarity === "chest" ? "chest-only" : def.rarity} · hull ${fmt(Math.round(def.hp * (1 + 0.1 * (s.up?.hull || 0))))} · ${def.slots.length} crew${ups ? ` · <span class="pips">${"●".repeat(ups)}</span>` : ""}${s.dmg ? ` · <span style="color:#ff9b7a">🔧 ${fmt(s.dmg)} HP damage</span>` : ""}</small></div>
+              <button data-deploy="${s.id}" ${m.deployed && !deployed ? `title="Your ship that's out gets called home first"` : ""}>${deployed ? "Bring it here" : `Launch (${fmt(SAIL_COST)} pts)`}</button></div>`;
           }
           html += `</div>`;
         }
-        html += `<div class="slimAd">📦 <b>Pack Stall on Fortune Isle</b>: up to 1,000 pts or 10 levels a slot. Follow the golden beacon north-west.</div>`;
+        html += `<div class="slimAd">🎡 <b>Fortune Wheels on Fortune Isle</b>: up to 1,000 pts a slot or ×10 your XP. Follow the golden beacon north-west.</div>`;
       }
       if (m.moored?.length) {
         html += `<div class="listHead">Moored here</div><div class="shipList">`;
@@ -1228,6 +1332,7 @@ export function createSea(d) {
     panelEl.querySelectorAll("[data-booktier]").forEach((b) => b.addEventListener("click", () => { st.bookTier = Number(b.dataset.booktier); renderDockPanel(); }));
     panelEl.querySelector("[data-pick]")?.addEventListener("change", (e) => { st.picked = e.target.value; renderDockPanel(); });
     panelEl.querySelectorAll("[data-up]").forEach((b) => b.addEventListener("click", () => { d.send({ t: "shipwright", inv: st.picked, stat: b.dataset.up }); refresh(); }));
+    panelEl.querySelectorAll("[data-repair]").forEach((b) => b.addEventListener("click", () => { d.send({ t: "shipRepair", inv: b.dataset.repair }); refresh(); }));
     panelEl.querySelectorAll("[data-cos]").forEach((sel) => sel.addEventListener("change", () => { d.send({ t: "shipCos", inv: st.picked, slot: sel.dataset.cos, id: sel.value || null }); refresh(); }));
     panelEl.querySelectorAll("[data-map]").forEach((b) => b.addEventListener("click", () => { d.send({ t: "treasureMap", a: b.dataset.map }); refresh(); }));
     panelEl.querySelectorAll("canvas[data-cospreview]").forEach((c) => {
@@ -1347,7 +1452,12 @@ export function createSea(d) {
         h += `<div class="upCard"><span class="ic">${u.icon}</span><div class="meta"><b>${u.name}</b><small>${u.per} per level</small></div><span class="pips">${"●".repeat(lv)}<i>${"●".repeat(3 - lv)}</i></span>
           <button data-up="${k}" ${cost === undefined || m.doubloons < cost || m.deployed === st.picked ? "disabled" : ""}>${cost === undefined ? "Maxed" : `🪙 ${cost}`}</button></div>`;
       }
-      h += `</div><div class="hint2">${m.deployed === st.picked ? "Stow this ship before the Shipwright can work on it." : "Upgrades stay with this ship, even if you trade it."}</div>`;
+      if (pick) { // v51: hull damage stays on a ship between trips; the Shipwright patches it up for points
+        const dmg = pick.dmg || 0, cost = dmg * REPAIR_PTS_PER_HP;
+        h += `<div class="upCard"><span class="ic">🔧</span><div class="meta"><b>Repair hull</b><small>${dmg ? `${fmt(dmg)} HP of damage · ${REPAIR_PTS_PER_HP} pts per HP (${fmt(cost)} pts to fix it all)` : "No damage"}</small></div><span></span>
+          <button data-repair="${pick.id}" ${!dmg || m.deployed === st.picked ? "disabled" : ""}>${dmg ? `${fmt(cost)} pts` : "Fine"}</button></div>`;
+      }
+      h += `</div><div class="hint2">${m.deployed === st.picked ? "Stow this ship before the Shipwright can work on it." : "Upgrades stay with this ship, even if you trade it. Damage stays too until it's repaired (if you can't pay for all of it, it fixes what you can afford)."}</div>`;
       return h;
     }
     if (st.dockTab === "cosmetics") {
@@ -1406,70 +1516,113 @@ export function createSea(d) {
     panelEl.querySelector("[data-again]").addEventListener("click", () => { openPanel("dock"); d.send({ t: "sea", a: "panel" }); });
   }
 
-  // ---- Pack stall
+  // ---- Fortune Wheels (the Pack Stall): two roulette wheels, points and XP, one each for the whole server
+  // ------------------------------------------------------------------ v52 Reborn Isle
+  function isleLocked(isle) { return !!isle?.rebirth && (Number(d.getStats?.()?.power?.rebirths) || 0) < isle.rebirth; }
+  function renderReborn() {
+    const m = st.seaPacks; if (!m || st.panelKind !== "reborn") return;
+    const owned = m.owned || {}, opened = m.opened || [], totalW = Object.values(SEA_RARITY_WEIGHTS).reduce((a, b) => a + b, 0);
+    const canPay = (m.doubloons || 0) >= SEA_PACK_COST.doubloons && (m.points || 0) >= SEA_PACK_COST.points;
+    const got = st.seaPackGot && performance.now() - st.seaPackGot.at < 20000 ? st.seaPackGot : null;
+    let html = `<h2>🌊 Sea Ability Stall <button class="x" data-close>✕</button></h2>
+      <div class="sub">Each pack can be opened once a day for ${SEA_PACK_COST.doubloons} doubloons and ${fmt(SEA_PACK_COST.points)} points. You can equip one sea ability. Press G to use it while you captain your own ship.</div>
+      <div class="sub">You have ${fmt(m.doubloons || 0)} doubloons and ${fmt(m.points || 0)} points.</div>`;
+    if (got) { const a = SEA_ABILITIES[got.got]; html += `<div class="seaMsg" style="border-color:${RARITY_COLOR[a.rarity]}">${a.icon} You got <b style="color:${RARITY_COLOR[a.rarity]}">${esc(a.name)}</b> (${a.rarity}). ${esc(a.desc)}</div>`; }
+    html += `<div class="seaPackGrid">`;
+    for (const [id, pack] of Object.entries(SEA_PACKS)) {
+      const done = opened.includes(id);
+      html += `<div class="seaPackCard"><h3>${pack.icon} ${esc(pack.name)}</h3>`;
+      for (const aid of pack.abilities) {
+        const a = SEA_ABILITIES[aid], pct = Math.round(SEA_RARITY_WEIGHTS[a.rarity] / totalW * 1000) / 10;
+        html += `<div class="seaAbRow"><span>${a.icon}</span><div><b style="color:${RARITY_COLOR[a.rarity]}">${esc(a.name)}</b> <small>${a.rarity} · ${pct}% · ${Math.round(a.cooldown / 1000)}s</small><br><small>${esc(a.desc)}</small></div>${owned[aid] ? `<em>×${owned[aid]}</em>` : ""}</div>`;
+      }
+      html += done ? `<button disabled>Opened today</button>` : `<button data-seapack="${id}" ${canPay ? "" : "disabled"}>Open · ${SEA_PACK_COST.doubloons} 🪙 + ${fmt(SEA_PACK_COST.points)} pts</button>`;
+      html += `</div>`;
+    }
+    html += `</div><h3>Your sea abilities</h3>`;
+    const mine = SEA_ABILITY_IDS.filter((id) => owned[id] > 0);
+    if (!mine.length) html += `<div class="sub">None yet. Open a pack.</div>`;
+    else html += `<div class="seaCrew">` + mine.map((id) => { const a = SEA_ABILITIES[id], on = m.equipped === id; return `<b>${a.icon} ${esc(a.name)}</b><span class="sub">${a.rarity}</span><button data-seaequip="${on ? "" : id}" class="${on ? "" : "green"}">${on ? "Unequip" : "Equip"}</button>`; }).join("") + `</div>`;
+    panelEl.innerHTML = html;
+    wirePanel();
+    panelEl.querySelectorAll("[data-seapack]").forEach((b) => b.addEventListener("click", () => { b.disabled = true; d.send({ t: "reborn", a: "open", pack: b.dataset.seapack }); }));
+    panelEl.querySelectorAll("[data-seaequip]").forEach((b) => b.addEventListener("click", () => d.send({ t: "reborn", a: "equip", id: b.dataset.seaequip || null })));
+  }
   function renderPacks() {
     const m = st.packState; if (!m || st.panelKind !== "packs") return;
-    const card = (kind, title, cost) => {
-      const r = m[kind];
-      return `<div class="seaCard"><b>${title}</b><small>${cost} per slot · server-wide: everyone's slots share ONE roll every ${kind === "points" ? "60" : "120"} s.</small>
-        <div class="seaOdds">${r.odds.map(([v, p]) => `<span>${v} ${kind === "points" ? "pts" : v === 1 ? "lvl" : "lvls"} · ${Math.round(p * 100)}%</span>`).join("")}</div>
-        <div>Slots taken: <b>${r.total}</b> / ${r.max} · yours: <b>${r.mine}</b></div>
-        <div><span data-count="${kind}" data-at="${r.total ? performance.now() + r.nextMs : 0}">${r.total ? `Next roll in <b>${Math.ceil(r.nextMs / 1000)}</b>s` : "The timer starts when the first slot is bought"}</span>${r.last !== null ? ` · last roll: ${r.last}` : ""}</div>
-        <div class="seaRow">${[1, 5, 10, 25].map((n) => `<button data-buy="${kind}" data-n="${n}" ${r.total + n > r.max ? "disabled" : ""}>+${n}</button>`).join("")}</div>
-        <div class="stallRoll" data-roll="${kind}"></div></div>`;
-    };
-    panelEl.innerHTML = `<h2>📦 Pack Stall <button class="x" data-close>✕</button></h2><div class="sub">You have ${fmt(m.balance)} pts and are level ${m.level}. Level slots take whole levels away exactly like an admin removal (bought skill upgrades come back as skill points).</div>
-      <div class="seaGrid" style="grid-template-columns:1fr 1fr;margin-top:10px">${card("points", "💰 Points Pack", "100 pts")}${card("levels", "⭐ Level Pack", "1 level")}</div><div class="seaMsg"></div>`;
+    const kind = st.wheelTab === "levels" ? "levels" : "points", r = m[kind];
+    wheels.setOdds("points", m.points?.odds); wheels.setOdds("levels", m.levels?.odds);
+    const xp = kind === "levels";
+    const odds = r.odds.map(([v, p]) => `<span class="wheelChip"><i style="background:${wheels.wheelColor(kind, v)}"></i>${wheels.wheelLabel(kind, v)}${xp ? "" : " pts"} <small>${+(p * 100).toFixed(1)}%</small></span>`).join("");
+    const hist = (r.history || []).slice().reverse().map((v) => `<span class="wheelPast" style="background:${wheels.wheelColor(kind, v)}">${wheels.wheelLabel(kind, v)}</span>`).join("") || `<small class="sub">No spins yet.</small>`;
+    const stake = xp ? (r.stake ? `${fmt(r.stake)} XP on the wheel` : "nothing on the wheel") : (r.mine ? `${fmt(r.stake)} pts on the wheel` : "nothing on the wheel");
+    const every = Math.round((r.everyMs || (xp ? 30000 : 15000)) / 1000);
+    panelEl.innerHTML = `<h2>🎡 Fortune Wheels <button class="x" data-close>✕</button></h2>
+      <div class="wheelTabs"><button data-wtab="points" class="${xp ? "" : "on"}">💰 Points Wheel</button><button data-wtab="levels" class="${xp ? "on" : ""}">✨ XP Wheel</button></div>
+      <div class="wheelBody">
+        <div class="wheelStage"><canvas class="wheelCanvas" width="400" height="400"></canvas><div class="wheelHub"><b data-wcount>…</b><small>sec</small></div></div>
+        <div class="wheelSide">
+          <div class="wheelHead">${xp ? "✨ XP Wheel" : "💰 Points Wheel"}</div>
+          <div class="sub">${xp
+            ? `Each slot stakes one of your levels' worth of XP (about <b>${fmt(m.levelXp || 0)} XP</b> at level ${m.level}). Whatever it lands on multiplies your stake: ×2 doubles your XP.`
+            : `100 pts a slot. Whatever it lands on, every slot in the round wins that much.`} One spin for the whole server every <b>${every} s</b>.</div>
+          <div class="wheelStats"><div><small>This round</small><b>${r.total} / ${r.max} slots</b></div><div><small>Yours</small><b>${r.mine} slot${r.mine === 1 ? "" : "s"}</b></div><div><small>Riding on it</small><b>${stake}</b></div></div>
+          <div class="wheelBuy">${[1, 5, 10, 25].map((n) => `<button data-buy="${kind}" data-n="${n}" ${r.total + n > r.max ? "disabled" : ""}>+${n}</button>`).join("")}</div>
+          <div class="wheelOdds">${odds}</div>
+          <div class="wheelHist"><small>Last spins</small><div>${hist}</div></div>
+          <div class="wheelResult" data-wresult></div>
+        </div>
+      </div>
+      <div class="sub" style="margin-top:6px">You have ${fmt(m.balance)} pts and are level ${m.level}.${xp ? " XP slots take whole levels away exactly like an admin removal (bought skill upgrades come back as skill points)." : ""}</div><div class="seaMsg"></div>`;
     wirePanel();
     panelEl.querySelectorAll("[data-buy]").forEach((b) => b.addEventListener("click", () => d.send({ t: "seaPack", kind: b.dataset.buy, n: Number(b.dataset.n) })));
-    for (const kind of ["points", "levels"]) if (st.spin?.[kind] && performance.now() < st.spin[kind].end + 2500) showStallRoll(kind);
+    panelEl.querySelectorAll("[data-wtab]").forEach((b) => b.addEventListener("click", () => { st.wheelTab = b.dataset.wtab; renderPacks(); }));
+    st.wheelCountAt = performance.now(); st.wheelLeft = r.total ? r.nextMs : 0; st.wheelTotal = r.total;
+    startWheelLoop();
   }
-  // The shared roll, shown in the stall with the same strip as ability packs: everyone in the stall sees the
-  // same strip land on the same result at the same time (the server picked it before the roll started).
-  function showStallRoll(kind) {
-    const sp = st.spin?.[kind], slot = panelEl?.querySelector(`[data-roll="${kind}"]`), odds = st.packState?.[kind]?.odds;
-    if (!sp || !slot) return;
-    const vals = Array.isArray(odds) && odds.length ? odds.map(([v]) => v) : [sp.value];
-    if (!vals.includes(sp.value)) vals.push(sp.value);
-    const label = (v) => kind === "points" ? `${fmt(v)} pts` : `${v} ${v === 1 ? "level" : "levels"}`;
-    const icon = (v) => !v ? "➖" : kind === "points" ? "💰" : "⭐";
-    const winnerIndex = vals.length * 3, seq = [...vals, ...vals, ...vals, sp.value, ...vals];
-    slot.innerHTML = `<div class="packRollTitle">${performance.now() < sp.end ? "Rolling…" : `Rolled: ${label(sp.value)} per slot`}</div><div class="packRollWindow"><div class="packRollTrack">${seq.map((v, i) => `<div class="packRollItem ${i === winnerIndex ? "winner" : ""}"><span>${icon(v)}</span><b>${label(v)}</b></div>`).join("")}</div></div>`;
-    const track = slot.querySelector(".packRollTrack"), win = slot.querySelector(".packRollWindow"), winner = track.children[winnerIndex];
-    const left = Math.max(0, sp.end - performance.now());
-    track.style.transition = "none"; track.style.transform = "translateX(0px)"; void track.offsetWidth;
-    const land = () => { try { track.style.transform = `translateX(${packRollOffset(win.getBoundingClientRect(), winner.getBoundingClientRect())}px)`; } catch {} };
-    if (left < 50) return land();
-    requestAnimationFrame(() => {
-      if (!slot.isConnected) return;
-      track.style.transition = `transform ${left}ms cubic-bezier(.08,.72,.08,1)`; land();
-    });
-    clearTimeout(slot._t); slot._t = setTimeout(() => { const h = slot.querySelector(".packRollTitle"); if (h) h.textContent = `Rolled: ${label(sp.value)} per slot`; slot.classList.add("complete"); }, left);
+  // Draws the open tab's wheel every frame while the stall is open.
+  function startWheelLoop() {
+    if (st.wheelLoop) return;
+    const frame = () => {
+      const canvas = panelEl?.querySelector(".wheelCanvas");
+      if (st.panelKind !== "packs" || !canvas || panelEl.hidden) { st.wheelLoop = 0; return; }
+      const kind = st.wheelTab === "levels" ? "levels" : "points", c = canvas.getContext("2d"), now = performance.now();
+      c.clearRect(0, 0, canvas.width, canvas.height);
+      wheels.drawWheel(c, kind, 200, 208, 160, now, true);
+      const res = panelEl.querySelector("[data-wresult]"), sp = st.spin?.[kind];
+      if (res) {
+        if (sp && now < sp.end) res.innerHTML = `<span class="rolling">Spinning…</span>`;
+        else if (sp && now < sp.end + 6000) res.innerHTML = `<span class="landed ${sp.value ? "win" : ""}">Landed on <b>${wheels.wheelLabel(kind, sp.value)}${kind === "points" ? " pts" : ""}</b>${sp.value ? "!" : ""}</span>`;
+        else res.innerHTML = "";
+      }
+      st.wheelLoop = requestAnimationFrame(frame);
+    };
+    st.wheelLoop = requestAnimationFrame(frame);
   }
-  setInterval(() => { // countdowns (cheap: only while the stall panel is open)
+  setInterval(() => { // the countdown in the middle of the wheel (cheap: only while the stall is open)
     if (st.panelKind !== "packs" || !panelEl) return;
-    // The server sends the real time left twice a second while you're near the island; use that so every player
-    // sees the same countdown (and it restarts properly after each roll or when someone else starts it).
+    const kind = st.wheelTab === "levels" ? "levels" : "points";
+    // The server sends the real time left twice a second while you're near the island; use that so every
+    // player sees the same countdown (and it restarts properly after each roll or when someone else starts it).
     const live = st.packs && performance.now() - st.packs.at < 1500 ? st.packs : null;
-    panelEl.querySelectorAll("[data-count]").forEach((el) => {
-      const kind = el.dataset.count;
-      let total = st.packState?.[kind]?.total || 0, left = Number(el.dataset.at) ? Number(el.dataset.at) - performance.now() : 0;
-      if (live) { const row = live[kind]; total = row[0]; left = row[1] - (performance.now() - live.at); }
-      el.innerHTML = total ? `Next roll in <b>${Math.max(0, Math.ceil(left / 1000))}</b>s` : "The timer starts when the first slot is bought";
-    });
-  }, 500);
+    let total = st.wheelTotal || 0, left = (st.wheelLeft || 0) - (performance.now() - (st.wheelCountAt || 0));
+    if (live) { const row = live[kind]; total = row[0]; left = row[1] - (performance.now() - live.at); }
+    const el = panelEl.querySelector("[data-wcount]");
+    if (el) { el.textContent = total ? String(Math.max(0, Math.ceil(left / 1000))) : "—"; el.parentElement.title = total ? "" : "The timer starts when the first slot is bought"; }
+  }, 250);
   function onPackRoll(m) {
-    // Everyone sees the same roll at the same moment; the result is announced when the strip stops.
+    // Everyone sees the same spin at the same moment; the result is announced when the wheel stops.
     const spinMs = Number(m.spinMs) || 0, t0 = performance.now();
     (st.spin ||= {})[m.kind] = { start: t0, end: t0 + spinMs, value: m.value, jackpot: !!m.jackpot };
-    if (st.panelKind === "packs") { showStallRoll(m.kind); d.sfx?.("riser"); if (spinMs) setTimeout(() => d.sfx?.(m.jackpot ? "victory" : m.value ? "coin" : "click"), spinMs); }
+    wheels.spinTo(m.kind, m.value, m.pos, spinMs, t0);
+    if (st.panelKind === "packs") { d.sfx?.("riser"); if (spinMs) setTimeout(() => d.sfx?.(m.jackpot ? "victory" : m.value ? "coin" : "click"), spinMs); }
     if (spinMs > 0) return void setTimeout(() => announceRoll(m), spinMs);
     announceRoll(m);
   }
   function announceRoll(m) {
-    const label = m.kind === "points" ? `${m.value} points` : `${m.value} level${m.value === 1 ? "" : "s"}`;
-    if (m.jackpot) d.toast(`🌟 Top roll on Fortune Isle! The ${m.kind === "points" ? "Points" : "Level"} Pack just paid ${label} per slot to ${m.players} player${m.players === 1 ? "" : "s"}. Sail north-west and get in on the next roll!`);
-    else d.toast(`📦 ${m.kind === "points" ? "Points" : "Level"} Pack rolled: ${label} per slot (${m.slots} slots in the round).`);
+    const label = m.kind === "points" ? `${m.value} points a slot` : `×${m.value}`;
+    if (m.jackpot) d.toast(`🌟 Big win on Fortune Isle! The ${m.kind === "points" ? "Points" : "XP"} Wheel just landed on ${label} for ${m.players} player${m.players === 1 ? "" : "s"}. Sail north-west and get in on the next spin!`);
+    else d.toast(`🎡 ${m.kind === "points" ? "Points" : "XP"} Wheel landed on ${label} (${m.slots} slots in the round).`);
     if (st.panelKind === "packs") setTimeout(() => { if (st.panelKind === "packs") d.send({ t: "stall" }); }, 2500); // let the result sit for a moment
   }
   function renderLeaderboard(m) {
@@ -1481,7 +1634,7 @@ export function createSea(d) {
     const tab = (id, label) => `<button data-lbtab="${id}" class="${st.lbTab === id ? "on" : ""}">${label}</button>`;
     let body = "";
     if (st.lbTab === "rank") {
-      body = `<div class="seaLB" style="grid-template-columns:1fr 1fr 1fr"><div><h3>Highest level</h3>${list(m.level || [], "level")}</div><div><h3>Most kills</h3>${list(m.kills || [], "kills")}</div><div><h3>Most plundered</h3>${list(m.plunder || [], "plunder")}</div></div>`;
+      body = `<div class="seaLB" style="grid-template-columns:1fr 1fr"><div><h3>Highest level</h3>${list(m.level || [], "level")}</div><div><h3>Most rebirths</h3>${list(m.rebirths || [], "rebirths")}</div><div><h3>Most kills</h3>${list(m.kills || [], "kills")}</div><div><h3>Most plundered</h3>${list(m.plunder || [], "plunder")}</div></div>`;
     } else if (st.lbTab === "firsts") {
       const firsts = new Map((m.firsts || []).map(([n, name, at]) => [n, [name, at]]));
       const date = (t) => { try { return new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short" }); } catch { return ""; } };
@@ -1570,7 +1723,8 @@ export function createSea(d) {
     for (const s of st.ships.values()) { const L = s.buf.at(-1); if (!L) continue; const [x, y] = P(L.x, L.y); c.fillStyle = s.npc === 3 ? "#ff5d5d" : s.npc ? "#cfe9ff" : "#ffd166"; c.fillRect(x - 1.5, y - 1.5, 3, 3); }
     for (const dk of ALL_DOCKS) { const [x, y] = P(dk.standX, dk.standY); c.fillStyle = "#9fe0ff"; c.fillRect(x - 1.5, y - 1.5, 3, 3); }
     for (const isle of SEA_ISLANDS) { const [x, y] = P(isle.cx * TILE, isle.cy * TILE); c.strokeStyle = isle.id === "null" ? "#7dffb8" : "#ffe9a8"; c.lineWidth = isle.id === "packs" ? 2 : 1; c.beginPath(); c.arc(x, y, (isle.id === "packs" ? 6 : 4) + ((now / 400) % 3), 0, Math.PI * 2); c.stroke();
-      if (isle.id === "packs") { c.font = "9px system-ui"; c.textAlign = "center"; c.fillText("📦", x, y - 8); } }
+      if (isle.id === "packs") { c.font = "9px system-ui"; c.textAlign = "center"; c.fillText("🎡", x, y - 8); }
+      if (isleLocked(isle)) { c.fillStyle = "#05070b"; c.beginPath(); c.arc(x, y, (isle.r + 1) * k, 0, Math.PI * 2); c.fill(); c.font = "8px system-ui"; c.textAlign = "center"; c.fillText("🔒", x, y + 3); } }
     if (st.bb?.ship) { const [x, y] = P(st.bb.ship.x, st.bb.ship.y); c.fillStyle = "#ff3b3b"; c.beginPath(); c.arc(x, y, 4.5, 0, Math.PI * 2); c.fill(); c.font = "10px system-ui"; c.textAlign = "center"; c.fillText("☠", x, y - 7); }
     if (st.chestMap) { // the treasure chest, wherever it is
       const [x, y] = P(st.chestMap.x, st.chestMap.y), col = CHEST_TIERS[st.chestMap.tier]?.color || "#ffd166";

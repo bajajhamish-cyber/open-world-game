@@ -2370,11 +2370,183 @@ function sceneSeaBattle() {
   };
 }
 
+
+// ---- v53 Ascension: the waves, rebirth and Heaven (each player sees it once, the first time they come on) ------
+// Three chapters. The sea rises and a wave throws your ship; you hit level 50, shatter and come back in fire
+// (rebirths I to IV); then you rise through the clouds, the pearly gates open, the Devil and the Angel step out,
+// you throw your boomerang through both, and everyone online stands on the clouds under the title.
+function sceneAscension() {
+  const T = { wave: 3.6, crash: 4.6, fish: 6.4, ch2: 8.6, lv: 9.4, lv50: 11.2, shatter: 12.0, reform: 13.3, nums: 14.2, ch3: 17.4, gates: 19.8, open: 20.6, vs: 22.4, toss: 24.3, hitD: 24.75, hitA: 25.15, back: 25.7, end: 26.4 };
+  const NUMS = [["I", "Paint your flag"], ["II", "Reborn Isle"], ["III", "Critical Hit · Dodge"], ["IV", "The gate to Heaven"]];
+  const DEVIL = { name: "The Devil", hue: 0 }, ANGEL = { name: "The Angel", hue: 50 };
+  const flagArt = (who) => { const R = rng(hash(who?.name || "x")), pal = ["#e53935", "#fdd835", "#1e88e5", "#111111", "#ffffff", "#43a047"]; const a = pal[Math.floor(R() * 6)], b = pal[Math.floor(R() * 6)]; return { a, b, stripes: 2 + Math.floor(R() * 3) }; };
+  const sea = (c, te, top, dark, swell = 0) => {
+    for (let L = 0; L < 4; L++) {
+      const y0 = top + L * 34, amp = 8 + L * 5 + swell * (L === 3 ? 0 : 1), sp = 0.8 + L * 0.5;
+      c.fillStyle = `rgb(${lerp(40, 14, L / 3) * (1 - dark * 0.5)},${lerp(140, 80, L / 3) * (1 - dark * 0.4)},${lerp(200, 150, L / 3) * (1 - dark * 0.3)})`;
+      c.beginPath(); c.moveTo(0, H);
+      for (let x = 0; x <= W; x += 16) c.lineTo(x, y0 + Math.sin(x / (70 + L * 20) + te * sp + L) * amp);
+      c.lineTo(W, H); c.closePath(); c.fill();
+    }
+  };
+  const ship = (c, x, y, tilt, who, s = 1) => {
+    c.save(); c.translate(x, y); c.rotate(tilt); c.scale(s, s);
+    c.fillStyle = "#6b4423"; c.beginPath(); c.moveTo(-80, -6); c.lineTo(80, -6); c.lineTo(58, 24); c.lineTo(-58, 24); c.closePath(); c.fill();
+    c.fillStyle = "#8b5a33"; c.fillRect(-80, -12, 160, 8);
+    c.fillStyle = "#5a3a1f"; c.fillRect(-4, -110, 7, 100);
+    c.fillStyle = "#f4efe2"; c.beginPath(); c.moveTo(3, -104); c.quadraticCurveTo(56, -70, 3, -24); c.closePath(); c.fill();
+    const f = flagArt(who); for (let i = 0; i < f.stripes; i++) { c.fillStyle = i % 2 ? f.b : f.a; c.fillRect(-4 - 34, -110 + i * (18 / f.stripes), 34, 18 / f.stripes + 0.5); }
+    cube(c, who, -34, -12, 42, { fx: 1 });
+    c.restore();
+  };
+  const cloudBand = (c, y, scroll, a, seed, big = 1) => {
+    const R = rng(seed); c.save(); c.globalAlpha *= a; c.fillStyle = "#ffffff";
+    for (let i = 0; i < 14; i++) { const x = ((R() * W * 1.4 + scroll * (0.5 + R())) % (W * 1.4)) - W * 0.2, yy = y + (R() - 0.5) * 60, r = (30 + R() * 50) * big; c.beginPath(); c.arc(x, yy, r, 0, TAU); c.arc(x + r * 0.9, yy + 8, r * 0.7, 0, TAU); c.arc(x - r * 0.9, yy + 10, r * 0.6, 0, TAU); c.fill(); }
+    c.restore();
+  };
+  const horns = (c, x, foot, s) => { c.fillStyle = "#7a0d12"; for (const sx of [-1, 1]) { c.beginPath(); c.moveTo(x + sx * s * 0.28, foot - s * 0.98); c.quadraticCurveTo(x + sx * s * 0.55, foot - s * 1.3, x + sx * s * 0.42, foot - s * 1.5); c.lineTo(x + sx * s * 0.12, foot - s); c.closePath(); c.fill(); } };
+  const wings = (c, x, foot, s, flap) => { c.save(); c.fillStyle = "rgba(255,255,255,.92)"; c.strokeStyle = "#e6c870"; c.lineWidth = 2;
+    for (const sx of [-1, 1]) { c.save(); c.translate(x + sx * s * 0.45, foot - s * 0.62); c.scale(sx, 1); c.rotate(flap); c.beginPath(); c.moveTo(0, 0); c.quadraticCurveTo(s * 0.9, -s * 0.75, s * 0.95, s * 0.05); c.quadraticCurveTo(s * 0.5, -s * 0.05, 0, s * 0.25); c.closePath(); c.fill(); c.stroke(); c.restore(); }
+    c.strokeStyle = "#ffd84a"; c.lineWidth = 4; c.beginPath(); c.ellipse(x, foot - s * 1.18, s * 0.32, s * 0.09, 0, 0, TAU); c.stroke(); c.restore(); };
+  const boomerang = (c, x, y, rot, s = 1) => { c.save(); c.translate(x, y); c.rotate(rot); c.scale(s, s); c.lineCap = "round"; c.strokeStyle = "#8a5a2b"; c.lineWidth = 10; c.beginPath(); c.moveTo(-22, -8); c.quadraticCurveTo(0, 10, 22, -8); c.stroke(); c.strokeStyle = "#e0b070"; c.lineWidth = 4; c.stroke(); c.restore(); };
+  const chapter = (c, n, name, sub, te, t0, t1) => {
+    const a = Math.min(seg(te, t0, t0 + 0.4), 1 - seg(te, t1 - 0.5, t1));
+    if (a <= 0) return;
+    c.save(); c.globalAlpha *= a; c.font = `900 30px ${FONT}`; c.textAlign = "left"; c.textBaseline = "middle"; c.lineWidth = 5; c.strokeStyle = "rgba(0,0,0,.7)"; c.strokeText(name, 40, 90); c.fillStyle = "#fff"; c.fillText(name, 40, 90); c.restore();
+  };
+  const shakes = [[T.crash, 14, 0.8], [T.shatter, 10, 0.6], [T.open, 8, 0.7], [T.hitD, 9, 0.4], [T.hitA, 9, 0.4]];
+  return {
+    cues: [[0.2, "riser"], [T.wave - 0.9, "riser"], [T.crash, "drop"], [T.crash, "splash"], [T.fish, "whoosh"], [T.ch2, "whoosh"], [T.lv50, "levelUp"], [T.shatter, "shatter"], [T.reform, "impact"],
+      ...NUMS.map((_, i) => [T.nums + i * 0.62, "slash"]), [T.ch3, "whoosh"], [T.open - 0.6, "riser"], [T.open, "climax"], [T.vs, "roar"], [T.toss, "throw"], [T.hitD, "impact"], [T.hitA, "impact"], [T.end, "victory"]],
+    slows: [[T.shatter - 0.1, T.shatter + 0.35, 0.3], [T.hitD - 0.05, T.hitD + 0.15, 0.4]],
+    draw(c, te, real, dur, S) {
+      const team = teamOf(S.spec), me = team[0], sh = shakeAt(te, shakes, S.reduce);
+      c.save(); c.translate(sh.x, sh.y);
+      if (te < T.ch2) { // ---------------- I: the waves
+        const dusk = seg(te, 0, T.ch2);
+        skyGrad(c, [[0, `rgb(${lerp(255, 60, dusk)},${lerp(170, 70, dusk)},${lerp(110, 140, dusk)})`], [0.6, `rgb(${lerp(255, 120, dusk)},${lerp(210, 100, dusk)},${lerp(160, 160, dusk)})`], [1, "#2a5a8a"]]);
+        glowAt(c, 740, 250, 160, "255,220,150", 0.6 * (1 - dusk * 0.6));
+        // the big wave builds on the right, then rolls over the ship
+        const build = ease(seg(te, 1.2, T.wave)), roll = seg(te, T.wave, T.crash + 0.6);
+        const crestX = lerp(W + 120, 380, ease(roll)), crestH = 70 + 230 * build * (1 - seg(te, T.crash, T.crash + 1.4) * 0.8);
+        sea(c, te, 330, dusk, 6 * build);
+        // ship: bobbing, then thrown left and up by the wave
+        const thrown = ease(seg(te, T.crash, T.crash + 1.2));
+        const sx = lerp(480, 250, thrown) + Math.sin(te * 1.6) * 6, sy = 352 - 40 * bell(te, T.crash, T.crash + 1.4) + Math.sin(te * 2.1) * 5, tilt = Math.sin(te * 1.7) * 0.06 - 0.35 * bell(te, T.crash - 0.2, T.crash + 1.3);
+        ship(c, sx, sy, tilt, me, 1.15);
+        if (crestH > 60) {
+          c.save(); const g = c.createLinearGradient(0, 360 - crestH, 0, 420); g.addColorStop(0, "rgba(230,250,255,.95)"); g.addColorStop(0.25, "rgba(90,180,220,.95)"); g.addColorStop(1, "rgba(20,90,150,.98)");
+          c.fillStyle = g; c.beginPath(); c.moveTo(crestX - 160, 420); c.quadraticCurveTo(crestX - 60, 380 - crestH * 0.4, crestX, 380 - crestH); c.quadraticCurveTo(crestX - 70, 380 - crestH * 0.85, crestX - 90, 380 - crestH * 0.55);
+          c.quadraticCurveTo(crestX + 60, 380 - crestH * 0.9, crestX + 220, 420); c.lineTo(W + 300, 420); c.lineTo(W + 300, H); c.lineTo(crestX - 160, H); c.closePath(); c.fill(); c.restore();
+        }
+        burst(c, 420, 330, te, T.crash, { n: 60, speed: 420, life: 1.2, size: 9, color: "#e8fbff", gravity: 520, seed: 9 });
+        ring(c, 420, 360, te, T.crash, { r: 380, width: 16, color: "220,245,255" });
+        // something huge leaps out of the water
+        const fk = seg(te, T.fish, T.fish + 1.4);
+        if (fk > 0 && fk < 1) { const fx = lerp(620, 860, fk), fy = 380 - Math.sin(fk * Math.PI) * 170; c.save(); c.translate(fx, fy); c.rotate(lerp(-0.7, 0.9, fk)); c.fillStyle = "#39f0d8"; c.beginPath(); c.ellipse(0, 0, 42, 15, 0, 0, TAU); c.fill(); c.beginPath(); c.moveTo(-38, 0); c.lineTo(-60, -16); c.lineTo(-60, 16); c.closePath(); c.fill(); c.fillStyle = "#fff"; c.fillRect(24, -5, 5, 5); c.restore(); glowAt(c, fx, fy, 70, "120,255,230", 0.6 * Math.sin(fk * Math.PI)); }
+        burst(c, 860, 380, te, T.fish + 1.4, { n: 26, speed: 260, size: 6, color: "#e8fbff", gravity: 500, seed: 12 });
+        chapter(c, "I", "THE WAVES", "", te, 0.9, T.ch2 - 0.3);
+      } else if (te < T.ch3) { // ---------------- II: rebirth
+        skyGrad(c, [[0, "#12060a"], [0.6, "#2a0a10"], [1, "#3d1208"]]);
+        motes(c, te, { n: 60, seed: 21, color: "255,140,60", size: 4, speed: 0.18, a: 0.9 });
+        const cx = 480, foot = 360, fire = seg(te, T.shatter, T.reform + 0.5);
+        rays(c, cx, foot - 60, bell(te, T.shatter - 0.2, T.reform + 1.6) * 0.9, { n: 18, len: 700, color: "255,140,60", spin: te * 0.2 });
+        glowAt(c, cx, foot - 60, 260, "255,120,40", 0.25 + 0.5 * fire);
+        // the XP bar fills to level 50
+        const fillK = ease(seg(te, T.lv, T.lv50)), lv = Math.min(50, Math.floor(lerp(38, 50.99, fillK)));
+        const barA = 1 - seg(te, T.shatter - 0.2, T.shatter + 0.1);
+        if (barA > 0) { c.save(); c.globalAlpha *= barA; c.fillStyle = "rgba(0,0,0,.6)"; rrect(c, cx - 200, 440, 400, 22, 11); c.fill(); c.fillStyle = "#8fe58f"; rrect(c, cx - 196, 444, 392 * (lv >= 50 ? 1 : (fillK * 12.99) % 1), 14, 7); c.fill(); c.restore(); subtitle(c, `LEVEL ${lv}`, cx, 420, 22, barA, lv >= 50 ? "#ffd166" : "#e8fbe8"); }
+        // you, then the shatter, then you come back in fire
+        if (te < T.shatter) { shadow(c, cx, foot, 110); cube(c, me, cx, foot - Math.abs(Math.sin(te * 3)) * 4 * (te > T.lv50 ? 3 : 1), 110, { eyes: te > T.lv50 ? "glow" : "open", eyeGlow: seg(te, T.lv50, T.shatter) }); }
+        shatter(c, "worldbreaker", cx, foot, 110, te, T.shatter);
+        burst(c, cx, foot - 55, te, T.shatter, { n: 70, speed: 520, life: 1.1, size: 8, color: (r) => (r < 0.5 ? "#ffb347" : "#ff5a2a"), gravity: 100, seed: 31 });
+        if (te >= T.reform) {
+          const k = easeBack(seg(te, T.reform, T.reform + 0.5));
+          shadow(c, cx, foot, 120); glowAt(c, cx, foot - 60, 140, "255,170,60", 0.7);
+          cube(c, me, cx, foot, 120 * k, { eyes: "glow", eyeGlow: 1, tint: "#ff7a2a", tintA: 0.25 + 0.1 * Math.sin(te * 6) });
+          ring(c, cx, foot, te, T.reform, { r: 460, width: 18, color: "255,170,80" });
+          title(c, "REBIRTH", cx, 78, 64, seg(te, T.reform, T.reform + 0.5), { top: "#fff1c4", bottom: "#ff6a2a", glow: "rgba(255,110,40,.95)" });
+          NUMS.forEach(([num, what], i) => {
+            const t0 = T.nums + i * 0.62, a = seg(te, t0, t0 + 0.25), x = 180 + i * 200;
+            title(c, num, x, 150, 42, a, { top: "#ffffff", bottom: "#ffb347", glow: "rgba(255,150,60,.9)" }); void what;
+          });
+          // your painted flag
+          const fa = seg(te, T.nums + 0.3, T.nums + 0.8); if (fa > 0) { const f = flagArt(me); c.save(); c.globalAlpha *= fa; c.translate(780, 330); c.fillStyle = "#5a3a1f"; c.fillRect(-3, -10, 6, 120); for (let i = 0; i < f.stripes; i++) { c.fillStyle = i % 2 ? f.b : f.a; c.beginPath(); const y0 = -10 + i * (60 / f.stripes); c.moveTo(3, y0); for (let x = 0; x <= 90; x += 10) c.lineTo(3 + x, y0 + Math.sin(te * 5 + x / 20) * 4); c.lineTo(93, y0 + 60 / f.stripes + Math.sin(te * 5 + 4.5) * 4); for (let x = 90; x >= 0; x -= 10) c.lineTo(3 + x, y0 + 60 / f.stripes + Math.sin(te * 5 + x / 20) * 4); c.closePath(); c.fill(); } c.restore(); }
+          damageNum(c, "CRIT ×5", 330, 330, te, T.nums + 1.4, "#ffd166");
+          damageNum(c, "DODGE", 620, 300, te, T.nums + 1.9, "#7fd0ff");
+        }
+        chapter(c, "II", "REBIRTH", "", te, T.ch2 + 0.2, T.reform);
+      } else { // ---------------- III: Heaven
+        const up = ease(seg(te, T.ch3, T.gates));
+        skyGrad(c, [[0, `rgb(${lerp(30, 150, up)},${lerp(40, 200, up)},${lerp(90, 255, up)})`], [1, `rgb(${lerp(60, 255, up)},${lerp(90, 246, up)},${lerp(150, 220, up)})`]]);
+        cloudBand(c, lerp(-120, 80, up), te * 40, 0.55, 41, 0.8);
+        cloudBand(c, lerp(560, 150, up), te * 70, 0.85 * (1 - seg(te, T.gates, T.gates + 1)), 42, 1.2);
+        // the cloud floor
+        const floorY = lerp(700, 430, ease(seg(te, T.ch3 + 0.8, T.gates)));
+        c.fillStyle = "#f4f8ff"; c.fillRect(0, floorY, W, H - floorY + 10); cloudBand(c, floorY, te * 15, 1, 43, 1);
+        // the gates
+        const gk = seg(te, T.gates, T.gates + 0.6), ok = ease(seg(te, T.open, T.open + 1.2));
+        if (gk > 0) {
+          rays(c, 480, floorY - 150, ok * 0.9, { n: 20, len: 760, color: "255,236,170", spin: te * 0.1 });
+          glowAt(c, 480, floorY - 150, 300, "255,240,190", 0.3 + 0.5 * ok);
+          c.save(); c.globalAlpha *= gk; c.fillStyle = "#ffffff"; c.strokeStyle = "#d9b04a"; c.lineWidth = 4;
+          for (const sx of [-1, 1]) { rrect(c, 480 + sx * 150 - 18, floorY - 270, 36, 270, 8); c.fill(); c.stroke(); }
+          c.lineWidth = 10; c.strokeStyle = "#fffdf5"; c.beginPath(); c.arc(480, floorY - 260, 150, Math.PI, 0); c.stroke(); c.lineWidth = 4; c.strokeStyle = "#d9b04a"; c.stroke();
+          for (const sx of [-1, 1]) { c.save(); c.translate(480 + sx * 132, floorY); c.scale(sx * (1 - ok * 0.85), 1); c.strokeStyle = "#e8c35a"; c.lineWidth = 5; for (let k = 0; k < 8; k++) { c.beginPath(); c.moveTo(-k * 16, -250 + k * 2); c.lineTo(-k * 16, 0); c.stroke(); } c.restore(); }
+          c.restore();
+        }
+        // the Devil and the Angel
+        const vk = easeOut3(seg(te, T.vs, T.vs + 0.6));
+        if (vk > 0) {
+          focusLines(c, 480, 300, 0.35 * bell(te, T.vs, T.vs + 1.6), { n: 60, inner: 200, color: "255,240,200", seed: 8 });
+          const dx = lerp(-160, 200, vk), ax = lerp(W + 160, 760, vk), hitD = te >= T.hitD, hitA = te >= T.hitA;
+          const recoilD = 18 * bell(te, T.hitD, T.hitD + 0.4), recoilA = 18 * bell(te, T.hitA, T.hitA + 0.4);
+          glowAt(c, dx, floorY - 80, 140, "255,60,30", 0.5); glowAt(c, ax, floorY - 80, 140, "255,230,140", 0.5);
+          shadow(c, dx, floorY, 140); cube(c, DEVIL, dx - recoilD, floorY, 140, { fx: 1, eyes: "glow", eyeGlow: 0.2, tint: "#ff2010", tintA: 0.35 + (hitD ? 0.25 * bell(te, T.hitD, T.hitD + 0.3) : 0) }); horns(c, dx - recoilD, floorY, 140);
+          wings(c, ax + recoilA, floorY, 140, Math.sin(te * 4) * 0.12); shadow(c, ax, floorY, 140); cube(c, ANGEL, ax + recoilA, floorY, 140, { fx: -1, eyes: "glow", eyeGlow: 1, tint: "#fff6c8", tintA: 0.45 });
+          plate(c, "THE DEVIL", dx, floorY - 170, "#ff8a6a", 14, vk); plate(c, "THE ANGEL", ax, floorY - 196, "#ffe7a3", 14, vk);
+          burst(c, dx, floorY - 70, te, T.hitD, { n: 34, speed: 340, size: 7, color: "#ffb070", seed: 51 }); burst(c, ax, floorY - 70, te, T.hitA, { n: 34, speed: 340, size: 7, color: "#fff2b0", seed: 52 });
+          damageNum(c, "CRIT", dx, floorY - 200, te, T.hitD, "#ffd166"); damageNum(c, "CRIT", ax, floorY - 220, te, T.hitA, "#ffd166");
+        }
+        // you, and the boomerang: out through the Devil, across to the Angel, and home
+        const yk = easeOut3(seg(te, T.vs + 0.3, T.vs + 1.0));
+        if (yk > 0 && te < T.end + 0.3) {
+          const mx = 480, my = floorY + 6;
+          shadow(c, mx, my, 90); cube(c, me, mx, my - 8 * bell(te, T.toss - 0.2, T.toss + 0.3), 90 * yk, { eyes: "glow", eyeGlow: 0.6 });
+          const bk = seg(te, T.toss, T.back + 0.5);
+          if (bk > 0 && bk < 1) { // a loop: out left to the Devil, over to the Angel, back to you
+            const pts = [[mx, my - 60], [200, floorY - 80], [480, floorY - 250], [760, floorY - 80], [mx, my - 60]], u = bk * 4, i = Math.min(3, Math.floor(u)), f = ease(u - i);
+            const [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
+            boomerang(c, lerp(x1, x2, f), lerp(y1, y2, f), te * 18, 1.3);
+            glowAt(c, lerp(x1, x2, f), lerp(y1, y2, f), 40, "255,220,150", 0.6);
+          }
+        }
+        chapter(c, "III", "HEAVEN", "", te, T.ch3 + 0.4, T.end - 0.2);
+        // the end: everyone online on the clouds, and the title
+        const ek = seg(te, T.end, T.end + 0.6);
+        if (ek > 0) {
+          c.fillStyle = `rgba(255,252,240,${0.45 * ek})`; c.fillRect(0, 0, W, H);
+          const n = Math.min(team.length, 10), row = (i) => 480 + (i - (n - 1) / 2) * 76;
+          for (let i = 0; i < n; i++) { shadow(c, row(i), 425, 56); cube(c, team[i], row(i), 425 - 6 * Math.abs(Math.sin(te * 4 + i)), 56, { eyes: "glow", eyeGlow: 0.5, alpha: ek }); }
+          title(c, "ASCENSION", 480, 170, 86, ek, { top: "#ffffff", bottom: "#ffd166", glow: "rgba(255,230,150,.95)" });
+          const sa = seg(te, T.end + 0.4, T.end + 0.9);
+          c.save(); c.globalAlpha *= sa * 0.75; c.fillStyle = "#1b2240"; rrect(c, 120, 442, 720, 44, 22); c.fill(); c.restore();
+          const rest = team.slice(1).map((p) => p.name).slice(0, 12); if (S.spec.more) rest.push(`and ${S.spec.more} more`);
+          if (rest.length) rollCall(c, `${me.name}, with `, rest, 480, 466, 700, seg(te, T.end + 0.9, T.end + 1.3), "#fff6dc");
+          else subtitle(c, me.name, 480, 464, 18, seg(te, T.end + 0.9, T.end + 1.3), "#fff6dc");
+        }
+      }
+      c.restore();
+      finish(c, te, real, dur, S, { flashes: [[T.crash, 0.5], [T.shatter, 0.6], [T.reform, 0.4], [T.open, 0.7], [T.end, 0.6]] });
+    },
+  };
+}
 // ---- the player --------------------------------------------------------------------------------
 function sceneFor(kind) {
   if (kind === "king") return sceneKing(false);
   if (kind === "kingAsleep") return sceneKing(true);
   if (kind === "release") return sceneRelease();
+  if (kind === "ascension") return sceneAscension();
   if (kind === "blackbeard") return sceneSeaBattle();
   if (BOSS[kind]) return sceneBossFight(kind);
   if (kind === "swordOfLife") return sceneSwordOfLife();
@@ -2396,7 +2568,7 @@ export function startCinema({ spec, onDone, onSkip, speed = 1 }) {
   const reduce = !!globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
   const skippable = cinemaSkippable(spec.kind);
   const wrap = document.createElement("div"); wrap.id = "cinema";
-  wrap.innerHTML = `<canvas></canvas>${skippable ? `<button type="button" class="cineSkip">Skip ›</button>` : `<span class="cineLock">Update 50</span>`}`;
+  wrap.innerHTML = `<canvas></canvas>${skippable ? `<button type="button" class="cineSkip">Skip ›</button>` : `<span class="cineLock">${spec.kind === "release" ? "Update 50" : ""}</span>`}`;
   document.body.appendChild(wrap);
   const cv = wrap.querySelector("canvas"), c = cv.getContext("2d");
   const S = { spec, reduce };

@@ -3,6 +3,8 @@
 // each part of the Caverns, Null Isle); the films get their own music; effects follow what happens in the game.
 const LS = "ow_audio_v1";
 const DEFAULTS = { music: 0.6, sfx: 0.6, muted: false };
+// Everything plays 3× louder than it used to; the volume sliders still turn it down.
+const LOUDER = 3;
 let ac = null, master, comp, musicBus, sfxBus, sfxBusReal, musicRev, sfxRev, noiseBuf;
 const settings = (() => { try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(LS) || "{}") }; } catch { return { ...DEFAULTS }; } })();
 
@@ -11,8 +13,8 @@ export function setSettings(p) { Object.assign(settings, p); try { localStorage.
 function applyVolumes() {
   if (!ac) return; const t = ac.currentTime;
   master.gain.setTargetAtTime(settings.muted ? 0 : 1, t, 0.05);
-  musicBus.gain.setTargetAtTime(settings.music * 0.8, t, 0.1);
-  sfxBusReal.gain.setTargetAtTime(settings.sfx * 0.45, t, 0.05); // effects sit under the music, not on top of it
+  musicBus.gain.setTargetAtTime(settings.music * 0.8 * LOUDER, t, 0.1);
+  sfxBusReal.gain.setTargetAtTime(settings.sfx * 0.45 * LOUDER, t, 0.05); // effects sit under the music, not on top of it
 }
 // Browsers only allow sound after the player has clicked or pressed a key.
 export function unlock() {
@@ -32,7 +34,7 @@ function init() {
   setInterval(tick, 25);
 }
 function graph() {
-  comp = ac.createDynamicsCompressor(); comp.threshold.value = -12; comp.knee.value = 8; comp.ratio.value = 5; comp.attack.value = 0.004; comp.release.value = 0.2; comp.connect(ac.destination);
+  comp = ac.createDynamicsCompressor(); comp.threshold.value = -4; comp.knee.value = 3; comp.ratio.value = 12; comp.attack.value = 0.002; comp.release.value = 0.15; comp.connect(ac.destination);
   master = ac.createGain(); master.connect(comp);
   musicBus = ac.createGain(); musicBus.connect(master);
   sfxBus = sfxBusReal = ac.createGain(); sfxBus.connect(master);
@@ -243,6 +245,15 @@ const TRACKS = {
       if (s === 0 && bar % 4 === 3) { I.strings(t, 52, sd * 14, 0.6, bus); I.strings(t, 53, sd * 14, 0.45, bus); } // a half-step rub that tightens before the loop comes round
     }
   } },
+  // v53 Heaven: slow and bright. Choir chords, a harp climbing up through them, bells now and then, a flute tune.
+  heaven: { sd: sd4(64), spb: 16, swing: 0, bed: "wind", play(i, t, sd, bus) {
+    const s = i % 16, bar = (i / 16) | 0, ch = [[62, 66, 69, 73], [59, 62, 66, 69], [55, 59, 62, 66], [57, 61, 64, 69]][bar % 4]; // Dmaj7 Bm7 Gmaj7 A
+    if (s === 0) { ch.forEach((m) => I.choir(t, m, sd * 16, 0.5, bus)); I.pad(t, ch[0] - 12, sd * 16, 0.6, bus); I.bass(t, ch[0] - 24, sd * 14, 0.3, bus); }
+    if (s % 2 === 0) I.harp(t, ch[(s / 2) % 4] + 12 + (s >= 8 ? 12 : 0), sd * 3, 0.45, bus);
+    const tune = [[[0, 78, 6], [6, 76, 2], [8, 74, 8]], [[0, 73, 4], [4, 74, 4], [8, 76, 8]], [[0, 78, 4], [4, 81, 4], [8, 79, 4], [12, 78, 4]], [[0, 76, 12]]][bar % 4];
+    if (bar % 8 >= 2) for (const [at, m, len] of tune) if (at === s) I.flute(t, m, sd * len, 0.4, bus);
+    if (rnd(bar, s) < 0.05) I.bell(t, 86 + ((rnd(s, bar) * 4) | 0) * 2, 0.8, 0.22, bus);
+  } },
   // ---- the Caverns, one for each part
   grotto: { sd: sd4(70), spb: 16, swing: 0, bed: null, play(i, t, sd, bus) { // the healing spring: harp and soft pads
     const s = i % 16, bar = (i / 16) | 0, ch = [[57, 60, 64, 71], [53, 57, 60, 64], [48, 52, 55, 62], [55, 59, 62, 66]][bar % 4];
@@ -354,7 +365,7 @@ const TRACKS = {
 
 let cur = null, nextT = 0, step = 0, zoneName = null, zoneLvl = 0, film = null;
 // Evens the tracks out so moving between places doesn't jump in volume (measured, see t_audio.py).
-const TRACK_GAIN = { murk: 1.1, land: 0.85, shallow: 1, deep: 0.65, grotto: 2.6, keeper: 1.5, crystal: 1.3, fungal: 2.0, lake: 1.7, ossuary: 0.7, warden: 0.5, tunnel: 3.5, null: 0.6, fight: 0.45, epic: 0.6 };
+const TRACK_GAIN = { heaven: 1.4, murk: 1.1, land: 0.85, shallow: 1, deep: 0.65, grotto: 2.6, keeper: 1.5, crystal: 1.3, fungal: 2.0, lake: 1.7, ossuary: 0.7, warden: 0.5, tunnel: 3.5, null: 0.6, fight: 0.45, epic: 0.6 };
 
 // ---------------------------------------------------------------- one score per film
 // More instruments for the scores.
@@ -410,6 +421,14 @@ function score(cfg) {
   } };
 }
 const SCORES = {
+  // v53 Ascension: a sea shanty swell for the waves, war drums and brass for rebirth, then choir and bells for Heaven.
+  film_ascension: score({ sd: sd4(132), prog: [[62, 66, 69], [59, 62, 66], [55, 59, 62], [57, 61, 64]], win: [[62, 66, 69], [67, 71, 74], [69, 73, 76], [62, 66, 69]],
+    always: ({ s, t, sd, ch, bus, lvl }) => { if (lvl < 2 && s % 2 === 0) I.harp(t, ch[(s / 2) % 3] + 12, sd * 2, 0.7, bus); },
+    build: ({ s, t, sd, ch, bus, bar }) => { if (s === 0) { I.pad(t, ch[0] - 12, sd * 16, 0.9, bus); ch.forEach((m) => I.strings(t, m, sd * 16, 0.6, bus)); } if (s === 0 || s === 10) taiko(t, bus, 0.6); if (bar % 2 === 1 && s >= 8) roll(t, sd, bus, 0.25 + (s - 8) * 0.05, 2); },
+    full: ({ s, t, sd, ch, root, bus, bar }) => { if (s % 2 === 0) I.bass(t, root, sd * 1.5, 0.8, bus); if ([0, 6, 8, 14].includes(s)) kick(t, bus, 0.75); if (s === 4 || s === 12) snare(t, bus, 0.6); hat(t, bus, s % 2 ? 0.25 : 0.45);
+      if (s === 0) { ch.forEach((m) => { I.brass(t, m, sd * 4, 1, bus); I.choir(t, m + 12, sd * 16, 0.55, bus); }); if (bar % 2 === 0) crash(t, bus, 0.5); } },
+    winPart: ({ s, t, sd, ch, bus }) => { if (s === 0) { ch.forEach((m) => { I.choir(t, m + 12, sd * 16, 0.8, bus); I.strings(t, m + 12, sd * 16, 0.7, bus); I.brass(t, m, sd * 12, 0.7, bus); }); crash(t, bus, 0.5); timpani(t, bus, 0.8, 55); } if (s % 4 === 2) I.bell(t, ch[(s / 4 | 0) % 3] + 24, 1.2, 0.4, bus); if (s % 2 === 0) I.harp(t, ch[(s / 2) % 3] + 24, sd, 0.5, bus); },
+    lead: "brass", leadLen: 2, tune: [[78, 0, 0, 76, 0, 0, 74, 0, 76, 0, 78, 0, 81, 0, 0, 0], [78, 0, 0, 76, 0, 0, 74, 0, 71, 0, 0, 0, 74, 0, 0, 0], [79, 0, 0, 78, 0, 0, 76, 0, 74, 0, 76, 0, 79, 0, 0, 0], [81, 0, 0, 0, 85, 0, 0, 0, 86, 0, 0, 0, 0, 0, 0, 0]] }),
   // Taking the crown: a battle. Hard 16th strings and war drums from the start, the full fight when the duel
   // begins (pounding drums, brass stabs, choir, a fast heroic line); only the win turns royal (coronation).
   film_king: score({ sd: sd4(160), prog: [[57, 60, 64], [53, 57, 60], [55, 59, 62], [52, 56, 59]], win: [[60, 64, 67], [65, 69, 72], [67, 71, 74], [60, 64, 67]],
@@ -684,7 +703,7 @@ export function filmStart(kind) {
 export function filmCue(name) {
   if (!ac || !film) return;
   if (name === "drop" && cur) { cur.lvl = 1; if (cur.tr.phonk) { step = 0; nextT = ac.currentTime + 0.01; sfx("dropHit", { gap: 0 }); } return; } // phonk edit: the beat drops on the frame
-  if (name === "climax" && cur && film.kind === "release") { cur.lvl = 2; return; }
+  if (name === "climax" && cur && (film.kind === "release" || film.kind === "ascension")) { cur.lvl = 2; return; }
   if (name === "victory") { sfx("victory", { gap: 0, vol: filmVol("victory") }); if (cur) cur.lvl = 2; return; }
   sfx(name, { gap: 0.02, vol: filmVol(name) });
   // the music ducks under every hit so the hit cuts through (deeper and longer for the big ones)
@@ -702,7 +721,7 @@ export function filmEnd() {
 export async function _render(name, lvl = 1, seconds = 12, cues = [], sr = 44100, film = null) {
   const keep = { ac, master, comp, musicBus, sfxBus, sfxBusReal, musicRev, sfxRev, noiseBuf };
   ac = new OfflineAudioContext(2, Math.ceil(sr * seconds), sr); graph();
-  musicBus.gain.value = 0.6 * 0.8; sfxBusReal.gain.value = 0.6 * 0.45;
+  musicBus.gain.value = 0.6 * 0.8 * LOUDER; sfxBusReal.gain.value = 0.6 * 0.45 * LOUDER;
   const tr = TRACKS[name], g = ac.createGain(); g.connect(musicBus); const g2 = ac.createGain(); g2.gain.value = TRACK_GAIN[name] ?? 1; g2.connect(tr.chain ? tr.chain(g) : g);
   if (tr.bed) bed(tr.bed, g);
   if (film) {

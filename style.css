@@ -196,6 +196,15 @@ label.check { flex-direction: row; align-items: flex-start; gap: 8px; color: var
 .powerLevels { display: flex; gap: 5px; margin-top: auto; }
 .powerLevels i { height: 7px; flex: 1; border-radius: 99px; background: #29424a; }
 .powerLevels i.filled { background: #5ed7e8; }
+.powerLevels i.reborn { background: #4a2a1e; }
+.powerLevels i.reborn.filled { background: #ff9a4d; }
+.flagPaint .flagRow { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-start; }
+.flagGrid { display: grid; width: min(360px, 100%); aspect-ratio: 12 / 8; gap: 1px; background: #1b2a30; border: 2px solid #3a5560; border-radius: 6px; overflow: hidden; touch-action: none; cursor: crosshair; }
+.flagGrid i { display: block; }
+.flagPal { display: grid; grid-template-columns: repeat(4, 30px); gap: 6px; }
+.flagPal button { width: 30px; height: 30px; border-radius: 7px; border: 2px solid rgba(255,255,255,.25); padding: 0; cursor: pointer; }
+.flagPal button.on { border-color: #ffd166; box-shadow: 0 0 0 2px #ffd166; }
+.flagBtns { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
 .powerCard button.primary { background: #5ed7e8; border-color: #5ed7e8; color: #061b23; }
 .equipButtons { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: auto; }
 .bindList { display: grid; gap: 7px; }
@@ -508,3 +517,21 @@ body.preRelease #deathScreen .ghostCopy, body:not(.preRelease) #deathScreen .old
 
 /* v50 Pack Stall: the shared roll uses the ability-pack strip, inside the stall card */
 .stallRoll:empty{display:none}.stallRoll{margin-top:8px;min-width:0;max-width:100%;overflow:hidden}.seaGrid>.seaCard{min-width:0}.stallRoll .packRollWindow{max-width:100%}.stallRoll .packRollItem{width:92px;min-height:58px;font-size:11px}.stallRoll .packRollItem span{font-size:18px}.stallRoll .packRollTitle{font-weight:800;text-align:center;margin-bottom:6px}.stallRoll.complete .packRollTitle{color:#f6d36a}
+/* v51 Fortune Wheels (the Pack Stall) */
+.wheelTabs{display:flex;gap:8px;margin:8px 0 10px}.wheelTabs button{flex:1;padding:10px;border-radius:10px;border:1px solid #5a4a8a;background:#1b1530;color:#e9ddff;font-weight:800;cursor:pointer}
+.wheelTabs button.on{background:linear-gradient(180deg,#ffd166,#e8a91c);color:#2a1606;border-color:#ffd166;box-shadow:0 0 14px rgba(255,209,102,.45)}
+.wheelBody{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:start}
+.wheelStage{position:relative;width:100%;max-width:340px;aspect-ratio:1;margin:0 auto}.wheelCanvas{width:100%;height:100%;display:block}
+.wheelHub{position:absolute;left:50%;top:52%;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;line-height:1;pointer-events:none}
+.wheelHub b{font-size:30px;color:#ffe9a8;text-shadow:0 0 10px rgba(255,209,102,.6)}.wheelHub small{font-size:10px;color:#bfb1e0;letter-spacing:.08em;text-transform:uppercase}
+.wheelSide{display:flex;flex-direction:column;gap:9px;min-width:0}.wheelHead{font-size:20px;font-weight:900;color:#ffe9a8}
+.wheelStats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.wheelStats>div{background:#17122a;border:1px solid #3d3263;border-radius:9px;padding:7px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.wheelStats small{color:#a99bd0;font-size:10px;text-transform:uppercase;letter-spacing:.05em}.wheelStats b{font-size:14px;overflow-wrap:anywhere}
+.wheelBuy{display:flex;gap:6px}.wheelBuy button{flex:1;padding:11px 0;border-radius:10px;border:0;background:linear-gradient(180deg,#7a3be0,#5a22b8);color:#fff;font-weight:900;font-size:15px;cursor:pointer;box-shadow:0 3px 0 #3a1580}
+.wheelBuy button:hover:not(:disabled){filter:brightness(1.15)}.wheelBuy button:disabled{opacity:.4;cursor:default}
+.wheelOdds{display:flex;flex-wrap:wrap;gap:5px}.wheelChip{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:999px;background:#17122a;border:1px solid #3d3263;font-size:12px;font-weight:800}
+.wheelChip i{width:10px;height:10px;border-radius:50%;display:inline-block}.wheelChip small{color:#a99bd0;font-weight:600}
+.wheelHist small{color:#a99bd0;font-size:10px;text-transform:uppercase;letter-spacing:.05em}.wheelHist>div{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}
+.wheelPast{padding:2px 7px;border-radius:6px;font-size:11px;font-weight:900;color:#fff;text-shadow:0 1px 1px rgba(0,0,0,.5)}
+.wheelResult{min-height:26px;font-size:16px;font-weight:800;text-align:center}.wheelResult .rolling{color:#bfb1e0}.wheelResult .landed{color:#d9d3ea}.wheelResult .landed.win{color:#ffe17a;text-shadow:0 0 12px rgba(255,209,102,.7)}
+@media (max-width:720px){.wheelStage{max-width:290px}}

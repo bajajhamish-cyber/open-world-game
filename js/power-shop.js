@@ -1,12 +1,15 @@
 // Power Plaza: permanent upgrades, five collectible packs, two standard slots and a dedicated Shift slot.
 import { packRollOffset } from "./shared/pack-roll.js";
 import { LUCKY_XP_MAX, luckyXpChance, luckyXpCost, luckyXpMult } from "./shared/lucky-xp.js";
+import { REBIRTH_MIN_LEVEL, REBIRTH_BONUS_MAX, REBIRTH_UNLOCKS, mainMaxFor, BASE_MAIN_MAX, EXTRA_MAIN_UNITS, EXTRA_MAIN_POINTS, EXTRA_MAIN_CUBES, REBIRTH_MAIN_IDS,
+  CRIT_DODGE_POINTS, CRIT_DODGE_CUBES, critStats, dodgeStats, critDodgeMaxFor, FLAG_W, FLAG_H, FLAG_PALETTE } from "./shared/rebirth-data.js";
+const MAIN_UNITS = [0, 1, 2, 4, 8, 16, 40, ...EXTRA_MAIN_UNITS];
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 export const UPGRADE_DEFS = {
   cooldown: { name: "Quick Hands", icon: "⏱️", desc: "Main level totals are 1, 2, 4, 8, 16, then 40 effect units (each level replaces the last). Each unit reduces the E/Q cooldown by a safe diminishing amount. Levels 4–6 also need Windrunner Cubes.", costs: [25, 45, 70, 120, 180, 260] },
-  range: { name: "Long Reach", icon: "🎯", desc: "Main level totals are 1, 2, 4, 8, 16, then 40 effect units (each level replaces the last). Each unit adds 4% weapon range, up to 3.6× at 65 total units (Main Level 6 plus 25 Skill Levels). Title bonuses are applied separately; the final Q shot distance is capped at 900 px. Levels 4–6 also need Spellguard Cubes.", costs: [25, 45, 70, 120, 180, 260] },
+  range: { name: "Long Reach", icon: "🎯", desc: "Main level totals are 1, 2, 4, 8, 16, then 40 effect units (each level replaces the last). Each unit adds 3.6% weapon range, up to 3.34× at 65 total units (Main Level 6 plus 25 Skill Levels). Title bonuses are applied separately; the final Q shot distance is capped at 900 px. Levels 4–6 also need Spellguard Cubes.", costs: [25, 45, 70, 120, 180, 260] },
   damage: { name: "Power Strike", icon: "💥", desc: "Main level totals are 1, 2, 4, 8, 16, then 40 effect units (each level replaces the last). Each unit adds 1 damage to Q and 0.5 damage to the E slash. Levels 4–6 also need Ravager Cubes.", costs: [30, 50, 75, 130, 195, 280] },
   health: { name: "Extra Health", icon: "❤️", desc: "Main level totals are 1, 2, 4, 8, 16, then 40 effect units (each level replaces the last). Each unit adds 5 maximum health. Levels 4–6 also need Stonebreaker Cubes.", costs: [25, 45, 70, 120, 180, 260] },
   speed: { name: "Player Speed", icon: "👟", desc: "Main level totals are 1, 2, 4, 8, 16, then 40 effect units (each level replaces the last). Each unit adds 2% movement speed, up to 2.3× at 65 total units (Main Level 6 plus 25 Skill Levels). Title bonuses are applied separately. Levels 4–6 also need Veteran Cubes.", costs: [35, 60, 90, 140, 210, 300] },
@@ -118,14 +121,14 @@ export function setState(data) {
   while (bindings.length < 2) bindings.push("");
   state = {
     points: Math.max(0, Number(data.points) || 0),
-    upgrades: {
-      cooldown: Math.max(0, Math.min(6, Number(u.cooldown) || 0)),
-      range: Math.max(0, Math.min(6, Number(u.range) || 0)),
-      damage: Math.max(0, Math.min(6, Number(u.damage) || 0)),
-      health: Math.max(0, Math.min(6, Number(u.health) || 0)),
-      speed: Math.max(0, Math.min(6, Number(u.speed) || 0)),
-      respawn: Math.max(0, Math.min(10, Number(u.respawn) || 0)),
-    },
+    upgrades: Object.fromEntries(["cooldown", "range", "damage", "health", "speed", "respawn"].map((id) => [id, Math.max(0, Math.min(mainMaxFor(data, id), Number(u[id]) || 0))])),
+    // v52 rebirth
+    level: Math.max(1, Math.floor(Number(data.level) || 1)),
+    rebirths: Math.max(0, Math.floor(Number(data.rebirths) || 0)),
+    crit: Math.max(0, Math.floor(Number(data.crit) || 0)), dodge: Math.max(0, Math.floor(Number(data.dodge) || 0)),
+    devilCubes: Math.max(0, Math.floor(Number(data.devilCubes) || 0)), angelCubes: Math.max(0, Math.floor(Number(data.angelCubes) || 0)),
+    flagArt: typeof data.flagArt === "string" ? data.flagArt : null,
+    permanent: Array.isArray(data.permanent) ? data.permanent : [], swords: data.swords || {},
     skillPoints: Math.max(0, Math.floor(Number(data.skillPoints ?? data.power?.skillPoints) || 0)),
     luckyXp: Math.max(0, Math.min(LUCKY_XP_MAX, Math.floor(Number(data.luckyXp ?? data.power?.luckyXp) || 0))),
     doubloons: Math.max(0, Math.floor(Number(data.doubloons ?? data.power?.doubloons) || 0)),
@@ -157,13 +160,13 @@ function send(action, data = {}) { actionHandler({ t: "power", action, ...data }
 function cardButton(label, attrs = "", cls = "") { return `<button type="button" class="${cls}" ${attrs}>${label}</button>`; }
 
 function upgradesHtml() {
-  const rawMainUnits = (id, level = state.upgrades[id] || 0) => [0, 1, 2, 4, 8, 16, 40][Math.min(6, level)] || 0;
+  const rawMainUnits = (id, level = state.upgrades[id] || 0) => MAIN_UNITS[Math.min(MAIN_UNITS.length - 1, level)] || 0;
   const cappedUnits = (id, units) => id === "range" || id === "speed" ? Math.min(65, units) : units;
   const currentUnits = (id) => cappedUnits(id, rawMainUnits(id) + (state.skillLevels[id] || 0));
   const cooldownReduction = (units) => 100 * (1 - 1 / (1 + units * 0.1));
   const bonusText = (id, units) => {
     if (id === "cooldown") return `${cooldownReduction(units).toFixed(1)}% shorter cooldown`;
-    if (id === "range") return `+${units * 4}% range · ${(1 + units * 0.04).toFixed(2)}×`;
+    if (id === "range") return `+${+(units * 3.6).toFixed(1)}% range · ${(1 + units * 0.036).toFixed(2)}×`;
     if (id === "damage") return `+${units.toLocaleString()} Q damage · +${(units / 2).toLocaleString()} E damage`;
     if (id === "health") return `+${(units * 5).toLocaleString()} max HP`;
     if (id === "speed") return `+${(units * 2).toFixed(0)}% speed · ${(1 + units * 0.02).toFixed(2)}×`;
@@ -173,17 +176,18 @@ function upgradesHtml() {
     const diff = Math.max(0, after - before);
     if (!diff) return "No further increase · cap reached";
     if (id === "cooldown") return `-${(cooldownReduction(after) - cooldownReduction(before)).toFixed(1)}% cooldown`;
-    if (id === "range") return `+${diff * 4}% range`;
+    if (id === "range") return `+${+(diff * 3.6).toFixed(1)}% range`;
     if (id === "damage") return `+${diff} Q damage · +${diff / 2} E damage`;
     if (id === "health") return `+${diff * 5} max HP`;
     if (id === "speed") return `+${diff * 2}% speed`;
     return `-${diff * 10}s respawn`;
   };
   const cards = Object.entries(UPGRADE_DEFS).map(([id, def]) => {
-    const level = state.upgrades[id] || 0, max = def.costs.length, baseCost = def.costs[level];
+    const level = state.upgrades[id] || 0, max = mainMaxFor(state, id), extra = level >= BASE_MAIN_MAX ? level - BASE_MAIN_MAX : -1;
+    const baseCost = level >= max ? undefined : extra >= 0 ? EXTRA_MAIN_POINTS[extra] : def.costs[level];
     const cost = baseCost === undefined ? undefined : Math.ceil(baseCost * (1 + state.shopMarkupPct / 100));
     const cubeType = id !== "respawn" && level >= 3 ? UPGRADE_CUBE[id] : null;
-    const cubeCost = id === "respawn" ? 0 : cubeCostFor(level);
+    const cubeCost = id === "respawn" ? 0 : extra >= 0 ? EXTRA_MAIN_CUBES[extra] : cubeCostFor(level);
     const haveCubes = Number(state.eliteCubes?.[cubeType] || 0);
     const needsCube = !!cubeType && haveCubes < cubeCost;
     const isCapped = (id === "range" || id === "speed") && currentUnits(id) >= 65;
@@ -201,7 +205,7 @@ function upgradesHtml() {
     const skillPerLevel = id === "respawn" ? "Not available" : deltaText(id, allNow, skillAfter);
     const skillCurrentText = id === "respawn" ? "" : (skillLevel > 0 ? deltaText(id, cappedUnits(id, rawMainUnits(id)), allNow) : "Not upgraded yet");
     const canSkill = id !== "respawn" && !isCapped && !skillLevelCapped && Number.isSafeInteger(skillCost) && state.skillPoints >= skillCost;
-    const sealBtn = id !== "respawn" && state.ascendantSeals > 0 && level < max && !isCapped ? cardButton(`Use Elder Seal · max level`, `data-seal="${id}"`, "primary") : "";
+    const sealBtn = id !== "respawn" && state.ascendantSeals > 0 && level < BASE_MAIN_MAX && !isCapped ? cardButton(`Use Elder Seal · max level`, `data-seal="${id}"`, "primary") : "";
     const skillBar = id === "respawn" ? "" : `<div class="skillUpgradePanel">
       <div class="skillUpgradeHead"><b>Skill level ${skillLevel.toLocaleString()}</b><span>${state.skillPoints.toLocaleString()} SP available</span></div>
       <div class="skillUpgradeFacts"><span>Next skill level</span><b>${skillPerLevel}</b></div>
@@ -215,7 +219,7 @@ function upgradesHtml() {
         <div><span>Current main bonus</span><b>${esc(mainCurrentText)}</b></div>
         <div><span>Next main level</span><b>${esc(mainNextText)}</b></div>
       </div>
-      <div class="powerLevels">${def.costs.map((_, i) => `<i class="${i < level ? "filled" : ""}"></i>`).join("")}</div>
+      <div class="powerLevels">${Array.from({ length: max }, (_, i) => `<i class="${i < level ? "filled" : ""}${i >= BASE_MAIN_MAX ? " reborn" : ""}"></i>`).join("")}</div>
       ${level >= max ? `<div class="price">Fully upgraded</div>` : mainCapped ? `<div class="price">Maximum effect reached</div>` : needsCube ? `<div class="price">Requires ${cubeCost} ${esc(cubeType)} Cube${cubeCost === 1 ? "" : "s"} + ${cost} pts</div>` : cardButton(`Upgrade main · ${cost} pts${cubeCost ? ` + ${cubeCost} ${cubeType} cube${cubeCost === 1 ? "" : "s"}` : ""}`, `data-upgrade="${id}" ${cost !== undefined && state.points >= cost ? "" : "disabled"}`, cost !== undefined && state.points >= cost ? "primary" : "")}${sealBtn}
       ${skillBar}
       ${id !== "respawn" ? `<div class="upgradeTotal"><span>Total bonus</span><b>${esc(bonusText(id, allNow))}</b></div>` : `<div class="upgradeTotal"><span>Respawn wait remaining</span><b>${120 - level * 10}s</b></div>`}
@@ -224,6 +228,80 @@ function upgradesHtml() {
   const names = ["ravager","spellguard","veteran","windrunner","stonebreaker"];
   const inventory = `<section class="cubeInventory"><h3>Upgrade materials</h3><div class="cubeGrid"><div><b>Skill Points</b><span>${state.skillPoints.toLocaleString()}</span></div><div><b>Elder Seals</b><span>${Number(state.ascendantSeals || 0)}</span></div>${names.map(k => `<div><b>${esc(k[0].toUpperCase()+k.slice(1))}</b><span>${Number(state.eliteCubes[k]||0)} cubes · ${Number(state.eliteKeys[k]||0)} keys</span></div>`).join("")}</div></section>`;
   return `<p class="muted small powerIntro">Main: points + required cubes. Skills: 1 Skill Point per level-up. Both add to the total bonus; title bonuses are separate.</p>${inventory}<div class="powerCards">${cards}${luckyXpCard()}</div>`;
+}
+
+// ---------------------------------------------------------------- v52 Rebirth tab
+const MAIN_NAMES = { cooldown: "Quick Hands", range: "Long Reach", damage: "Power Strike", health: "Extra Health", speed: "Player Speed", respawn: "Quick Recovery" };
+let flagDraft = null, flagColour = 1;
+function rebirthMissingList() {
+  const out = [];
+  if (state.level < REBIRTH_MIN_LEVEL) out.push(`Reach level ${REBIRTH_MIN_LEVEL} (you're ${state.level})`);
+  for (const id of Object.keys(MAIN_NAMES)) {
+    const lvl = state.upgrades[id] || 0, max = mainMaxFor(state, id);
+    const units = MAIN_UNITS[Math.min(MAIN_UNITS.length - 1, lvl)] + (state.skillLevels[id] || 0);
+    const capped = (id === "range" || id === "speed") && units >= 65;
+    if (lvl < max && !capped) out.push(`Max ${MAIN_NAMES[id]} (${lvl}/${max})`);
+  }
+  return out;
+}
+function rebirthHtml() {
+  const r = state.rebirths, next = r + 1, missing = rebirthMissingList();
+  const unlockText = { 1: "Paint your own ship flag", 2: "Reborn Isle: three sea ability packs", 3: "Critical Hit and Dodge", 4: "Critical Hit and Dodge up to level 6" };
+  const lose = [state.tokens.green + state.tokens.purple + state.tokens.red > 0 && "your Eldritch tokens", state.tokenAbilities.length && "your token abilities",
+    state.permanent.length && "your title", (state.swords.life || state.swords.death) && "your Sword of " + (state.swords.life ? "Life" : "Death")].filter(Boolean);
+  let h = `<p class="muted small powerIntro">Max every main upgrade and reach level ${REBIRTH_MIN_LEVEL} to rebirth. You go back to level 1 and every main, skill and Ultra upgrade resets. Your Eldritch tokens, token abilities, titles and Swords of Life / Death are gone too. Points, cubes, ships, fish and ability packs stay.</p>`;
+  h += `<section class="cubeInventory"><h3>Rebirth ${r}</h3><div class="cubeGrid"><div><b>XP bonus</b><span>+${Math.min(r, REBIRTH_BONUS_MAX) * 10}%</span></div><div><b>Extra main levels</b><span>+${Math.min(r, REBIRTH_BONUS_MAX)} (Quick Hands, Power Strike, Extra Health)</span></div><div><b>Devil Cubes</b><span>${state.devilCubes}</span></div><div><b>Angel Cubes</b><span>${state.angelCubes}</span></div></div></section>`;
+  h += `<div class="powerCards"><article class="powerCard ${missing.length ? "" : "complete"}"><div class="powerCardTop"><span class="powerIcon">🔥</span><div><b>Rebirth ${next}</b><div class="muted small">${next <= REBIRTH_BONUS_MAX ? `+10% XP, one more main level, and: ${unlockText[next]}` : "No more bonuses past rebirth 4, but it counts on the leaderboard"}</div></div></div>`;
+  h += missing.length ? `<div class="upgradeBreakdown">${missing.map((m) => `<div><span>Still to do</span><b>${esc(m)}</b></div>`).join("")}</div>${cardButton("Rebirth", "disabled")}`
+    : `<p class="muted small">You're ready.${lose.length ? ` You'll lose ${esc(lose.join(", "))}.` : ""}</p>${cardButton(`Rebirth now`, `data-rebirth="1"`, "primary")}`;
+  h += `</article>`;
+  // Critical Hit / Dodge
+  const cdMax = critDodgeMaxFor(state);
+  for (const id of ["crit", "dodge"]) {
+    const lvl = state[id] || 0, s = id === "crit" ? critStats(lvl) : dodgeStats(lvl), n = lvl < 6 ? (id === "crit" ? critStats(lvl + 1) : dodgeStats(lvl + 1)) : null;
+    const name = id === "crit" ? "Critical Hit" : "Dodge", icon = id === "crit" ? "🎯" : "🌫️", cubeName = id === "crit" ? "Devil" : "Angel", have = id === "crit" ? state.devilCubes : state.angelCubes;
+    const now = id === "crit" ? `${+(s.chance * 100).toFixed(1)}% chance of ${s.mult}× damage` : `${+(s.chance * 100).toFixed(1)}% chance to take ${Math.round(s.cut * 100)}% less`;
+    const nxt = !n ? "Fully upgraded" : id === "crit" ? `${+(n.chance * 100).toFixed(1)}% · ${n.mult}×` : `${+(n.chance * 100).toFixed(1)}% · ${Math.round(n.cut * 100)}% less`;
+    const pts = CRIT_DODGE_POINTS[lvl], cubes = CRIT_DODGE_CUBES[lvl];
+    const can = cdMax > lvl && state.points >= pts && have >= cubes;
+    h += `<article class="powerCard ${lvl >= 6 ? "complete" : ""}"><div class="powerCardTop"><span class="powerIcon">${icon}</span><div><b>${name}</b><div class="muted small">${cdMax ? `Level ${lvl}/${cdMax}` : `Unlocks at rebirth ${REBIRTH_UNLOCKS.crit}`}</div></div></div>
+      <p class="muted small">${id === "crit" ? "Your sword hits (E and Q) sometimes land for a lot more." : "Hits on you sometimes do less damage."}</p>
+      <div class="upgradeBreakdown"><div><span>${cdMax ? "Now" : "When it unlocks"}</span><b>${now}</b></div><div><span>Next level</span><b>${nxt}</b></div></div>
+      ${!cdMax ? "" : lvl >= 6 ? `<div class="price">Fully upgraded</div>` : lvl >= cdMax ? `<div class="price">Levels 4 to 6 unlock at rebirth ${REBIRTH_UNLOCKS.critHigh}</div>` : cardButton(`Upgrade · ${pts.toLocaleString()} pts${cubes ? ` + ${cubes} ${cubeName} Cube${cubes === 1 ? "" : "s"}` : ""}`, `data-critdodge="${id}" ${can ? "" : "disabled"}`, can ? "primary" : "")}
+    </article>`;
+  }
+  h += `</div>`;
+  // Flag painter
+  if (r >= REBIRTH_UNLOCKS.flag) {
+    flagDraft ||= state.flagArt || "0".repeat(FLAG_W * FLAG_H);
+    h += `<section class="cubeInventory flagPaint"><h3>🚩 Ship flag</h3><p class="muted small">Paint a flag. Every ship you own flies it.</p>
+      <div class="flagRow"><div class="flagGrid" style="grid-template-columns:repeat(${FLAG_W},1fr)">${[...flagDraft].map((c, i) => `<i data-px="${i}" style="background:${FLAG_PALETTE[parseInt(c, 16)]}"></i>`).join("")}</div>
+      <div class="flagPal">${FLAG_PALETTE.map((c, i) => `<button type="button" data-col="${i}" class="${i === flagColour ? "on" : ""}" style="background:${c}" aria-label="Colour ${i + 1}"></button>`).join("")}</div></div>
+      <div class="flagBtns">${cardButton("Fill all", `data-flagfill="1"`)}${cardButton("Save flag", `data-flagsave="1"`, "primary")}${state.flagArt ? cardButton("Remove flag", `data-flagclear="1"`) : ""}</div></section>`;
+  } else h += `<p class="muted small">🚩 Flag painting unlocks at rebirth ${REBIRTH_UNLOCKS.flag}.</p>`;
+  return h;
+}
+function wireRebirth(body) {
+  body.querySelector("[data-rebirth]")?.addEventListener("click", () => {
+    if (window.confirm("Rebirth now?\n\nYou go back to level 1. Every main, skill and Ultra upgrade resets, and you lose your Eldritch tokens, token abilities, titles and swords. This can't be undone.")) send("rebirth", {});
+  });
+  body.querySelectorAll("[data-critdodge]").forEach((b) => b.addEventListener("click", () => send("critDodge", { id: b.dataset.critdodge })));
+  const grid = body.querySelector(".flagGrid");
+  if (!grid) return;
+  let painting = false;
+  const paint = (el) => {
+    const i = Number(el?.dataset?.px);
+    if (!Number.isInteger(i)) return;
+    flagDraft = flagDraft.slice(0, i) + flagColour.toString(16) + flagDraft.slice(i + 1);
+    el.style.background = FLAG_PALETTE[flagColour];
+  };
+  grid.addEventListener("pointerdown", (e) => { painting = true; paint(e.target); e.preventDefault(); });
+  grid.addEventListener("pointerover", (e) => { if (painting) paint(e.target); });
+  window.addEventListener("pointerup", () => { painting = false; }, { once: true });
+  body.querySelectorAll("[data-col]").forEach((b) => b.addEventListener("click", () => { flagColour = Number(b.dataset.col); render(); }));
+  body.querySelector("[data-flagfill]")?.addEventListener("click", () => { flagDraft = flagColour.toString(16).repeat(FLAG_W * FLAG_H); render(); });
+  body.querySelector("[data-flagsave]")?.addEventListener("click", () => send("paintFlag", { art: flagDraft }));
+  body.querySelector("[data-flagclear]")?.addEventListener("click", () => { flagDraft = null; send("paintFlag", { art: null }); });
 }
 
 function luckyXpCard() {
@@ -251,9 +329,9 @@ function luckyXpCard() {
 
 function ultraHtml() {
   const rows = [
-    ["strength", "2× Strength", "Each level doubles your damage (only 1.2× against elites and bosses). This stacks multiplicatively."],
-    ["health", "1.4× Health", "Each level multiplies your maximum health by 1.4. This stacks multiplicatively."],
-    ["xp", "1.1× XP Gain", "Each level multiplies XP earned by 1.1 (10% more). This stacks multiplicatively."],
+    ["strength", "1.5× Strength", "Each level multiplies your damage by 1.5 (only 1.2× against elites and bosses). This stacks multiplicatively."],
+    ["health", "1.5× Health", "Each level multiplies your maximum health by 1.5. This stacks multiplicatively."],
+    ["xp", "1.3× XP Gain", "Each level multiplies XP earned by 1.3 (30% more). This stacks multiplicatively."],
   ];
   return `<p class="muted small powerIntro">Earn 1 Ultra Point every 10 player levels. Spend one point per purchase. Each upgrade stacks multiplicatively.</p><section class="cubeInventory"><h3>Ultra Points</h3><div class="cubeGrid"><div><b>Available</b><span>${state.ultraPoints}</span></div></div></section><div class="powerCards">${rows.map(([id,name,desc]) => `<article class="powerCard"><div class="powerCardTop"><span class="powerIcon">✦</span><div><b>${name}</b><div class="muted small">Level ${state.ultraUpgrades[id] || 0}</div></div></div><p class="muted small">${desc}</p>${cardButton("Upgrade · 1 Ultra Point", `data-ultra-upgrade="${id}" ${state.ultraPoints > 0 ? "" : "disabled"}`, state.ultraPoints > 0 ? "primary" : "")}</article>`).join("")}</div>`;
 }
@@ -340,7 +418,8 @@ function render() {
   if (!body || !tabs) return;
   tabs.querySelectorAll("[data-power-tab]").forEach((b) => b.classList.toggle("on", b.dataset.powerTab === tab));
   if (tab === "ship" && document.body.classList.contains("preRelease")) tab = "upgrades"; // not out yet
-  body.innerHTML = tab === "upgrades" ? upgradesHtml() : tab === "ultra" ? ultraHtml() : tab === "ship" ? shipUpgradesHtml() : tab === "packs" ? packsHtml() : loadoutHtml();
+  body.innerHTML = tab === "upgrades" ? upgradesHtml() : tab === "ultra" ? ultraHtml() : tab === "ship" ? shipUpgradesHtml() : tab === "packs" ? packsHtml() : tab === "rebirth" ? rebirthHtml() : loadoutHtml();
+  if (tab === "rebirth") wireRebirth(body);
   $("powerBalance").textContent = `${state.points.toLocaleString()} points · 🟢 ${state.tokens.green} · 🟣 ${state.tokens.purple} · 🔴 ${state.tokens.red}`;
   $("powerMessage").textContent = note;
   body.querySelectorAll("[data-upgrade]").forEach((b) => b.addEventListener("click", () => send("upgrade", { id: b.dataset.upgrade })));
@@ -455,7 +534,7 @@ export function showResult(ok, message) {
   if (traderOpen) { $("traderMessage").textContent = note; renderTrader(); }
   if (opened) render();
 }
-export function selectTab(next) { tab = ["upgrades", "ultra", "ship", "packs", "loadout"].includes(next) ? next : "upgrades"; captureSlot = -1; render(); }
+export function selectTab(next) { tab = ["upgrades", "ultra", "ship", "packs", "loadout", "rebirth"].includes(next) ? next : "upgrades"; captureSlot = -1; render(); }
 
 const RESERVED = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE", "ShiftLeft", "ShiftRight"]);
 export function captureKey(e) {

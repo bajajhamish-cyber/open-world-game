@@ -11,6 +11,7 @@ export const CINEMA_MS = Object.freeze({
   blackbeard: 22500,
   you: 28000,           // "You": opens on its eye first
   release: 25000,       // Update 50 opens: everyone online fights across the island and finds the sea (can't be skipped)
+  ascension: 30000,     // v51-53 (the waves, rebirth, Heaven): each player sees it once, the first time they come on after it
   swordOfLife: 16000,   // the five one-of-a-kind token buys, shown to the whole server
   swordOfDeath: 16000,
   godComplex: 15500,

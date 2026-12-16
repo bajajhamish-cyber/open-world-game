@@ -7,7 +7,7 @@
 
 // Bumped on every release that changes how the server and the page talk. A page with a different build
 // hard-refreshes itself (re-downloading every file past the browser cache) before it plays.
-export const GAME_BUILD = 5040;
+export const GAME_BUILD = 5045;
 export const WORLD_VERSION = 36; // v50: the island now sits in an open sea (hidden until an admin reveals it)
 // ---- levels (from XP) ------------------------------------------------------------
 // Total XP needed to REACH a level. Going from level k to k+1 costs 200 x k, and that cost DOUBLES every 20 levels
@@ -46,9 +46,12 @@ export const ISLAND = Object.freeze({ x0: ISLAND_X, y0: ISLAND_Y, w: MAIN_MAP_W,
 // leave the ring, can't hit anyone outside it, and only goes after people who step in. Walk in to fight it.
 export const WB_ARENA = Object.freeze({ x: (ISLAND_X + 70) * 32, y: (ISLAND_Y + 70) * 32, r: 18 * 32 });
 export const insideWbArena = (x, y, pad = 0) => Math.hypot(x - WB_ARENA.x, y - WB_ARENA.y) <= WB_ARENA.r + pad;
+// Walking into the ring while it's summoned seals you in (like an elite arena) until it's beaten or you fall.
+export const WB_ARENA_ENTER_RADIUS = WB_ARENA.r - 2 * 32, WB_ARENA_LOCK_RADIUS = WB_ARENA.r - 12;
 export const SEA = Object.freeze({ x0: 0, y0: 0, w: 380, h: 260 }); // the open sea, island included
 export const CAVE_BLOCK_X = SEA.w; // first column of the isolated Caverns rock block
-export const MAP_W = 540; // sea + the isolated Eldritch Caverns region (v50: widened for the bigger Caverns)
+export const CAVE_BLOCK_END = 540; // first column past the Caverns block
+export const MAP_W = 680; // sea + the isolated Eldritch Caverns region (v50: widened) + Heaven (v53)
 // v50 Caverns revamp: the Caverns are a 150x150-tile underground map (4x the old one) whose top-left tile is
 // (CAVE_X0, CAVE_Y0). Everything below is laid out in cave-local tiles (0..149) and converted with cx()/cy().
 const CAVE_X0 = 386, CAVE_Y0 = 55, CAVE_W = 150, CAVE_H = 150;
@@ -84,6 +87,10 @@ export const T = {
   CAVE_POOL: 25, CAVE_CRYSTAL: 26, CAVE_MUSHROOM: 27,
   // v50 the Murk: black water under the Caverns (shallow-ish near the dock, the deep murk out west)
   MURKY: 28, MURKY_DEEP: 29,
+  // v53 Heaven: cloud ground, open sky (the edge of the world), cloud pillars, the heavenly lake, golden paths,
+  // the arena floors and the pearly gates (here and on Gate Isle)
+  CLOUD: 30, SKY: 31, CLOUD_PILLAR: 32, HEAVEN_LAKE: 33, GOLD_PATH: 34, HALO_FLOOR: 35, HEAVEN_GATE: 36,
+  HEAVEN_DEEP: 37, // the open heavenly sea (HEAVEN_LAKE is its shallow water: the lake and along the cloud's shore)
 };
 export const isWaterTile = (t) => t === 18 || t === 19 || t === 28 || t === 29;
 export const isMurkyTile = (t) => t === 28 || t === 29;
@@ -129,7 +136,7 @@ export const SHOP = (() => {
 })();
 // Is a player at (x, y) close enough to the door to enter? (the server checks this too)
 export function nearShopDoor(x, y) {
-  return Math.hypot(x - SHOP.doorX, y - SHOP.doorY) <= SHOP.range;
+  return Math.hypot(x - SHOP.doorX, y - SHOP.doorY) <= SHOP.range || nearDoorOf(HEAVEN_SHOPS.clap, x, y);
 }
 
 // The Power Plaza is deliberately in Brightwater, a different city from the Clap Shop.
@@ -147,7 +154,7 @@ export const POWER_HUB = (() => {
   };
 })();
 export function nearPowerHubDoor(x, y) {
-  return Math.hypot(x - POWER_HUB.doorX, y - POWER_HUB.doorY) <= POWER_HUB.range;
+  return Math.hypot(x - POWER_HUB.doorX, y - POWER_HUB.doorY) <= POWER_HUB.range || nearDoorOf(HEAVEN_SHOPS.power, x, y);
 }
 
 // The Friends & Trading Plaza uses the final untouched city, Stonebridge.
@@ -165,7 +172,7 @@ export const TRADE_HUB = (() => {
   };
 })();
 export function nearTradeHubDoor(x, y) {
-  return Math.hypot(x - TRADE_HUB.doorX, y - TRADE_HUB.doorY) <= TRADE_HUB.range;
+  return Math.hypot(x - TRADE_HUB.doorX, y - TRADE_HUB.doorY) <= TRADE_HUB.range || nearDoorOf(HEAVEN_SHOPS.trade, x, y);
 }
 
 // The natural cave mouth replaces the old Eldritch Keeper/Vault location in the
@@ -329,6 +336,14 @@ export const SEA_ISLANDS = Object.freeze([
   { id: "null", name: "The Null Isle", cx: 352, cy: 130, r: 16, pier: [329, 130, 337, 131],
     standX: 329.5 * TILE, standY: 131 * TILE, moorX: 325.5 * TILE, moorY: 131 * TILE, moorAngle: Math.PI,
     stall: null, stallX: 0, stallY: 0, stallName: "" },
+  // v52: only for rebirth 2 and up. Everyone else sees it blacked out and can't go ashore.
+  { id: "reborn", name: "Reborn Isle", cx: 322, cy: 34, r: 8.5, pier: [329, 34, 336, 35], rebirth: 2,
+    standX: 336.5 * TILE, standY: 35 * TILE, moorX: 340.5 * TILE, moorY: 35 * TILE, moorAngle: 0,
+    stall: [321, 28, 323, 29], stallX: 322.5 * TILE, stallY: 31 * TILE, stallName: "Sea Ability Stall" },
+  // v53: the gate to Heaven, for rebirth 4 and up.
+  { id: "gate", name: "Gate Isle", cx: 290, cy: 222, r: 8.5, pier: [297, 222, 304, 223], rebirth: 4,
+    standX: 304.5 * TILE, standY: 223 * TILE, moorX: 308.5 * TILE, moorY: 223 * TILE, moorAngle: 0,
+    stall: null, stallX: 0, stallY: 0, stallName: "", gate: [288, 216, 291, 217], gateX: 290 * TILE, gateY: 219 * TILE },
 ]);
 export const NULL_ISLE = SEA_ISLANDS[2];
 export const SEA_ISLAND_SHALLOW = 10; // tiles of shallow water round each small island
@@ -340,12 +355,15 @@ export const STALL_RANGE = 90;
 export const ISLAND_DOCKS = Object.freeze(SEA_ISLANDS.map((i) => ({ id: i.id, name: `${i.name} Dock`, standX: i.standX, standY: i.standY, shipX: i.moorX, shipY: i.moorY, angle: i.moorAngle })));
 // The Murk has one dock (a full dock: launch, unload, stow, claim) at the east end, under the Ossuary.
 export const MURKY_DOCK = Object.freeze({ id: "murk", name: "Murk Dock", standX: cx(142), standY: cy(165.5), shipX: cx(142), shipY: cy(170), angle: Math.PI / 2 });
-export const ALL_DOCKS = Object.freeze([...DOCKS, ...ISLAND_DOCKS, MURKY_DOCK]);
+// v53 Heaven has one full dock on its lake (launch, unload, stow), which opens onto the heavenly sea.
+export const HEAVEN_DOCK = Object.freeze({ id: "heaven", name: "Heavenly Dock", standX: 620 * TILE, standY: 94.6 * TILE, shipX: 620 * TILE, shipY: 88 * TILE, angle: -Math.PI / 2 });
+export const ALL_DOCKS = Object.freeze([...DOCKS, ...ISLAND_DOCKS, MURKY_DOCK, HEAVEN_DOCK]);
 // Every mooring point (main docks + island docks), used for harbours and boarding.
 export const MOORINGS = Object.freeze([
   ...DOCKS.map((d) => ({ id: d.id, kind: "dock", name: d.name, standX: d.standX, standY: d.standY, moorX: d.shipX, moorY: d.shipY, angle: d.angle })),
   ...ISLAND_DOCKS.map((d) => ({ id: d.id, kind: "island", name: d.name, standX: d.standX, standY: d.standY, moorX: d.shipX, moorY: d.shipY, angle: d.angle })),
   { id: MURKY_DOCK.id, kind: "dock", name: MURKY_DOCK.name, standX: MURKY_DOCK.standX, standY: MURKY_DOCK.standY, moorX: MURKY_DOCK.shipX, moorY: MURKY_DOCK.shipY, angle: MURKY_DOCK.angle, murky: true },
+  { id: HEAVEN_DOCK.id, kind: "dock", name: HEAVEN_DOCK.name, standX: HEAVEN_DOCK.standX, standY: HEAVEN_DOCK.standY, moorX: HEAVEN_DOCK.shipX, moorY: HEAVEN_DOCK.shipY, angle: HEAVEN_DOCK.angle, heaven: true },
 ]);
 export function nearDock(x, y) { return ALL_DOCKS.find((d) => Math.hypot(x - d.standX, y - d.standY) <= DOCK_RANGE) || null; }
 export function nearMooringStand(x, y, range = DOCK_RANGE) { return MOORINGS.find((m) => Math.hypot(x - m.standX, y - m.standY) <= range) || null; }
@@ -365,7 +383,7 @@ export function tileAt(world, tx, ty) {
 // "water" | "deep" | "murky" | "murkyDeep" | null (land/out of the sea) at a pixel position.
 export function seaZoneAt(world, x, y) {
   const t = tileAt(world, Math.floor(x / TILE), Math.floor(y / TILE));
-  return t === T.WATER ? "water" : t === T.DEEP ? "deep" : t === T.MURKY ? "murky" : t === T.MURKY_DEEP ? "murkyDeep" : null;
+  return t === T.WATER || t === T.HEAVEN_LAKE ? "water" : t === T.DEEP || t === T.HEAVEN_DEEP ? "deep" : t === T.MURKY ? "murky" : t === T.MURKY_DEEP ? "murkyDeep" : null;
 }
 // Ships float on water/deep tiles only. Five sample points: centre plus the hull's four extremes.
 export function shipFits(world, x, y, radius) {
@@ -373,7 +391,7 @@ export function shipFits(world, x, y, radius) {
   const pts = [[0, 0], [radius, 0], [-radius, 0], [0, radius], [0, -radius]];
   for (const [ox, oy] of pts) {
     const t = tileAt(world, Math.floor((x + ox) / TILE), Math.floor((y + oy) / TILE));
-    if (t === T.MURKY || t === T.MURKY_DEEP) continue; // the Murk (under the Caverns)
+    if (t === T.MURKY || t === T.MURKY_DEEP || t === T.HEAVEN_LAKE || t === T.HEAVEN_DEEP) continue; // the Murk (under the Caverns), Heaven's sea
     if (t !== T.WATER && t !== T.DEEP) return false;
     if (x + ox >= SEA.w * TILE) return false;
   }
@@ -585,6 +603,7 @@ export function generateWorld() {
           !(px >= isle.pier[0] - 2 && px <= isle.pier[2] + 2 && py >= isle.pier[1] - 2 && py <= isle.pier[3] + 2)) { tiles[i] = T.PALM; variant[i] = k % 3; }
     }
     if (isle.stall) for (let y = isle.stall[1]; y <= isle.stall[3]; y++) for (let x = isle.stall[0]; x <= isle.stall[2]; x++) set(x, y, T.STALL);
+    if (isle.gate) for (let y = isle.gate[1]; y <= isle.gate[3]; y++) for (let x = isle.gate[0]; x <= isle.gate[2]; x++) set(x, y, T.HEAVEN_GATE);
     for (let y = isle.pier[1]; y <= isle.pier[3]; y++) for (let x = isle.pier[0]; x <= isle.pier[2]; x++) set(x, y, T.PIER);
   }
   // Main-island piers (2 tiles wide, 8 long) over the beach and into the shallows.
@@ -592,6 +611,7 @@ export function generateWorld() {
   for (let x = OX + 86; x <= OX + 87; x++) for (let y = OY - 8; y < OY; y++) set(x, y, T.PIER);
   for (let x = OX + 71; x <= OX + 72; x++) for (let y = OY + ISLAND_H; y < OY + ISLAND_H + 8; y++) set(x, y, T.PIER);
 
+  carveHeaven(tiles, variant);
   return { tiles, variant, spawns, seaOpen: false, caveLayout: caveState.revamped };
 }
 
@@ -641,7 +661,7 @@ export function setEliteArenasEnabled(world, enabled) {
 // ---- the Caverns: both layouts, and the swap -----------------------------------------------------------
 function carveCaverns(tiles, variant, revamped) {
   const set = (x, y, t) => { tiles[y * MAP_W + x] = t; };
-  for (let y = 0; y < MAP_H; y++) for (let x = CAVE_BLOCK_X; x < MAP_W; x++) { set(x, y, T.CAVE_WALL); variant[y * MAP_W + x] = Math.floor(hash2(x, y, 11) * 4); }
+  for (let y = 0; y < MAP_H; y++) for (let x = CAVE_BLOCK_X; x < CAVE_BLOCK_END; x++) { set(x, y, T.CAVE_WALL); variant[y * MAP_W + x] = Math.floor(hash2(x, y, 11) * 4); }
   if (!revamped) return carveOldCaverns(set, variant);
   // The rebuilt Caverns. Solid rock, then chambers and tunnels are carved out with a little deterministic
   // noise so the walls look natural, then each region gets its own features.
@@ -751,7 +771,7 @@ function carveMurk(set, tiles, variant) {
 // The v49 Caverns, tile for tile (shifted to sit inside the bigger region; same entrance and exit).
 function carveOldCaverns(set, variant) {
   const caveFloor = (x0, y0, x1, y1) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) set(x + OLD_DX, y + OLD_DY, T.CAVE_FLOOR); };
-  for (let y = 0; y < MAP_H; y++) for (let x = CAVE_BLOCK_X; x < MAP_W; x++) variant[y * MAP_W + x] = Math.floor(hash2(x - OLD_DX, y - OLD_DY, 11) * 4);
+  for (let y = 0; y < MAP_H; y++) for (let x = CAVE_BLOCK_X; x < CAVE_BLOCK_END; x++) variant[y * MAP_W + x] = Math.floor(hash2(x - OLD_DX, y - OLD_DY, 11) * 4);
   caveFloor(150,68,178,72); caveFloor(168,61,190,79); caveFloor(178,64,188,76);
   caveFloor(164,49,168,68); caveFloor(164,49,193,53); caveFloor(190,43,212,59);
   caveFloor(164,72,168,91); caveFloor(164,87,193,91); caveFloor(190,81,212,97);
@@ -781,6 +801,92 @@ export function setCaveRevamped(world, on) {
   return changed;
 }
 
+// ---- v53 Heaven -------------------------------------------------------------------------------------------
+// Its own region east of the Caverns (nothing else is near it): the cloud (HEAVEN_CLOUD, laid out in local tiles
+// 0..109 x 0..99, converted with hxT/hyT) and the heavenly sea north of it (the rest of HEAVEN).
+export const HEAVEN = Object.freeze({ x0: 565, y0: 6, w: 110, h: 164 });
+export const HEAVEN_CLOUD = Object.freeze({ x0: 565, y0: 70, w: 110, h: 100 });
+export const HEAVEN_VIEW = Object.freeze({ x0: 558, y0: 0, w: 122, h: 178 }); // the camera's bounds in Heaven
+const hxT = (lx) => HEAVEN_CLOUD.x0 + lx, hyT = (ly) => HEAVEN_CLOUD.y0 + ly;
+const hpx = (lx) => (HEAVEN_CLOUD.x0 + lx) * TILE, hpy = (ly) => (HEAVEN_CLOUD.y0 + ly) * TILE;
+export const insideHeaven = (x, y) => x >= HEAVEN.x0 * TILE && x < (HEAVEN.x0 + HEAVEN.w) * TILE && y >= HEAVEN.y0 * TILE && y < (HEAVEN.y0 + HEAVEN.h) * TILE;
+const heavenShop = (name, lx, ly) => { const x0 = hxT(lx), y0 = hyT(ly), w = 6, h = 5, doorTx = x0 + 2, doorTy = y0 + h - 1;
+  return Object.freeze({ name, x0, y0, w, h, doorTx, doorTy, doorX: (doorTx + 1) * TILE, doorY: (doorTy + 0.5) * TILE, range: 72 }); };
+export const HEAVEN_SHOPS = Object.freeze({ clap: heavenShop("Clap Shop", 20, 64), power: heavenShop("Power Plaza", 61, 64), trade: heavenShop("Friends & Trading Plaza", 84, 64) });
+const nearDoorOf = (b, x, y) => Math.hypot(x - b.doorX, y - b.doorY) <= b.range;
+export const HEAVEN_SPOTS = Object.freeze({
+  arriveX: hpx(55), arriveY: hpy(86.5),
+  exitX: hpx(55), exitY: hpy(90.2), // stand in front of the pearly gates to go back
+  ghostX: hpx(65.5), ghostY: hpy(82.5),
+  devil: { x: hpx(22.5), y: hpy(40.5), r: 9.5 * TILE }, angel: { x: hpx(87.5), y: hpy(40.5), r: 9.5 * TILE },
+  seraphs: [[38, 33], [72, 33], [34, 56], [76, 56], [38, 80], [72, 92]].map(([lx, ly]) => [hpx(lx + 0.5), hpy(ly + 0.5)]),
+});
+export const HEAVEN_SPOT_RANGE = 80;
+// The heavenly sea gets deeper the further you sail from the cloud: shallow along the shore (and the lake), then
+// medium down to HEAVEN_MEDIUM_Y, deep beyond it and deepest past HEAVEN_DEEPEST_Y (rows, in tiles).
+export const HEAVEN_MEDIUM_Y = 50, HEAVEN_DEEPEST_Y = 26;
+// "shallow" | "medium" | "deep" | null for a point in Heaven (the lake inside the cloud counts as medium)
+export function heavenDepthAt(world, x, y) {
+  const t = tileAt(world, Math.floor(x / TILE), Math.floor(y / TILE));
+  if (t === T.HEAVEN_LAKE) return y >= HEAVEN_CLOUD.y0 * TILE + 3 * TILE ? "medium" : "shallow";
+  if (t === T.HEAVEN_DEEP) return y >= HEAVEN_MEDIUM_Y * TILE ? "medium" : "deep";
+  return null;
+}
+export const nearHeavenExit = (x, y) => Math.hypot(x - HEAVEN_SPOTS.exitX, y - HEAVEN_SPOTS.exitY) <= HEAVEN_SPOT_RANGE;
+export const nearBobGhost = (x, y) => Math.hypot(x - HEAVEN_SPOTS.ghostX, y - HEAVEN_SPOTS.ghostY) <= 125;
+export const GATE_ISLE = () => SEA_ISLANDS.find((i) => i.id === "gate");
+export const nearHeavenGate = (x, y) => { const g = SEA_ISLANDS.find((i) => i.id === "gate"); return !!g && Math.hypot(x - g.gateX, y - g.gateY) <= HEAVEN_SPOT_RANGE; };
+export const heavenArenaAt = (x, y, pad = 0) => (["devil", "angel"].find((k) => Math.hypot(x - HEAVEN_SPOTS[k].x, y - HEAVEN_SPOTS[k].y) <= HEAVEN_SPOTS[k].r + pad) || null);
+function carveHeaven(tiles, variant) {
+  const at = (x, y) => y * MAP_W + x;
+  for (let y = 0; y < MAP_H; y++) for (let x = CAVE_BLOCK_END; x < MAP_W; x++) { tiles[at(x, y)] = T.SKY; variant[at(x, y)] = Math.floor(hash2(x, y, 41) * 4); }
+  const put = (lx, ly, t, v = null) => { if (lx < -64 || ly < -64 || lx >= HEAVEN_CLOUD.w || ly >= HEAVEN_CLOUD.h) return; const i = at(hxT(lx), hyT(ly)); tiles[i] = t; if (v != null) variant[i] = v; };
+  const get = (lx, ly) => (lx < -64 || ly < -64 || lx >= HEAVEN_CLOUD.w || ly >= HEAVEN_CLOUD.h ? T.SKY : tiles[at(hxT(lx), hyT(ly))]);
+  // the cloud: a soft rounded slab with a ragged edge
+  for (let ly = 0; ly < HEAVEN_CLOUD.h; ly++) for (let lx = 0; lx < HEAVEN_CLOUD.w; lx++) {
+    const dx = (lx + 0.5 - HEAVEN_CLOUD.w / 2) / (HEAVEN_CLOUD.w / 2 - 1.5), dy = (ly + 0.5 - HEAVEN_CLOUD.h / 2) / (HEAVEN_CLOUD.h / 2 - 1.5);
+    const edge = dx ** 4 + dy ** 4 + (valueNoise(lx / 5, ly / 5, WORLD_SEED + 71) - 0.5) * 0.22;
+    if (edge <= 1) put(lx, ly, T.CLOUD, Math.floor(hash2(lx, ly, 43) * 4));
+  }
+  // the lake (north) and its dock
+  for (let ly = -2; ly <= 30; ly++) for (let lx = 24; lx <= 86; lx++) { // v53: 3x the area it first had
+    const d = ((lx + 0.5 - 55) / 29.5) ** 2 + ((ly + 0.5 - 14) / 15) ** 2 + (valueNoise(lx / 3, ly / 3, WORLD_SEED + 73) - 0.5) * 0.1;
+    if (d <= 1) put(lx, ly, T.HEAVEN_LAKE, Math.floor(hash2(lx, ly, 45) * 4));
+  }
+  for (let ly = 24; ly <= 31; ly++) for (const lx of [54, 55]) put(lx, ly, T.PIER); // the ship dock
+  // the heavenly sea to the north (shallow along the cloud), and a channel from the lake out to it
+  for (let ly = HEAVEN.y0 - HEAVEN_CLOUD.y0 + 2; ly < 30; ly++) for (let lx = 2; lx < HEAVEN_CLOUD.w - 2; lx++) {
+    if (get(lx, ly) !== T.SKY) continue;
+    const edge = Math.min(lx - 2, HEAVEN_CLOUD.w - 3 - lx, ly - (HEAVEN.y0 - HEAVEN_CLOUD.y0 + 2)) + (valueNoise(lx / 4, ly / 4, WORLD_SEED + 75) - 0.5) * 3;
+    if (edge < 0) continue;
+    let nearCloud = false;
+    for (let dy = -5; dy <= 5 && !nearCloud; dy++) for (let dx = -5; dx <= 5; dx++) { const t = get(lx + dx, ly + dy); if (t === T.CLOUD) { nearCloud = true; break; } }
+    const absY = HEAVEN_CLOUD.y0 + ly;
+    put(lx, ly, nearCloud ? T.HEAVEN_LAKE : T.HEAVEN_DEEP, nearCloud ? Math.floor(hash2(lx, ly, 45) * 4) : absY >= HEAVEN_MEDIUM_Y ? 0 : absY >= HEAVEN_DEEPEST_Y ? 1 : 2);
+  }
+  for (let ly = -6; ly <= 9; ly++) for (let lx = 49; lx <= 61; lx++) if (get(lx, ly) === T.CLOUD || get(lx, ly) === T.SKY) put(lx, ly, T.HEAVEN_LAKE, Math.floor(hash2(lx, ly, 45) * 4));
+  // golden paths: one across, one up the middle to the dock
+  for (let lx = 12; lx <= 98; lx++) for (const ly of [72, 73]) if (get(lx, ly) === T.CLOUD) put(lx, ly, T.GOLD_PATH);
+  for (let ly = 32; ly <= 91; ly++) for (const lx of [54, 55]) if (get(lx, ly) === T.CLOUD) put(lx, ly, T.GOLD_PATH);
+  // the two arenas (variant 1 = the Devil's, 2 = the Angel's)
+  for (const [k, v] of [["devil", 1], ["angel", 2]]) {
+    const a = HEAVEN_SPOTS[k], clx = a.x / TILE - HEAVEN_CLOUD.x0, cly = a.y / TILE - HEAVEN_CLOUD.y0, R = a.r / TILE;
+    for (let ly = Math.floor(cly - R - 1); ly <= cly + R + 1; ly++) for (let lx = Math.floor(clx - R - 1); lx <= clx + R + 1; lx++)
+      if (Math.hypot(lx + 0.5 - clx, ly + 0.5 - cly) <= R) put(lx, ly, T.HALO_FLOOR, v);
+  }
+  // the shops
+  for (const [kind, b] of Object.entries(HEAVEN_SHOPS)) {
+    const [bt, dt] = kind === "clap" ? [T.SHOP, T.SHOP_DOOR] : kind === "power" ? [T.POWER_HUB, T.POWER_DOOR] : [T.TRADE_HUB, T.TRADE_DOOR];
+    for (let ty = b.y0; ty < b.y0 + b.h; ty++) for (let tx = b.x0; tx < b.x0 + b.w; tx++) tiles[at(tx, ty)] = ty === b.doorTy && (tx === b.doorTx || tx === b.doorTx + 1) ? dt : bt;
+    for (let tx = b.doorTx; tx <= b.doorTx + 1; tx++) for (let ty = b.doorTy + 1; ty <= hyT(71); ty++) tiles[at(tx, ty)] = T.GOLD_PATH;
+  }
+  // the pearly gates (the way back)
+  for (let ly = 92; ly <= 93; ly++) for (let lx = 52; lx <= 57; lx++) put(lx, ly, T.HEAVEN_GATE);
+  // a few cloud pillars
+  for (const [lx, ly] of [[12, 30], [98, 30], [10, 56], [100, 56], [30, 88], [80, 88], [44, 46], [66, 46], [16, 82], [94, 82], [40, 8], [70, 8]])
+    if (get(lx, ly) === T.CLOUD) put(lx, ly, T.CLOUD_PILLAR, Math.floor(hash2(lx, ly, 47) * 4));
+}
+
 // ---- collision + movement (identical on client and server) --------------------
 // `ghost`: a downed player's ghost may drift over water but nothing else.
 function solidAt(world, tx, ty, ghost) {
@@ -788,11 +894,12 @@ function solidAt(world, tx, ty, ghost) {
   // Until an admin reveals the sea, the island's edge is the edge of the world, exactly as before.
   if (world.seaOpen === false && tx < SEA.w && (tx < OX || ty < OY || tx >= OX + MAIN_MAP_W || ty >= OY + ISLAND_H)) return true;
   const tile = world.tiles[ty * MAP_W + tx];
-  if (tile === T.WATER || tile === T.DEEP || tile === T.MURKY || tile === T.MURKY_DEEP) return !ghost;
+  if (tile === T.WATER || tile === T.DEEP || tile === T.MURKY || tile === T.MURKY_DEEP || tile === T.HEAVEN_LAKE || tile === T.HEAVEN_DEEP) return !ghost;
   return tile === T.TREE || tile === T.ROCK || tile === T.CAVE_WALL || tile === T.BUILDING || tile === T.FOUNTAIN ||
     tile === T.SHOP || tile === T.SHOP_DOOR || tile === T.POWER_HUB || tile === T.POWER_DOOR ||
     tile === T.TRADE_HUB || tile === T.TRADE_DOOR || tile === T.ARENA_PILLAR || tile === T.PALM || tile === T.STALL ||
-    tile === T.CAVE_POOL || tile === T.CAVE_CRYSTAL || tile === T.CAVE_MUSHROOM;
+    tile === T.CAVE_POOL || tile === T.CAVE_CRYSTAL || tile === T.CAVE_MUSHROOM ||
+    tile === T.SKY || tile === T.CLOUD_PILLAR || tile === T.HEAVEN_GATE;
 }
 export function solidTile(world, tx, ty) { return solidAt(world, tx, ty, false); }
 
@@ -821,6 +928,13 @@ function applyArenaConstraint(p, startX, startY) {
       }
     }
   }
+  // The Elder Worldbreaker's ring. It only seals people who walk in from outside, so someone standing on the
+  // road through the middle when it's summoned can still walk away.
+  if (p.wbLock) {
+    if (!p.wbArenaActive) p.wbLock = false;
+    else if (Math.hypot(p.x - WB_ARENA.x, p.y - WB_ARENA.y) > WB_ARENA_LOCK_RADIUS) { p.x = startX; p.y = startY; }
+  } else if (p.wbArenaActive && Math.hypot(p.x - WB_ARENA.x, p.y - WB_ARENA.y) <= WB_ARENA_ENTER_RADIUS
+    && Math.hypot(startX - WB_ARENA.x, startY - WB_ARENA.y) > WB_ARENA_ENTER_RADIUS) p.wbLock = true;
   if (!p.arenaLock && !p.disableArenaLocks) {
     for (const lair of ELITE_LAIRS) {
       if (p.activeEliteLairs && !p.activeEliteLairs.has(lair.id)) continue;

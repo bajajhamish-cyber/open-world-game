@@ -122,7 +122,7 @@ function adminRows() {
       <button type="button" class="primary" id="adminSpawnBoss" ${busy ? "disabled" : ""}>Spawn boss</button></div>
     <div class="adminInventoryRemove"><h4>Test the cinematics</h4>
       <p class="muted small">Plays on your screen only. Nobody else sees it and nothing in the game changes. Works before the update is out too.</p>
-      <div class="adminCinemaGrid">${[["king","Take the crown"],["kingAsleep","Crown (King asleep)"],["worldbreaker","Elder Worldbreaker"],["warden","Cavern Warden"],["blackbeard","Blackbeard"],["you","You"],["release","Update 50 release"],["swordOfLife","Sword of Life"],["swordOfDeath","Sword of Death"],["godComplex","God Complex"],["dictator","The Dictator"],["theOne","The One"]].map(([k,label])=>`<button type="button" class="secondary smallBtn" data-cinema-preview="${k}">${label}</button>`).join("")}</div>
+      <div class="adminCinemaGrid">${[["ascension","Ascension (update film)"],["king","Take the crown"],["kingAsleep","Crown (King asleep)"],["worldbreaker","Elder Worldbreaker"],["warden","Cavern Warden"],["blackbeard","Blackbeard"],["you","You"],["release","Update 50 release"],["swordOfLife","Sword of Life"],["swordOfDeath","Sword of Death"],["godComplex","God Complex"],["dictator","The Dictator"],["theOne","The One"]].map(([k,label])=>`<button type="button" class="secondary smallBtn" data-cinema-preview="${k}">${label}</button>`).join("")}</div>
     </div>
     <div class="adminInventoryRemove"><h4>Test the one-time abilities</h4>
       <p class="muted small">Shows the effect around you, on your screen only. It doesn't use anything up or hurt anyone.</p>
